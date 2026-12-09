@@ -53,9 +53,15 @@ async function rpc(method, params) {
 async function tool(name, args) {
   const result = await rpc("tools/call", { name, arguments: args });
   if (result.isError) throw new Error(`tool ${name}: ${JSON.stringify(result.content).slice(0, 600)}`);
+  // Structured-first: the text channel is now a short summary, so the full
+  // payload lives in structuredContent (text JSON only for image tools whose
+  // first block is the handler's own payload).
+  if (result.structuredContent !== undefined && result.structuredContent !== null) {
+    return { data: result.structuredContent, blocks: result.content ?? [] };
+  }
   const t = result.content?.find((b) => b.type === "text")?.text;
   try {
-    return { data: t ? JSON.parse(t) : (result.structuredContent ?? null), blocks: result.content ?? [] };
+    return { data: t ? JSON.parse(t) : null, blocks: result.content ?? [] };
   } catch {
     return { data: { note: t }, blocks: result.content ?? [] };
   }

@@ -389,6 +389,32 @@ export async function designGuardTool(session: Session | null, rawArgs: unknown)
   ) verdict = "WARNING";
   const capabilityNote = `capability-truth: ${capability.reason}`;
 
+  /**
+   * The shared verdict shape (D2): blocking vs advisory under the same
+   * policy review_design and critique_visual use.
+   *
+   * Computed BEFORE the return so the top-level `verdict` can be derived
+   * consistently with it — one source of truth. With
+   * `unifiedFromGuardFindings` mapping a guard FAIL to blocking (a FAIL is
+   * only emitted for a rule that declared `severity: "fail"`), a blocking
+   * gate verdict can only come from a FAIL finding, which already made
+   * `result.verdict` FAIL; forcing FAIL here keeps that true by
+   * construction even if the fold above ever changed `verdict` first.
+   * The converse cannot arise: no FAIL finding means no blocking finding,
+   * so the gate cannot be REVIEW/PASS over a guard FAIL. The capability
+   * fold above is untouched (capability is NOT EVALUATED in this build,
+   * so it never changes `verdict`).
+   */
+  const unifiedGate = buildUnifiedGate({
+    findings: unifiedFromGuardFindings(result.findings, "design_guard"),
+    notVerified: [
+      ...(result.stats.manual > 0 ? [`${result.stats.manual} check(s) need a human judgement`] : []),
+      ...(capability.verdict === "NOT EVALUATED" ? [`capability truth: ${capability.reason}`] : []),
+    ],
+    checked: [...new Set(rules.map((r) => r.id))],
+  });
+  if (unifiedGate.verdict === "FAIL") verdict = "FAIL";
+
   return {
     // `indeterminate` is deliberately not `ok`: nothing was checked, so there
     // is no outcome to report as a success. A caller keying on `status` must
@@ -426,17 +452,11 @@ export async function designGuardTool(session: Session | null, rawArgs: unknown)
     ...(verdict !== result.verdict ? { note: capabilityNote } : {}),
     /**
      * The shared verdict shape (D2): blocking vs advisory under the same
-     * policy review_design and critique_visual use. `verdict` above stays for
-     * compatibility.
+     * policy review_design and critique_visual use. Computed above and
+     * reconciled with the top-level `verdict` there, so the two can never
+     * contradict (FAIL at the top level iff this gate is FAIL).
      */
-    unifiedGate: buildUnifiedGate({
-      findings: unifiedFromGuardFindings(result.findings, "design_guard"),
-      notVerified: [
-        ...(result.stats.manual > 0 ? [`${result.stats.manual} check(s) need a human judgement`] : []),
-        ...(capability.verdict === "NOT EVALUATED" ? [`capability truth: ${capability.reason}`] : []),
-      ],
-      checked: [...new Set(rules.map((r) => r.id))],
-    }),
+    unifiedGate,
     ...(verdict === "INDETERMINATE"
       ? {
           howToProceed:

@@ -109,11 +109,23 @@ const SURFACE_RULES: Array<{ surface: ProductSurface; pattern: RegExp; why: stri
  * Conservative and explainable by construction: it returns the first rule whose
  * word actually appears, with that word quoted, or `null` with the reason that
  * nothing matched. It never overrides the decision classification.
+ *
+ * The words are scanned in tiers of decreasing authority: the decision and goal
+ * first (they name what the page is for), then the screen name and primary
+ * object (they name what the page is). Available information is deliberately
+ * NOT scanned: it is the page's data, not its surface, and a data item like
+ * "settings the policy changes" must not turn an approval screen into a
+ * settings page. A lower tier can never override a higher one, so a dashboard
+ * decision whose screen name mentions settings still plans as a dashboard.
  */
 export function inferProductSurface(input: {
   primaryDecision: string;
   goal?: string;
   artefact?: string;
+  /** The screen's own name ("Privacy", "Settings"...), when the caller names it. */
+  name?: string;
+  /** The primary object the screen is about, when the caller names one. */
+  primaryObject?: string;
 }): SurfaceInference {
   if (input.artefact === "mobile") {
     return { surface: "mobile", because: "the brief names a mobile artefact" };
@@ -121,14 +133,19 @@ export function inferProductSurface(input: {
   if (input.artefact === "landing") {
     return { surface: "marketing", because: "the brief names a landing artefact" };
   }
-  const text = [input.primaryDecision, input.goal ?? ""].join(" ");
-  for (const rule of SURFACE_RULES) {
-    const match = text.match(rule.pattern);
-    if (match) {
-      return { surface: rule.surface, because: `'${match[0]}' ${rule.why}` };
+  const tiers = [
+    [input.primaryDecision, input.goal ?? ""].join(" "),
+    [input.name ?? "", input.primaryObject ?? ""].join(" "),
+  ];
+  for (const text of tiers) {
+    for (const rule of SURFACE_RULES) {
+      const match = text.match(rule.pattern);
+      if (match) {
+        return { surface: rule.surface, because: `'${match[0]}' ${rule.why}` };
+      }
     }
   }
-  return { surface: null, because: "no product-surface words in the decision or goal" };
+  return { surface: null, because: "no product-surface words in the decision, goal, screen name or primary object" };
 }
 
 export interface DerivedRegion {
@@ -234,6 +251,16 @@ export function deriveRegions(input: {
    * both layers agree on one surface.
    */
   surface?: ProductSurface | null;
+  /**
+   * Whether a navigation rail may be planned. The planner computes this from
+   * the surface plus any explicit nav/sidebar request and passes it in, so an
+   * explicit request keeps its rail even on a content surface — without it,
+   * derivation suppressed the rail for every non-dashboard surface and a
+   * caller who explicitly asked for navigation silently lost it. Omitted means
+   * the surface default: a rail only for app workspaces (`dashboard`) and for
+   * no surface at all (the historical decision-led behaviour).
+   */
+  allowNavigation?: boolean;
 }): { regions: DerivedRegion[]; derivation: Derivation } | null {
   const classified = classifyInformation(input.info);
   const known = classified.filter((i) => i.kind !== "unknown");
@@ -251,8 +278,9 @@ export function deriveRegions(input: {
   // A navigation rail is app-workspace chrome. Settings, onboarding, marketing,
   // pricing and form surfaces are content pages: they read in one column, and a
   // rail beside them is the app-shell reflex the surface names away. `null`
-  // (no surface) keeps the historical behaviour.
-  const allowNav = surface === null || surface === "dashboard";
+  // (no surface) keeps the historical behaviour. An explicit navigation
+  // request (the planner's `allowNavigation`) wins over the surface default.
+  const allowNav = input.allowNavigation ?? (surface === null || surface === "dashboard");
   const addNav = (width: number, because = "orientation"): void => {
     if (!allowNav) return;
     regions.push({

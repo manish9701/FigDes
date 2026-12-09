@@ -881,6 +881,7 @@ export function buildCompositionPlan(
       let y = ordered[0]!.bounds.y;
       for (const region of ordered) {
         region.bounds.y = Math.round(y);
+        region.bounds.h = Math.round(region.bounds.h);
         y += region.bounds.h + refitGutter;
       }
     }

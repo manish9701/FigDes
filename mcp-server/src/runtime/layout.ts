@@ -318,7 +318,9 @@ export interface ShellInput {
    * together and capped. Nothing outside `layoutRegions` needs it, so bands are
    * reported through a callback instead of changing the return shape every
    * caller (planner, pipeline, tests) already consumes. `layoutSideRail` bands
-   * its content column through the same helper, so it reports bands too.
+   * its content column through the same helper but does NOT report the bands:
+   * the compiler's band-mode row clustering would conflate the full-height
+   * rail (y=0) with the header row and shrink the rail. See `layoutSideRail`.
    */
   bandsOut?: (bands: readonly ResolvedBand[]) => void;
 }
@@ -366,13 +368,22 @@ export function layoutRegions(input: ShellInput): ResolvedRegion[] {
 export const MIN_BAND_FILL_W = 240;
 
 /**
- * A region is bandable when it can absorb the leftover width of a horizontal
- * band. The same signal `grow` settles on — `"fill"` or a positive grow weight
- * — which is also how the runtime interpreter normalises a growing region:
- * `executeRuntime` coerces both axes of a `grow` region to `fill`.
+ * A region is the flexible member of a horizontal band when it can absorb the
+ * leftover width. That is a `"fill"` width, or a non-numeric (`"hug"`) width
+ * carrying a positive grow weight — the interpreter defaults an unspecified
+ * width to `"fill"` exactly when grow is positive.
+ *
+ * A NUMERIC width is a fixed member however large its grow: grow governs how
+ * much slack the region absorbs along the stacking axis (and the interpreter
+ * converts visual weight into grow — an inspector ranked second gets grow 1),
+ * not a claim to surrender its declared width. Treating a 360px inspector with
+ * grow 1 as a second flexible member made `bandRunsOf` break the run before
+ * it, so a list-detail plan stacked the inspector UNDER the content instead
+ * of banding beside it — the exact regression the side-rail banding was meant
+ * to end, invisible to hand-built programs whose inspector carried no weight.
  */
 function isFillWidth(r: Region): boolean {
-  return r.width === "fill" || growOf(r.grow) > 0;
+  return r.width === "fill" || (typeof r.width !== "number" && growOf(r.grow) > 0);
 }
 
 /**
@@ -594,7 +605,7 @@ function layoutStackBanded(input: ShellInput, bands: Array<{ start: number; indi
     // exists (total distributed equals `available`), so this is the arithmetic
     // guard for the numeric cases `fitStackToCanvas` cannot pull back.
     const h = unit.band
-      ? Math.max(1, Math.min(heights[k]!, canvasH - Math.round(y)))
+      ? Math.max(1, Math.min(Math.round(heights[k]!), canvasH - Math.round(y)))
       : Math.round(heights[k] ?? 0);
     if (!unit.band) {
       const r = regions[unit.indices[0]!]!;
@@ -646,6 +657,11 @@ function layoutSideRail(input: ShellInput, nav: Region): ResolvedRegion[] {
   // one does.
   const bands = input.reflow === false ? [] : bandRunsOf(others, contentW, gutter);
   if (bands.length > 0) {
+    // Bands ARE reported through `bandsOut` (forwarded via input): the
+    // compiler's fit passes honour explicit band membership, so a band's
+    // members grow and shrink together instead of drifting apart per column
+    // and spilling past the canvas edge. The full-height rail is not a band
+    // member; the fit pass excludes it from the vertical stack by height.
     const laid = layoutStackBanded({ ...input, regions: others, canvasW: contentW }, bands);
     return [
       // The rail is emitted first so it sits behind the content in z-order.

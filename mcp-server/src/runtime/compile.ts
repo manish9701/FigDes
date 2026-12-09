@@ -9,7 +9,7 @@
  * Key property: the model never states coordinates. It states intent and the
  * layout engine computes the geometry.
  */
-import { OperationSchema, parseColor, type Operation } from "../../../shared/protocol";
+import { OperationSchema, isDefaultLayerName, parseColor, type Operation } from "../../../shared/protocol";
 import type { CompileResult, ContentSpec, ConnectorRoute, DesignIR, ResolvedBox, ResolvedRegion } from "../../../shared/ir";
 import { canvasSize } from "../../../shared/ir";
 import { normalizePath, normalizeVectorPath } from "../../../shared/path";
@@ -407,7 +407,9 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
       op({
         type: "createFrame",
         id: "root",
-        name: canvas.name,
+        // An explicit empty canvas name (the schema defaults an omitted one
+        // to "Screen") would otherwise emit an unnamed root frame.
+        name: canvas.name.trim().length > 0 ? canvas.name : "Screen",
         width: canvas.width,
         height: canvas.height,
         // Warmth tints the canvas only when the program states no fill: an
@@ -2303,13 +2305,19 @@ function emitInstance(
   box: ResolvedBox,
   operations: Operation[],
 ): void {
+  // A named instance keeps its name; an unnamed one takes its spec id
+  // humanized ("primary-cta" -> "Primary cta") instead of inheriting the
+  // master's layer name in the file or Figma's default. When the id carries
+  // no readable role (`nameFromId` declines it), the name is omitted and the
+  // plugin keeps the master's own name, which is still more meaningful.
+  const instanceName = spec.name !== undefined && spec.name.trim().length > 0 ? spec.name : nameFromId(spec.id);
   operations.push(
     op({
       type: "createInstance",
       id: spec.id,
       parent: region.id,
       componentId: spec.componentId,
-      ...(spec.name !== undefined ? { name: spec.name } : {}),
+      ...(instanceName !== undefined ? { name: instanceName } : {}),
       x: Math.max(0, Math.round(box.x)),
       y: Math.max(0, Math.round(box.y)),
     }),
@@ -2329,12 +2337,17 @@ function emitComponentInstance(
   // origin before dispatching, so these coordinates are parent-local and the
   // operation trace agrees with the resolved geometry by construction.
   const label = typeof spec.props.label === "string" && spec.props.label.length > 0 ? spec.props.label : undefined;
+  // Name from the label the instance carries, else its spec id humanized,
+  // else its component type ("statusPill" -> "Status Pill") — never unnamed.
+  const instanceName =
+    label !== undefined && label.trim().length > 0 ? label : (nameFromId(spec.id) ?? humanize(spec.type));
   operations.push(
     op({
       type: "createInstance",
       id: spec.id,
       parent: region.id,
       componentId: spec.componentId!,
+      name: instanceName,
       ...(label !== undefined ? { properties: { label } } : {}),
       x: Math.max(0, Math.round(box.x)),
       y: Math.max(0, Math.round(box.y)),
@@ -2407,6 +2420,8 @@ function emitComponent(
         id: spec.id,
         parent: parentHint,
         componentId: def.masterId,
+        // Named from its label, else its component type ("button" -> "Button").
+        name: label !== undefined && label.trim().length > 0 ? label : humanize(spec.type),
         ...(label !== undefined ? { properties: { label } } : {}),
         x: Math.max(0, Math.round(box.x)),
         y: Math.max(0, Math.round(box.y)),
@@ -5154,24 +5169,32 @@ function fitFillRegions(args: {
   if (args.bands && args.bands.length > 0) {
     /* Band-aware rows ------------------------------------------------------ */
 
-    // One row per shared top edge. The shell bands members at exactly the same
-    // y, so clustering by y groups band members together and keeps every other
-    // region its own row. A row counts as a band only when every member belongs
-    // to a resolved band; anything else falls back to per-region fill
-    // shrinkage, which is the column pass's own rule.
+    // One row per explicit band, by MEMBERSHIP — not by shared top edge.
+    // Y-clustering conflated the full-height side rail (y=0, h=canvasH) with
+    // the header row (y=0) and shrank the rail; membership cannot. Regions in
+    // no band form their own rows by top edge, except a full-height rail,
+    // which stands BESIDE the stack and never competes for its height.
     const bandIds = new Set<string>();
     for (const band of args.bands) for (const id of band.members) bandIds.add(id);
+    const byId = new Map(regions.map((r) => [r.id, r] as const));
 
     const rows: Array<{ regions: ResolvedRegion[]; band: boolean }> = [];
-    for (const r of [...regions].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    for (const band of args.bands) {
+      const members = band.members.map((id) => byId.get(id)).filter((m): m is ResolvedRegion => m !== undefined);
+      if (members.length > 0) rows.push({ regions: members, band: true });
+    }
+    const rest = regions
+      .filter((r) => !bandIds.has(r.id) && r.h < canvasH - 0.5)
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    for (const r of rest) {
       const last = rows[rows.length - 1];
-      if (last && Math.abs(last.regions[0]!.y - r.y) < 0.5) {
+      if (last && !last.band && Math.abs(last.regions[0]!.y - r.y) < 0.5) {
         last.regions.push(r);
-        if (!bandIds.has(r.id)) last.band = false;
       } else {
-        rows.push({ regions: [r], band: bandIds.has(r.id) });
+        rows.push({ regions: [r], band: false });
       }
     }
+    rows.sort((a, b) => Math.min(...a.regions.map((r) => r.y)) - Math.min(...b.regions.map((r) => r.y)));
 
     const rowHeight = (row: { regions: ResolvedRegion[] }): number => Math.max(...row.regions.map((r) => r.h));
     const rowTotal = rows.reduce((sum, row) => sum + rowHeight(row), 0) + gutter * Math.max(0, rows.length - 1);
@@ -6284,4 +6307,22 @@ function humanize(id: string): string {
     .replace(/[-_]+/g, " ")
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .replace(/^./, (c) => c.toUpperCase());
+}
+
+/**
+ * A layer name derived from a spec id, or undefined when the id carries no
+ * readable role.
+ *
+ * Ids are usually semantic ("primary-cta", "model-row-1"), and humanizing one
+ * names the layer better than Figma's default or the master's own name. But
+ * some ids are bare codes ("s1", "b2") or only restate the node type
+ * ("frame-1" -> "Frame 1", itself a default name): naming from those would
+ * recreate the default-layer problem this exists to avoid, so the caller
+ * falls back to a type/role word (or, for instances, the master's name).
+ */
+function nameFromId(id: string): string | undefined {
+  const name = humanize(id).trim();
+  if (name.length === 0 || isDefaultLayerName(name)) return undefined;
+  if (/^[A-Za-z]\d+$/.test(name)) return undefined;
+  return name;
 }

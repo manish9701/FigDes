@@ -387,7 +387,19 @@ async function rpc(method, params = {}, { auth = true } = {}) {
 
 async function callTool(name, args = {}) {
   const result = await rpc("tools/call", { name, arguments: args });
-  return { isError: Boolean(result.isError), text: result.content?.[0]?.text ?? "", data: result.structuredContent };
+  const text = result.content?.[0]?.text ?? "";
+  // Prefer structuredContent (the full payload); content.text is now only a
+  // short summary on success, so fall back to parsing it only when no
+  // structuredContent arrived (e.g. an error result, whose text is the message).
+  let data = result.structuredContent;
+  if (data === undefined) {
+    try {
+      data = text ? JSON.parse(text) : undefined;
+    } catch {
+      data = undefined;
+    }
+  }
+  return { isError: Boolean(result.isError), text, data };
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

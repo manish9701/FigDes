@@ -180,13 +180,18 @@ async function tool(name, args) {
   const result = await rpc("tools/call", { name, arguments: args });
   if (result.isError) throw new Error(`tool ${name} error: ${JSON.stringify(result.content).slice(0, 500)}`);
   const text = result.content?.find((b) => b.type === "text")?.text;
-  // Most tools return JSON in the text block; image-carrying tools (render)
-  // return prose — keep it as a note rather than crashing the loop.
+  // Structured-first: plain results now carry only a short text summary, with
+  // the full payload in structuredContent. Image-carrying tools (render)
+  // return prose in text — keep it as a note rather than crashing the loop.
   let data;
-  try {
-    data = text ? JSON.parse(text) : (result.structuredContent ?? null);
-  } catch {
-    data = { note: text, structuredContent: result.structuredContent ?? null };
+  if (result.structuredContent !== undefined && result.structuredContent !== null) {
+    data = result.structuredContent;
+  } else {
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = { note: text };
+    }
   }
   return { data, blocks: result.content ?? [] };
 }

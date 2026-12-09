@@ -12,6 +12,7 @@
  */
 import {
   OperationSchema,
+  isDefaultLayerName,
   parseColor,
   type CornerRadius,
   type CreatedNode,
@@ -230,6 +231,98 @@ function weightToStyleName(weight: number): string {
   if (weight >= 600) return "SemiBold";
   if (weight >= 500) return "Medium";
   return "Regular";
+}
+
+/* -------------------------------------------------------------------------- */
+/* Layer naming + automatic text styles (file hygiene for new builds)          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * An op's explicit layer name, or undefined when it is absent/empty.
+ *
+ * Ops carry `name` optionally and the schema allows an empty string, which
+ * the old `op.name ?? fallback` passed straight through — blanking the layer
+ * name, or (for frames) overwriting Figma's name with the same few words for
+ * every node. A name that is only whitespace is no name at all.
+ */
+function nonEmptyLayerName(name: string | undefined | null): string | undefined {
+  if (typeof name !== "string") return undefined;
+  return name.trim().length > 0 ? name.trim() : undefined;
+}
+
+/**
+ * A layer name derived from the op's transaction-local id, or undefined when
+ * the id carries no readable role.
+ *
+ * Ids are usually semantic ("primary-cta" -> "Primary cta"). But some are
+ * bare codes ("s1") or only restate the node type ("frame-1" -> "Frame 1",
+ * itself a Figma default name): deriving from those would recreate the
+ * default-layer problem, so the create cases fall through to a role word.
+ * The bare type words ("Frame", "Text", "Vector"...) are themselves the
+ * shared default-name pattern, which is why the fallbacks below are role
+ * words ("Container", "Shape", "Oval", "Path", "Copy") instead.
+ */
+function nameFromOpId(id: string | undefined | null): string | undefined {
+  if (typeof id !== "string" || id.trim().length === 0) return undefined;
+  const name = id
+    .trim()
+    .replace(/[-_]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/^./, (c) => c.toUpperCase())
+    .trim();
+  if (name.length === 0 || isDefaultLayerName(name)) return undefined;
+  if (/^[A-Za-z]\d+$/.test(name)) return undefined;
+  return name;
+}
+
+/**
+ * Local text styles created automatically for semantic text, one per font
+ * signature (family, style, size, lineHeight). Mirrors the native builder's
+ * `ensureTextStyle` (native/builder.ts): a file built only through this path
+ * used to end up with hundreds of text nodes and zero text styles, which
+ * cannot be restyled globally. Module-level so the cache lasts one plugin
+ * session (one file); `getLocalTextStylesAsync` is a document scan, so a
+ * miss is cached — including failures, as null — rather than rescanned for
+ * every text node.
+ */
+const autoTextStyleCache = new Map<string, TextStyle | null>();
+
+async function ensureAutoTextStyle(font: FontName, fontSize: number, lineHeight: number | undefined): Promise<TextStyle | null> {
+  if (typeof figma.getLocalTextStylesAsync !== "function" || typeof figma.createTextStyle !== "function") return null;
+  const key = `${font.family}|${font.style}|${fontSize}|${JSON.stringify(lineHeight ?? null)}`;
+  if (autoTextStyleCache.has(key)) return autoTextStyleCache.get(key) ?? null;
+  const name = `FigDes/${font.family}/${font.style}/${fontSize}`;
+  try {
+    const existing = await figma.getLocalTextStylesAsync();
+    let style: TextStyle | undefined = existing.find((s) => s.name === name);
+    if (!style) {
+      style = figma.createTextStyle();
+      style.name = name;
+      style.fontName = { family: font.family, style: font.style };
+      style.fontSize = fontSize;
+      if (lineHeight !== undefined) style.lineHeight = { value: lineHeight, unit: "PIXELS" };
+    }
+    autoTextStyleCache.set(key, style);
+    return style;
+  } catch {
+    // Binding a style is an improvement, never a build failure.
+    autoTextStyleCache.set(key, null);
+    return null;
+  }
+}
+
+/**
+ * Binds a text style by id, via the async setter when this API version has
+ * one (mandatory under `documentAccess: "dynamic-page"`, where the sync
+ * assignment throws) and via `textStyleId` otherwise — the same pattern the
+ * `setTextStyle` case below uses.
+ */
+async function bindTextStyle(text: TextNode, styleId: string): Promise<void> {
+  if ("setTextStyleIdAsync" in text && typeof (text as unknown as { setTextStyleIdAsync?: unknown }).setTextStyleIdAsync === "function") {
+    await (text as unknown as { setTextStyleIdAsync: (id: string) => Promise<void> }).setTextStyleIdAsync(styleId);
+  } else {
+    text.textStyleId = styleId;
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1202,7 +1295,14 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
     case "createFrame": {
       const parent = await resolveParent(ctx, op.parent, index, op.type);
       const frame = figma.createFrame();
-      frame.name = op.name ?? "Frame";
+      // Unnamed frames take a role name (Row/Stack from their layout mode,
+      // like the native builder's containers; else their id humanized; else
+      // a generic container word) instead of Figma's "Frame N" default.
+      frame.name =
+        nonEmptyLayerName(op.name) ??
+        (op.layoutMode === "HORIZONTAL" ? "Row" : op.layoutMode === "VERTICAL" ? "Stack" : undefined) ??
+        nameFromOpId(op.id) ??
+        "Container";
       frame.resize(op.width, op.height);
       parent.appendChild(frame);
 
@@ -1241,7 +1341,7 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
     case "createRectangle": {
       const parent = await resolveParent(ctx, op.parent, index, op.type);
       const rect = figma.createRectangle();
-      rect.name = op.name ?? "Rectangle";
+      rect.name = nonEmptyLayerName(op.name) ?? nameFromOpId(op.id) ?? "Shape";
       rect.resize(op.width, op.height);
       parent.appendChild(rect);
 
@@ -1263,7 +1363,7 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
     case "createEllipse": {
       const parent = await resolveParent(ctx, op.parent, index, op.type);
       const ell = figma.createEllipse();
-      ell.name = op.name ?? "Ellipse";
+      ell.name = nonEmptyLayerName(op.name) ?? nameFromOpId(op.id) ?? "Oval";
       ell.resize(op.width, op.height);
       parent.appendChild(ell);
 
@@ -1283,7 +1383,7 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
     case "createComponent": {
       const parent = await resolveParent(ctx, op.parent, index, op.type);
       const comp = figma.createComponent();
-      comp.name = op.name ?? "Component";
+      comp.name = nonEmptyLayerName(op.name) ?? nameFromOpId(op.id) ?? "Defined component";
       if (op.width !== undefined && op.height !== undefined) {
         comp.resize(op.width, op.height);
       }
@@ -1304,7 +1404,9 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
         throw new OperationError(`Node ${op.componentId} is not a Component`, index, op.type);
       }
       const instance = (componentNode as ComponentNode).createInstance();
-      instance.name = op.name ?? instance.name;
+      // An empty op name must not blank the instance: it keeps the master's
+      // own name, which is what an unnamed instance should be called.
+      instance.name = nonEmptyLayerName(op.name) ?? instance.name;
       parent.appendChild(instance);
 
       if (op.x !== undefined) instance.x = op.x;
@@ -1340,7 +1442,9 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
       text.fontSize = op.fontSize;
       // Characters are set only after the font is loaded (Figma requirement).
       text.characters = op.content;
-      text.name = op.name ?? (op.content.slice(0, 40) || "Text");
+      // A text layer's own words are its role (first ~48 chars, like the
+      // native builder), ahead of its id — never Figma's "Text N" default.
+      text.name = nonEmptyLayerName(op.name) ?? (op.content.trim().slice(0, 48) || nameFromOpId(op.id) || "Copy");
       parent.appendChild(text);
 
       if (op.lineHeight !== undefined) text.lineHeight = { value: op.lineHeight, unit: "PIXELS" };
@@ -1352,10 +1456,22 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
       // instead of drawing its own type beside it.
       if (op.textStyleId !== undefined) {
         try {
-          text.textStyleId = op.textStyleId;
+          await bindTextStyle(text, op.textStyleId);
         } catch {
           // A missing style is not a reason to fail the whole transaction: the
           // text is still drawn, with the properties the op carried.
+        }
+      } else {
+        // No style named by the op: ensure the file has a local style for this
+        // font signature (created on first use, reused by name afterwards —
+        // `FigDes/<Family>/<Style>/<size>`, matching the native builder) and
+        // bind it. Any failure here keeps the raw font settings above; the
+        // text is still drawn exactly as the op described it.
+        try {
+          const autoStyle = await ensureAutoTextStyle(font, op.fontSize, op.lineHeight);
+          if (autoStyle) await bindTextStyle(text, autoStyle.id);
+        } catch {
+          /* keep the raw font settings */
         }
       }
       text.fills = toPaints(op.fill ?? [{ color: "#111111", opacity: 1 }]);
@@ -1381,7 +1497,7 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
     case "createVector": {
       const parent = await resolveParent(ctx, op.parent, index, op.type);
       const node = figma.createVector();
-      node.name = op.name ?? "Vector";
+      node.name = nonEmptyLayerName(op.name) ?? nameFromOpId(op.id) ?? "Path";
 
       // Bezier-preserving pipeline: C/Q handles survive to the VectorNode.
       // Arc-bearing paths fall back to the flattened pipeline (correct, denser).
@@ -1581,7 +1697,7 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
       }
 
       const slide = op.row !== undefined || op.col !== undefined ? figma.createSlide(op.row ?? 0, op.col ?? 0) : figma.createSlide();
-      slide.name = op.name ?? "Slide";
+      slide.name = nonEmptyLayerName(op.name) ?? nameFromOpId(op.id) ?? "Slide";
 
       // The background is a real fill on the slide, not a stacked rectangle, so
       // re-running a program updates it instead of piling up layers.

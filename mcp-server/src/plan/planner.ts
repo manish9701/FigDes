@@ -380,14 +380,25 @@ export function templateFor(kind: DecisionKind): ScreenTemplate {
  * Whether the inferred surface genuinely wants a navigation rail.
  *
  * Only an app workspace earns one by default. A caller can still ask for one by
- * naming navigation/sidebar/rail in the decision, goal or existing patterns: an
- * explicit request wins over the surface default. No surface (`null`) keeps the
- * historical decision-led behaviour.
+ * naming navigation/sidebar/rail anywhere they describe the screen — decision,
+ * goal, screen name, primary object, available information or existing
+ * patterns: an explicit request wins over the surface default. No surface
+ * (`null`) keeps the historical decision-led behaviour.
+ *
+ * Exported so every entry point (plan_screen, the pipeline) resolves the same
+ * navigation decision from the same words instead of re-deriving it.
  */
-function surfaceWantsNavigation(surface: ProductSurface | null, intent: ScreenIntent): boolean {
+export function surfaceWantsNavigation(surface: ProductSurface | null, intent: ScreenIntent): boolean {
   if (surface === null) return true;
   if (surface === "dashboard") return true;
-  const explicit = [intent.primaryDecision, intent.goal ?? "", ...(intent.existingPatterns ?? [])].join(" ");
+  const explicit = [
+    intent.primaryDecision,
+    intent.goal ?? "",
+    intent.name ?? "",
+    intent.primaryObject ?? "",
+    ...(intent.availableInformation ?? []),
+    ...(intent.existingPatterns ?? []),
+  ].join(" ");
   return /\b(nav(?:igation)?|sidebar|side rail)\b/i.test(explicit);
 }
 
@@ -956,8 +967,19 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
     primaryDecision: intent.primaryDecision,
     ...(intent.goal !== undefined ? { goal: intent.goal } : {}),
     ...(intent.artefact !== undefined ? { artefact: intent.artefact } : {}),
+    // The screen name and primary object are part of how a caller names a
+    // page: "review saved data" on a screen called "Privacy" is a settings
+    // page even when neither the decision nor the goal says so. Available
+    // information is deliberately not scanned — it is data, not surface.
+    ...(intent.name !== undefined ? { name: intent.name } : {}),
+    ...(intent.primaryObject !== undefined ? { primaryObject: intent.primaryObject } : {}),
   });
   const surface = surfaceInference.surface;
+  // Resolved before derivation, not after: derivation needs it to know
+  // whether a content surface may still plan the rail the caller explicitly
+  // asked for. Resolving it only afterwards stripped nav from shells but
+  // could not restore the rail derivation had already suppressed.
+  const wantsNav = surfaceWantsNavigation(surface, intent);
 
   let decisionKind = classifyDecision(intent.primaryDecision);
 
@@ -1035,6 +1057,7 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
             ...(patternForPlan ? { pattern: patternForPlan } : {}),
             ...(intent.components !== undefined ? { components: intent.components } : {}),
             surface,
+            allowNavigation: wantsNav,
           });
     if (derived) {
       regions = derived.regions.map((r) => ({
@@ -1074,7 +1097,6 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
   // shell is one column with a header and sections instead of a nav rail, a
   // comparison table and an inspector. Only applied when the caller did not ask
   // for navigation and the decision is not composition-led.
-  const wantsNav = surfaceWantsNavigation(surface, intent);
   const surfaceShellRegions =
     artefact === null && surface !== null && !wantsNav && surfaceOwnsShell(surface, decisionKind)
       ? surfaceShell(surface, decisionKind)

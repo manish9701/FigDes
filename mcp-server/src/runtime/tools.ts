@@ -218,6 +218,25 @@ export const RuntimeArgs = z
 export const CompileArgs = z.object({ ir: DesignIRSchema, dryRun: z.boolean().optional(), profile: z.string().max(80).optional() }).strict();
 
 /**
+ * Compact MCP-advertised mirror of CompileArgs, used ONLY for tool
+ * registration (tools/list): the full DesignIRSchema JSON is ~12KB and would
+ * otherwise repeat verbatim in the listing. `compileIrTool` keeps parsing
+ * args with the full CompileArgs above, so strict IR validation is
+ * unchanged. `sessionId` is accepted (and ignored — compile_ir touches no
+ * Figma session) for consistency with the other tools; the compile_ir
+ * handler in tools.ts strips it before compileIrTool's strict parse.
+ * Note CompileArgs itself has no sessionId field.
+ */
+export const CompactCompileArgs = z
+  .object({
+    sessionId: z.string().max(200).optional().describe("Ignored (compile_ir touches no Figma session); accepted for consistency with other tools."),
+    ir: z.record(z.unknown()).describe("Design IR: canvas, regions, content"),
+    dryRun: z.boolean().optional().describe("Compile and report, but create nothing. Defaults to true for this tool."),
+    profile: z.string().max(80).optional().describe("Product profile name for the guard rules. Omitted = core rules only."),
+  })
+  .strict();
+
+/**
  * Issue #29 — how many top-level regions make a program a SCREEN rather than
  * a component. Three is the smallest real screen shell (content + two
  * supports); a one- or two-region program is a card, a panel, a pair — and

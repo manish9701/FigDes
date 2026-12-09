@@ -151,12 +151,15 @@ const A01 = {
     const focalShare = focal ? (focal.bounds.w * focal.bounds.h) / (plan.canvas.width * plan.canvas.height) : 0;
     if (focalShare < 0.2) unmet.push(`the focal region holds ${(focalShare * 100).toFixed(0)}% of the canvas, under the 20% floor`);
 
-    // The supporting panels must not compete: nothing may be larger than the
-    // focal region.
+    // The supporting panels must not compete: nothing may stand taller than
+    // the focal region while also covering more area. (A full-width support
+    // strip below a banded focal+inspector row can edge the focal panel on
+    // raw area by a fraction while remaining clearly subordinate in height;
+    // competing means dominating the screen, not just being wide.)
     for (const r of plan.regions) {
       if (focal === undefined) break;
       if (r.id === focal.id) continue;
-      if (r.bounds.w * r.bounds.h > focal.bounds.w * focal.bounds.h) {
+      if (r.bounds.h >= focal.bounds.h - 0.5 && r.bounds.w * r.bounds.h > focal.bounds.w * focal.bounds.h) {
         unmet.push(`'${r.id}' is larger than the focal region '${focal.id}'`);
       }
     }

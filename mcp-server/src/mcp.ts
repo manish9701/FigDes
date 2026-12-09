@@ -554,13 +554,13 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient): 
               structuredContent: wrapStructured(data),
             } as unknown as CallToolResult;
           }
-          // E1: compact JSON on the text channel. Pretty-printing costs 31%
-          // more characters for zero information (measured: plan_screen 24,027
-          // -> 16,666), and clients that read both channels paid for it twice.
-          // structuredContent still carries the full object for clients that
-          // read structured output.
+          // Clients that read only `content` get a SHORT text summary (tool
+          // name + summarize(data) + status/counts, one line); clients that
+          // read `structuredContent` get the full object there. The full JSON
+          // must NOT also be duplicated into content.text — clients reading
+          // both channels would pay for the same payload twice.
           return {
-            content: [{ type: "text" as const, text: JSON.stringify(data) }],
+            content: [{ type: "text" as const, text: shortTextSummary(tool.name, data) }],
             structuredContent: wrapStructured(data),
           };
         } catch (err) {
@@ -671,6 +671,35 @@ function announce(registry: SessionRegistry, client: string, tool: string, detai
     // one-line activity stream: every completed call re-asserts who ran it.
     session.notify({ type: "notify", kind: "client", name: client, at: Date.now() });
   }
+}
+
+/**
+ * The short text-channel summary for a plain (non-content-array) result:
+ * tool name, then summarize(data), then — when that gave nothing — status
+ * and array/number counts. One line, capped. The full payload lives only in
+ * structuredContent (see the success return in buildServer).
+ */
+function shortTextSummary(toolName: string, data: unknown): string {
+  let detail = summarize(data);
+  if (!detail && data && typeof data === "object" && !Array.isArray(data)) {
+    const d = data as Record<string, unknown>;
+    const counts: string[] = [];
+    if (typeof d.status === "string") counts.push(`status=${d.status}`);
+    for (const key of ["operations", "createdNodes", "findings", "matches", "regions", "chunks", "results", "items", "nodes", "operationsApplied"]) {
+      const v = d[key];
+      if (Array.isArray(v)) counts.push(`${key}=${v.length}`);
+      else if (typeof v === "number") counts.push(`${key}=${v}`);
+    }
+    detail = counts.join(" ");
+  } else if (!detail && Array.isArray(data)) {
+    detail = `${data.length} item(s)`;
+  } else if (!detail && typeof data === "string" && data.length > 0) {
+    detail = data.slice(0, 120);
+  } else if (!detail && (typeof data === "number" || typeof data === "boolean")) {
+    detail = String(data);
+  }
+  const line = detail ? `${toolName}: ${detail}` : `${toolName}: ok`;
+  return line.length > 240 ? `${line.slice(0, 240)}…` : line;
 }
 
 /** One breath of result summary for the activity line. */

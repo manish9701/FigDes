@@ -227,8 +227,8 @@
         "bounds": {
           "x": 272,
           "y": 134,
-          "w": 1168,
-          "h": 301
+          "w": 776,
+          "h": 440
         },
         "layoutMode": "free",
         "sizing": {
@@ -294,10 +294,10 @@
         "parent": null,
         "order": 3,
         "bounds": {
-          "x": 272,
-          "y": 467,
+          "x": 1080,
+          "y": 134,
           "w": 360,
-          "h": 201
+          "h": 440
         },
         "layoutMode": "flow-vertical",
         "sizing": {
@@ -359,9 +359,9 @@
         "order": 3,
         "bounds": {
           "x": 272,
-          "y": 700,
+          "y": 606,
           "w": 1168,
-          "h": 201
+          "h": 294
         },
         "layoutMode": "grid",
         "sizing": {
@@ -553,10 +553,10 @@
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 993832,
-      "coverage": 0.7668456790123457,
+      "coveredArea": 1178368,
+      "coverage": 0.9092345679012346,
       "largestEmptyBand": 0,
-      "focalShare": 0.2712716049382716,
+      "focalShare": 0.2634567901234568,
       "notes": []
     }
   },
@@ -595,18 +595,18 @@
       "name": "Content",
       "x": 272,
       "y": 134,
-      "width": 1168,
-      "height": 300
+      "width": 776,
+      "height": 440
     },
     {
       "type": "createFrame",
       "id": "inspector",
       "parent": "root",
       "name": "Inspector",
-      "x": 272,
-      "y": 466,
+      "x": 1080,
+      "y": 134,
       "width": 360,
-      "height": 201
+      "height": 440
     },
     {
       "type": "createFrame",
@@ -614,9 +614,9 @@
       "parent": "root",
       "name": "Support",
       "x": 272,
-      "y": 699,
+      "y": 606,
       "width": 1168,
-      "height": 201
+      "height": 294
     },
     {
       "type": "createText",
@@ -753,7 +753,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 77%, largest empty band 0%, focal share 27%.",
+      "detail": "coverage 91%, largest empty band 0%, focal share 26%.",
       "nodeIds": []
     },
     {

@@ -222,8 +222,8 @@
         "bounds": {
           "x": 240,
           "y": 134,
-          "w": 1200,
-          "h": 301
+          "w": 808,
+          "h": 440
         },
         "layoutMode": "free",
         "sizing": {
@@ -283,10 +283,10 @@
         "parent": null,
         "order": 2,
         "bounds": {
-          "x": 240,
-          "y": 467,
+          "x": 1080,
+          "y": 134,
           "w": 360,
-          "h": 201
+          "h": 440
         },
         "layoutMode": "flow-vertical",
         "sizing": {
@@ -342,9 +342,9 @@
         "order": 2,
         "bounds": {
           "x": 240,
-          "y": 700,
+          "y": 606,
           "w": 1200,
-          "h": 201
+          "h": 294
         },
         "layoutMode": "grid",
         "sizing": {
@@ -555,10 +555,10 @@
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 984360,
-      "coverage": 0.759537037037037,
+      "coveredArea": 1176320,
+      "coverage": 0.9076543209876543,
       "largestEmptyBand": 0,
-      "focalShare": 0.27870370370370373,
+      "focalShare": 0.274320987654321,
       "notes": []
     }
   },
@@ -597,18 +597,18 @@
       "name": "Subject",
       "x": 240,
       "y": 134,
-      "width": 1200,
-      "height": 300
+      "width": 808,
+      "height": 440
     },
     {
       "type": "createFrame",
       "id": "context",
       "parent": "root",
       "name": "Context",
-      "x": 240,
-      "y": 466,
+      "x": 1080,
+      "y": 134,
       "width": 360,
-      "height": 201
+      "height": 440
     },
     {
       "type": "createFrame",
@@ -616,9 +616,9 @@
       "parent": "root",
       "name": "Support",
       "x": 240,
-      "y": 699,
+      "y": 606,
       "width": 1200,
-      "height": 201
+      "height": 294
     },
     {
       "type": "createText",
@@ -764,7 +764,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 76%, largest empty band 0%, focal share 28%.",
+      "detail": "coverage 91%, largest empty band 0%, focal share 27%.",
       "nodeIds": []
     },
     {

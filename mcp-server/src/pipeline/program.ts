@@ -266,13 +266,20 @@ export function buildProgram(
     // waste (a 360px inspector under an 1150px table left 790px of dead canvas).
     // The last content band takes the full width; the panels inside it re-flow
     // into columns.
+    //
+    // An INSPECTOR is exempt: it is not a stacked band leaving dead space, it
+    // is the detail pane planned BESIDE the content, and its declared width
+    // (360px) is what lets the layout band it beside the fill-width content.
+    // Widening it to "fill" made it a second flexible member, banding broke,
+    // and the inspector rendered as a full-width strip under the content —
+    // widening the very region the banding exists to place beside.
     const lastContentIdx = (() => {
       for (let i = plan.regions.length - 1; i >= 0; i--) {
         if (plan.regions[i]!.role !== "navigation") return i;
       }
       return -1;
     })();
-    const isLastBand = plan.regions.indexOf(region) === lastContentIdx;
+    const isLastBand = plan.regions.indexOf(region) === lastContentIdx && region.role !== "inspector";
 
     regions.push({
       fn: regionPrimitive(region.role),

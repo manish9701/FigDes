@@ -97,10 +97,16 @@ export function unifiedFromGuardFindings(
       source,
       rule: f.rule,
       summary: f.message,
-      // A guard WARNING is advisory by declaration; a FAIL still has to be a
-      // blocking class to block, so a product-opinion FAIL cannot outrank the
-      // policy.
-      severity: f.verdict === "WARNING" ? "advisory" : classifySeverity({ rule: f.rule, severity: "serious", summary: f.message }),
+      // One source of truth for guard severity: the verdict already encodes
+      // the rule's declared severity. runGuard emits FAIL only when a rule
+      // declared `severity: "fail"` breaches (guard.ts: a breach of any
+      // other rule is WARNING), so a guard FAIL IS blocking by declaration
+      // and a guard WARNING is advisory by declaration. The keyword
+      // re-classification (`classifySeverity`) must not demote a FAIL to
+      // advisory — that produced a top-level FAIL next to a unifiedGate
+      // REVIEW of "advisory findings only". classifySeverity stays for
+      // review/protocol/design findings, which carry no declared severity.
+      severity: f.verdict === "FAIL" ? "blocking" : "advisory",
     }));
 }
 

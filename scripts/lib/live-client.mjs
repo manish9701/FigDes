@@ -65,11 +65,19 @@ export async function tool(name, args) {
   const result = await rpc("tools/call", { name, arguments: args });
   if (result.isError) throw new Error(`tool ${name}: ${JSON.stringify(result.content).slice(0, 600)}`);
   const text = result.content?.find((b) => b.type === "text")?.text;
+  // Prefer structuredContent (the full payload); content.text is now only a
+  // short summary on success, so fall back to parsing it only when no
+  // structuredContent arrived. Image/content-array results keep their
+  // blocks in `blocks` below and their payload in structuredContent.
   let data;
-  try {
-    data = text ? JSON.parse(text) : (result.structuredContent ?? null);
-  } catch {
-    data = { note: text, structuredContent: result.structuredContent ?? null };
+  if (result.structuredContent !== undefined && result.structuredContent !== null) {
+    data = result.structuredContent;
+  } else {
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      data = { note: text, structuredContent: result.structuredContent ?? null };
+    }
   }
   return { data, blocks: result.content ?? [] };
 }

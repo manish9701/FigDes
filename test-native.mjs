@@ -21,6 +21,11 @@ async function callTool(name, args) {
   const data = JSON.parse(text);
   if (data.error) throw new Error(data.error.message);
   if (data.result.isError) throw new Error(data.result.content?.[0]?.text ?? "tool error");
+  // Structured-first: plain results carry a short text summary; the full
+  // payload is in structuredContent. Image tools keep handler JSON in text.
+  if (data.result.structuredContent !== undefined && data.result.structuredContent !== null) {
+    return data.result.structuredContent;
+  }
   const content = data.result.content;
   if (!content || content.length === 0) return null;
   const txt = content[0]?.text;

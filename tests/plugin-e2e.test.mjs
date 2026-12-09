@@ -131,10 +131,22 @@ async function callTool(name, args = {}) {
   if (payload.error) throw new Error(`${name} returned a protocol error: ${JSON.stringify(payload.error)}`);
 
   const result = payload.result ?? {};
+  const contentText = (result.content ?? []).map((c) => c.text ?? "").join("\n");
+  // Prefer structuredContent (the full payload); content.text is now only a
+  // short summary on success, so fall back to parsing it only when no
+  // structuredContent arrived.
+  let data = result.structuredContent;
+  if (data === undefined) {
+    try {
+      data = contentText ? JSON.parse(contentText) : {};
+    } catch {
+      data = {};
+    }
+  }
   return {
     isError: result.isError === true,
-    data: result.structuredContent ?? {},
-    text: (result.content ?? []).map((c) => c.text ?? "").join("\n"),
+    data,
+    text: contentText,
   };
 }
 

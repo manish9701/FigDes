@@ -4,11 +4,14 @@
  * Six V1 tools (SPEC §10). High-level on purpose — the model gets design
  * intent, not hundreds of thin wrappers over figma.* (SPEC §10, §15).
  *
- * `operations` is advertised to clients as a permissive array of allowlisted
- * objects with a long-form description, then validated strictly against the
- * zod discriminated union in shared/protocol.ts before anything reaches the
- * plugin. The loose client schema exists for readability; the strict schema is
- * what actually enforces.
+ * `operations` is advertised to clients as a compact array of records with a
+ * short guide (see CompactOperationsArg), then validated strictly by the
+ * handlers against the full OperationItem/CreateArgs schemas below (and the
+ * zod discriminated union in shared/protocol.ts) before anything reaches the
+ * plugin. Registration uses the compact mirror schemas; the strict schemas
+ * remain the handler-side parse, so validation is unchanged — only the
+ * tools/list payload shrinks (the long OPERATION_GUIDE no longer repeats in
+ * every operation-carrying tool).
  */
 import { z } from "zod";
 import {
@@ -26,7 +29,7 @@ import { SessionRegistry, type Session, TransactionTimeoutError, SessionDisconne
 import { runRules, summarise, evaluatedRuleCount, evaluatedRuleNames, type RuleSet } from "./review/rules";
 import { reviewVerdict, MIN_REVIEW_NODES } from "./review/verdict";
 import { buildUnifiedGate, unifiedFromProtocolFindings, type UnifiedGateReport } from "./design/quality/gate-policy";
-import { CompileArgs, RuntimeArgs, compileIrTool, runRuntimeTool, runtimeCatalogue, runtimePreflightContext } from "./runtime/tools";
+import { CompactCompileArgs, RuntimeArgs, compileIrTool, runRuntimeTool, runtimeCatalogue, runtimePreflightContext } from "./runtime/tools";
 import { executeRuntime } from "./runtime/interpreter";
 import { renderDesign } from "./render-tool";
 import { DesignGuardArgs, ProjectMemoryArgs, designGuardTool, projectMemoryTool } from "./memory/tools";
@@ -140,6 +143,22 @@ const OperationItem = z
 
 const OperationsArg = z.array(OperationItem).min(1).max(2000).describe(OPERATION_GUIDE);
 
+/**
+ * Compact MCP-advertised form of OperationsArg, used ONLY for tool
+ * registration (tools/list). The handlers still parse args with the full
+ * CreateArgs/ModifyArgs/UpdateComponentArgs above, so strict validation
+ * (operation type allowlist, field limits) is unchanged; the long guide and
+ * per-field OperationItem schema simply stop repeating in every listing.
+ */
+const OPERATION_GUIDE_COMPACT = [
+  "Structured operations (allowlisted objects, NOT JavaScript; applied as one undoable transaction).",
+  `Types: ${OPERATION_TYPES.join(", ")}.`,
+  'Address created nodes later via id?/target/parent/child (or real Figma ids). E.g. {type:"createFrame",id:"root",name:"Dashboard",width:1440,height:900} then {type:"createText",parent:"root",content:"Acme"}.',
+  "Per-field limits are validated strictly server-side and again plugin-side; this advertised schema is deliberately compact.",
+].join("\n");
+
+const CompactOperationsArg = z.array(z.record(z.unknown())).min(1).max(2000).describe(OPERATION_GUIDE_COMPACT);
+
 const NoArgs = z.object({}).strict();
 
 const StatusArgs = z.object({ sessionId: SessionArg }).strict();
@@ -229,6 +248,16 @@ const ModifyArgs = CreateArgs.extend({
     .describe("Figma node ids this transaction is intended to affect, for the audit trail."),
 });
 
+/**
+ * Registration mirrors of the strict schemas above: identical top-level
+ * fields (so the SDK neither strips nor rejects anything the handlers
+ * accept), with `operations` swapped for the compact record array. The
+ * handlers keep parsing with CreateArgs/ModifyArgs, so strict operation
+ * validation still runs server-side before anything is dispatched.
+ */
+const CompactCreateArgs = z.object({ ...CreateArgs.shape, operations: CompactOperationsArg }).strict();
+const CompactModifyArgs = z.object({ ...ModifyArgs.shape, operations: CompactOperationsArg }).strict();
+
 /* -------------------------------------------------------------------------- */
 /* Render + component args                                                     */
 /* -------------------------------------------------------------------------- */
@@ -299,6 +328,9 @@ const UpdateComponentArgs = z
     transactionId: z.string().max(200).optional(),
   })
   .strict();
+
+/** Registration mirror of UpdateComponentArgs (see CompactCreateArgs). */
+const CompactUpdateComponentArgs = z.object({ ...UpdateComponentArgs.shape, operations: CompactOperationsArg }).strict();
 
 const CreateComponentSetArgs = z
   .object({
@@ -1354,7 +1386,7 @@ export const TOOLS: ToolDefinition[] = [  {
     title: "Edit a component master",
     description:
       "Apply operations to a component master so every instance updates at once. The target is validated as a real component first - edits to instances belong on the master. Runs as one undoable transaction; pass dryRun=true first for anything large.",
-    inputSchema: UpdateComponentArgs,
+    inputSchema: CompactUpdateComponentArgs,
     handler: async (args, registry) => {
       const parsed = UpdateComponentArgs.parse(args);
       const { sessionId, ...rest } = parsed;
@@ -1863,8 +1895,15 @@ export const TOOLS: ToolDefinition[] = [  {
     title: "Compile a Design IR to operations",
     description:
       "Compile a Design IR (canvas, regions with semantic roles, content) into Figma operations without touching the document. Use this to validate a layout or inspect the resolved geometry. Lower level than design_runtime — and raw IR bypasses plan intelligence (no decision classification, no composition hint, no plan channel), so the result discloses intelligence-applied:false with the fix named, and always runs the product guard. Prefer design_runtime with a plan_screen program unless you need explicit control over regions; run design_guard on the result before building.",
-inputSchema: CompileArgs,
-    handler: async (args) => compileIrTool(args),
+inputSchema: CompactCompileArgs,
+    handler: async (args) => {
+      // sessionId is advertised for consistency but compile_ir touches no
+      // session; strip it so compileIrTool's strict CompileArgs parse runs
+      // exactly as before on { ir, dryRun?, profile? }.
+      const { sessionId: _sessionId, ...rest } = (args ?? {}) as { sessionId?: unknown } & Record<string, unknown>;
+      void _sessionId;
+      return compileIrTool(rest);
+    },
   },
 
   {
@@ -2303,7 +2342,7 @@ inputSchema: CompileArgs,
     title: "Create a design in Figma (low level)",
     description:
       "Create real native Figma nodes (frames, rectangles, ellipses, text, auto layout) from a structured operation list. Applied as one undoable transaction. Raw operations bypass ALL design intelligence (no decision classification, no composition plan, no build-time product guard) — a non-dry-run call needs a planId plan_screen issued for this file (or a plan-shaped plan); otherwise it is refused unless the user approves with a reason. For new screens, plan first with plan_screen or design_pipeline and prefer design_runtime; run design_guard(inspect:true) on the result afterwards. Set dryRun=true first for anything large.",
-inputSchema: CreateArgs,
+inputSchema: CompactCreateArgs,
     handler: async (args, registry) => {
       const parsed = CreateArgs.parse(args);
       const session = registry.resolve(parsed.sessionId);
@@ -2390,7 +2429,7 @@ inputSchema: CreateArgs,
     title: "Modify existing Figma nodes",
     description:
       "Change existing nodes by id: rename, resize, reposition, restyle, restructure with auto layout, or remove. Always inspect first and address nodes by their real Figma id. Raw edits bypass design intelligence — re-run design_guard(inspect:true) on the affected frame afterwards.",
-inputSchema: ModifyArgs,
+inputSchema: CompactModifyArgs,
     handler: async (args, registry) => {
       const parsed = ModifyArgs.parse(args);
       const session = registry.resolve(parsed.sessionId);

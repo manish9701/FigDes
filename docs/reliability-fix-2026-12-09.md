@@ -20,7 +20,7 @@ the other is named below; "Open" means nothing changed.
 | 8 | Variable alpha dropped | Fixed | Alpha-preserving hex (`#RRGGBBAA`), value on each variable entry, and 8-digit parsing in the shared contrast helper (`design-system.ts`, `protocol.ts`, `contrast.ts`). |
 | 9 | New frames land on top of old | Fixed | The native builder packs unpositioned roots into free canvas space (right, below, then walk right) and every successful build reports `placementOverlaps` for root frames that still intersect (`builder.ts`, `script.ts`). Raw `figma.createFrame` scripts remain the caller's responsibility but are caught by the report. |
 | 10 | Primary builder bypasses guard | Fixed | A successful mutating native build now runs `design_guard` on its root and returns a compact `buildGuard`; every provenance waiver logs its reason (`tools.ts`). |
-| 11 | Unnamed/untokenized output | Partial | Builder names text from its content and accepts a `role` name, and creates/binds one local text style per font signature on first use (`builder.ts`). Automatic variable binding and component-instance reuse are not done. |
+| 11 | Unnamed/untokenized output | Partial | Builder names text from its content and accepts a `role` name, and creates/binds one local text style per font signature on first use (`builder.ts`). The semantic path now does the same: `operations.ts` derives names (Row/Stack/text content/humanized id) instead of leaving Figma defaults and ensures/binds a `FigDes/<Family>/<Style>/<size>` text style on createText. Automatic variable binding and component-instance reuse are not done, and existing files are not migrated. |
 | 12 | `seed_design_system` project-specific | Fixed | The tool resolves the active project: a registered product pack → that pack, otherwise the neutral `core` pack. No product profile ships registered. |
 
 ## General agent pass (product profile removal)
@@ -50,9 +50,9 @@ the other is named below; "Open" means nothing changed.
 
 | Item | Status | Note |
 | --- | --- | --- |
-| E1 pretty-printed twice | Fixed | Compact JSON in the text channel at the MCP boundary and at the remaining hand-serialized content sites. |
+| E1 pretty-printed twice | Fixed | Text channel carries only a short summary; `structuredContent` carries the full object (no duplicated JSON for clients reading both). Compact JSON where a text payload is the handler's own (image tools). |
 | E2 `runtime_primitives` largest payload | Partial | `names`/`kind` filters and `commonArgs` landed; moving the compute-flavoured primitives into a profile pack did not. |
-| E3 tool listing cost | Fixed | `FIGDES_TOOLSET=lite` registers the loop set. The shared operation schema is still repeated. |
+| E3 tool listing cost | Fixed | Registered schemas for create_design/modify_design/update_component carry a compact operations schema (strict validation still runs in handlers) and compile_ir registers a compact IR schema; listing is ~77 KB compact. `FIGDES_TOOLSET=lite` registers the loop set. |
 | E4 plan answer repeats itself | Fixed | `plan_screen` defaults to compact (program, planId, decision, template, execution, 3-line rationale); `detail:"full"` returns the whole model. |
 | E5 too many round trips | Partial | Server instructions now lead with `design_pipeline`; its response is not compacted. |
 | E6 reads scan whole pages | Fixed | Per-page count memo invalidated on `documentchange`, `findAllWithCriteria` for type searches. Target-frame scoping is not applied everywhere. |

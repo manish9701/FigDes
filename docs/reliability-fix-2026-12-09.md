@@ -34,13 +34,13 @@ the other is named below; "Open" means nothing changed.
 
 | Item | Status | Note |
 | --- | --- | --- |
-| D1 render-first critics | Open | The live critic still infers roles from names. |
-| D2 one gate, two severities | Open | `design/quality/release-gate.ts` exists but no MCP tool returns it. |
+| D1 render-first critics | Fixed (live path) | `critique_visual` now takes a fixed six-question rubric answered from the render; answers become tracked findings with measured node ids, and a live PASS requires the rubric plus `renderReviewed`. Regions are detected from containers/auto-layout, not every shape (`review/workflow.ts`). The offline program path stays structural because there is no render to read. |
+| D2 one gate, two severities | Partial | `design/quality/gate-policy.ts` is one policy: blocking = overflow, clipping, overlap, contrast, missing fonts, unresolved refs, explicit critical; everything else is advisory and never FAILs. Every quality tool now returns a `unifiedGate` (verdict, blocking, advisory, notVerified, checked), and `reviewVerdict` fails on blocking findings only. The legacy per-tool verdicts remain for compatibility. |
 | D3 context-aware rules | Partial | Default layer names are detected by name or the measured flag; the file's own radius scale is adopted when it is a 4px multiple; labelled toggles are recognised; `score_design` uses the shared contrast function. Platform-aware tap targets are not done. |
-| D4 geometry-based roles | Partial | The builder can name by role; the live critic still reads names. |
+| D4 geometry-based roles | Partial | Live region roles and composition come from position, relative size and layout mode (names are not consulted); the builder accepts a `role` name. Review rules still infer some control roles from names. |
 | D5 planner app shell | Partial | The primary action now ranks in the top two instead of last, and an unstated visual direction stays neutral instead of defaulting to `technical-instrument`. Product-surface archetype inference and an optional nav rail are not done. |
 | D6 core pack always runs | Fixed | Nine core rules run with no profile; the EXO profile is unregistered. |
-| D7 thin vocabulary | Open | |
+| D7 thin vocabulary | Partial | Added avatar, chip, progressBar, listRow, stepper, toast, bottomSheet, accordion, breadcrumb and pagination, and horizontal native auto-layout. Wrapping auto-layout and gradient/shadow/blur arguments on shape/frame are not done. |
 | D8 outputs too large | Fixed | `plan_screen` returns a compact plan by default (`detail:"full"` for the whole model) and `runtime_primitives` hoists shared arguments. |
 | D9 schema consistency | Partial | `runtime_primitives` registers the same exported schema its handler parses (no duplicate inline copy), `get_job_status` declares one schema, and the two MANDATORY FIRST STEP descriptions are now recommendations. The instruction block is still long. |
 

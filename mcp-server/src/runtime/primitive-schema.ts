@@ -111,8 +111,8 @@ const REGION_COMMON: ArgSpec[] = [
     name: "autoLayout",
     type: "enum",
     description:
-      "Make this region a native Figma auto-layout container ('vertical'). The children are then stacked by Figma itself, so the region can be re-laid-out by a designer without rewriting coordinates. Only honoured when every child has a known extent: fixed-extent components, instances with explicit extents, and text measured at its drawn width (the runtime measures text between its two compile passes). A region holding text with only estimated heights keeps absolute placement.",
-    values: ["vertical"],
+      "Make this region a native Figma auto-layout container ('vertical' stacks, 'horizontal' arranges in one row). The children are then laid out by Figma itself, so the region can be re-arranged by a designer without rewriting coordinates. Only honoured when every child has a known extent: fixed-extent components, instances with explicit extents, and text measured at its drawn width (the runtime measures text between its two compile passes). A region holding text with only estimated heights keeps absolute placement.",
+    values: ["vertical", "horizontal"],
     example: '"vertical"',
   },
   {
@@ -385,8 +385,58 @@ export const PRIMITIVE_ARGUMENTS: Record<string, ArgSpec[]> = {
     text("value", "Row value.", '"4 shards"'),
     enumArg("status", "Row status.", [...HEALTH_VALUES, "fits", "does-not-fit"], '"fits"'),
     bool("selected", "Selected row."),
-    bool("asComponent", "Emit a reusable exo/table-row master once and instance it."),
+    bool("asComponent", "Emit a reusable core/table-row master once and instance it."),
     ...STATE_COMMON,
+  ],
+  avatar: [
+    text("initials", "One to three letters shown in the disc. Defaults to the first letters of label.", '"AK"'),
+    text("label", "Accessible name when it differs from the initials."),
+    num("size", "Disc diameter in px. Defaults to the smaller of the resolved box.", "40"),
+    enumArg("tone", "Disc tone.", TONE_VALUES, '"neutral"'),
+  ],
+  chip: [
+    text("label", "The tag word.", '"Deploying"'),
+    enumArg("tone", "Colour pair for the chip.", TONE_VALUES, '"info"'),
+    bool("selected", "Selected chips invert to the tone colour."),
+  ],
+  progressBar: [
+    num("value", "Completed amount, in the same unit as max.", "40"),
+    num("max", "Total amount. Default 100.", "100"),
+    text("label", "Optional caption drawn under the track; the percentage is appended.", '"Uploading"'),
+  ],
+  listRow: [
+    text("title", "Primary row text.", '"Region"'),
+    text("subtitle", "Supporting line under the title."),
+    text("leading", "Leading slot: an icon glyph, status word or short marker.", '"●"'),
+    text("trailing", "Trailing slot: a value, count or timestamp.", '"us-east-1"'),
+    bool("selected", "Selected row surface."),
+  ],
+  stepper: [
+    structured("items", "string[]", "Step labels in order.", '["Account", "Billing", "Confirm"]'),
+    num("active", "Zero-based index of the current step.", "1"),
+  ],
+  toast: [
+    text("title", "Notice headline.", '"Saved"'),
+    text("body", "Supporting line.", '"Your changes are live."'),
+    enumArg("tone", "Notice tone.", TONE_VALUES, '"success"'),
+    text("action", "Optional action label.", '"Undo"'),
+  ],
+  bottomSheet: [
+    text("title", "Sheet title.", '"Filters"'),
+    text("body", "Supporting copy.", '"Narrow the list to what matters."'),
+    text("action", "Commit label.", '"Apply"'),
+  ],
+  accordion: [
+    text("title", "Section header.", '"Advanced"'),
+    text("body", "Section content, shown when open.", '"Retries, timeouts and concurrency."'),
+    bool("open", "Start expanded."),
+  ],
+  breadcrumb: [
+    structured("items", "string[]", "Path segments, root first.", '["Home", "Projects", "Atlas"]'),
+  ],
+  pagination: [
+    num("page", "Current page, 1-based.", "2"),
+    num("pages", "Total pages. Values above 7 collapse the middle.", "9"),
   ],
   divider: [
     text("color", "Rule colour.", '"#E0E0E0"'),

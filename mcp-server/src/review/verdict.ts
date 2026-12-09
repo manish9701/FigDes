@@ -16,8 +16,8 @@ export interface ReviewVerdictInput {
   rulesEvaluated: number;
   /** Whether the scan was cut short. */
   truncated: boolean;
-  /** The findings that were produced. */
-  findings: Array<{ severity: string }>;
+  /** The findings that were produced. Rule/title drive the shared severity policy. */
+  findings: Array<{ severity: string; rule?: string; title?: string }>;
 }
 
 /**
@@ -37,7 +37,16 @@ export interface ReviewVerdictResult {
 }
 
 export function reviewVerdict(input: ReviewVerdictInput): ReviewVerdictResult {
-  const serious = input.findings.filter((f) => f.severity === "critical" || f.severity === "serious");
+  /**
+   * Only a BLOCKING finding fails the review (D2). The shared policy decides:
+   * overflow, clipped/overlapping text, contrast, missing fonts, unresolved
+   * references, or an explicit critical. A serious finding outside those
+   * classes is advisory and holds the verdict at REVIEW instead of FAIL -
+   * that is what stops a radius or naming opinion from reading as breakage.
+   */
+  const blocking = input.findings.filter(
+    (f) => classifySeverity({ rule: f.rule, severity: f.severity, summary: f.title }) === "blocking",
+  );
   if (input.nodesExamined === 0) {
     return {
       verdict: "INDETERMINATE",
@@ -56,11 +65,14 @@ export function reviewVerdict(input: ReviewVerdictInput): ReviewVerdictResult {
       reason: `The scan examined ${input.nodesExamined} node(s), which is not enough to judge a screen. Review the frame, not a layer inside it.`,
     };
   }
-  if (serious.length > 0) {
-    return { verdict: "FAIL", reason: `${serious.length} finding(s) need attention.` };
+  if (blocking.length > 0) {
+    return { verdict: "FAIL", reason: `${blocking.length} blocking finding(s) need attention.` };
   }
   if (input.findings.length > 0) {
-    return { verdict: "REVIEW", reason: `${input.findings.length} finding(s) are worth a human's eye.` };
+    return {
+      verdict: "REVIEW",
+      reason: `${input.findings.length} finding(s) are worth a human's eye; none are blocking on their own.`,
+    };
   }
   return {
     verdict: "PASS",
@@ -92,6 +104,7 @@ export function reviewVerdict(input: ReviewVerdictInput): ReviewVerdictResult {
  * every finding, and the list of what the loop touched.
  */
 import type { MetricsReport } from "../../../shared/protocol";
+import { classifySeverity } from "../design/quality/gate-policy";
 import { runRules } from "./rules";
 
 /** The shape the verdict works with, so both loops can feed it. */

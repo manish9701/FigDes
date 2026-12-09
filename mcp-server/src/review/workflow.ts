@@ -37,7 +37,8 @@ import { guardMutation } from "../plan/gate";
 import { dispatchTransaction } from "../transaction";
 import { containmentOnlyPreflightContext } from "../preflight";
 import type { Session, SessionRegistry } from "../sessions";
-import type { Finding, MetricsReport, ReviewReport } from "../../../shared/protocol";
+import type { Finding, MetricsReport, NodeMetrics, ReviewReport } from "../../../shared/protocol";
+import { buildUnifiedGate, classifySeverity, type UnifiedFinding } from "../design/quality/gate-policy";
 
 /* -------------------------------------------------------------------------- */
 /* score_design                                                                */
@@ -104,27 +105,16 @@ export function scoreLive(metrics: MetricsReport): {
     }
   }
 
-  const roleFor = (name: string): string => {
-    const s = name.toLowerCase();
-    if (/status-strip|status-rail|^rail$|live-rail/.test(s)) return "status-rail";
-    if (/topology|field|\bmap\b|hero|primary-visual|center|cluster-field/.test(s)) return "primary-visual";
-    if (/attention|inspector|detail|right|rail-right/.test(s)) return "inspector";
-    if (/nav|sidebar|^rail|instrument-rail/.test(s)) return "navigation";
-    if (/header|strip|eyebrow-top/.test(s)) return "header";
-    return "content";
-  };
+  /**
+   * D4: regions and composition from measured structure, not layer names.
+   * A rename no longer changes the score, and decorative shapes are not
+   * regions.
+   */
+  const liveRegions = target ? inferLiveRegions(nodes, target) : [];
+  const regions = liveRegions.map((r) => ({ id: r.id, role: r.role }));
+  const composition = target ? inferLiveComposition(nodes, target, liveRegions) : "canvas";
 
-  const targetId = target?.id;
-  const children = nodes
-    .filter((n) => n.parentId === targetId && (n.type === "FRAME" || n.type === "GROUP") && n.w * n.h > 0)
-    .sort((a, b) => b.w * b.h - a.w * a.h)
-    .slice(0, 5);
-  const regions = children.map((c) => ({ id: c.id, role: roleFor(c.name) }));
-
-  const names = children.map((c) => c.name.toLowerCase()).join(" ");
-  const composition = /topology|map|field|spatial|diagram/.test(names) ? "spatial" : /status|rail|instrument|signal/.test(names) ? "instrument" : "canvas";
-
-  const focal = regions.find((r) => r.role === "primary-visual")?.id;
+  const focal = liveRegions.find((r) => r.role === "primary-visual")?.id;
   const report = scoreDesign({
     boxes: boxes as never,
     operations: operations as never,
@@ -172,6 +162,16 @@ export async function scoreDesignTool(rawArgs: unknown, registry?: { resolve: (i
       },
       warnings: result.warnings,
       violations: result.violations,
+      unifiedGate: buildUnifiedGate({
+        findings: report.weakSpots.map((spot) => ({
+          source: "score_design",
+          rule: spot,
+          summary: `weak spot: ${spot}`,
+          severity: "advisory" as const,
+        })),
+        notVerified: ["structural QA on the live file", "rendered and visually reviewed"],
+        checked: report.dimensions.map((d) => d.dimension),
+      }),
     };
   }
 
@@ -194,13 +194,36 @@ export async function scoreDesignTool(rawArgs: unknown, registry?: { resolve: (i
     composition,
     canvas: { width: canvasW, height: canvasH },
     measuredNodes: (raw as MetricsReport).nodeCount,
-    note: "Roles inferred from layer names; composition inferred from region names. Disagree with an inference? Rename the layer and re-run.",
+    unifiedGate: buildUnifiedGate({
+      findings: report.weakSpots.map((spot) => ({
+        source: "score_design",
+        rule: spot,
+        summary: `weak spot: ${spot}`,
+        severity: "advisory" as const,
+      })),
+      notVerified: ["structural QA on the live file", "rendered and visually reviewed"],
+      checked: report.dimensions.map((d) => d.dimension),
+    }),
+    note: "Roles and composition are inferred from geometry and structure, not layer names. Disagree with an inference? The region list carries the shape it was read from; re-inspect with a target that isolates the region.",
   };
 }
 
 /* -------------------------------------------------------------------------- */
 /* critique_visual                                                           */
 /* -------------------------------------------------------------------------- */
+
+export const CritiqueRubricSchema = z
+  .object({
+    readsFirst: z.enum(["headline", "primary-visual", "navigation", "action", "data", "other"]).describe("What your eye lands on first in the image."),
+    primaryActionLocation: z.enum(["top", "bottom", "inline", "none"]).describe("Where the one commit control sits."),
+    typeSizes: z.number().int().min(1).max(12).describe("How many distinct type sizes you can see."),
+    spacingRhythm: z.enum(["consistent", "mixed", "none"]).describe("Does spacing follow one rhythm?"),
+    clipping: z.enum(["none", "minor", "major"]).describe("Any text or content cut off, overflowing or overlapping?"),
+    contrast: z.enum(["pass", "fail", "not-checked"]).describe("Does text contrast hold against its background?"),
+  })
+  .strict();
+
+export type CritiqueRubric = z.infer<typeof CritiqueRubricSchema>;
 
 export const CritiqueArgs = z
   .object({
@@ -213,6 +236,13 @@ export const CritiqueArgs = z
       balance: z.string(),
       templateFeel: z.string(),
     }).optional().describe("Provide your own visual observations based on the screenshot, to merge with structural critique."),
+    /**
+     * The fixed rubric (D1): the same six questions for every screen, answered
+     * from the IMAGE. The tool maps each answer to measured node ids and turns
+     * it into tracked findings, so judgement is structured instead of free
+     * prose that only sometimes moves the gate.
+     */
+    rubric: CritiqueRubricSchema.optional().describe("Fixed rubric answered from the render. Required for a live quality gate PASS. Answers become tracked findings with node ids."),
     visualFindings: z
       .array(
         z
@@ -281,6 +311,150 @@ function visionVerdictFor(text: string | undefined): VisionVerdict {
   return "WATCH";
 }
 
+/* -------------------------------------------------------------------------- */
+/* Live structure and judgement from geometry, not names (D1/D4)              */
+/* -------------------------------------------------------------------------- */
+
+export interface LiveRegion {
+  id: string;
+  role: string;
+  why: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Node types that can stand for a region of a screen. */
+const REGION_TYPES = new Set(["FRAME", "COMPONENT", "COMPONENT_SET", "INSTANCE", "SECTION", "GROUP", "SLIDE"]);
+
+/**
+ * Regions from STRUCTURE and GEOMETRY, not layer names (D1/D4).
+ *
+ * The old detector treated every non-text child as a region and assigned roles
+ * by regex over the name, so renaming a layer changed the composition score
+ * and a dozen decorative rectangles read as a fragmented screen. Regions are
+ * now containers (frames, components, instances, sections, groups, or anything
+ * carrying auto-layout); roles come from position, relative size and layout
+ * mode. Names are not consulted at all.
+ *
+ * `x`/`y` are the metrics' own coordinates, which are parent-relative for a
+ * target's children, so they are already the offset this needs.
+ */
+export function inferLiveRegions(nodes: readonly NodeMetrics[], root: NodeMetrics): LiveRegion[] {
+  const children = nodes.filter((n) => n.parentId === root.id && n.id !== root.id && n.type !== "TEXT");
+  const containers = children.filter((n) => REGION_TYPES.has(n.type) || (typeof n.layoutMode === "string" && n.layoutMode !== "NONE"));
+  const candidates = containers.length > 0 ? containers : children;
+  const rw = root.w > 0 ? root.w : 1;
+  const rh = root.h > 0 ? root.h : 1;
+
+  const regions = candidates.map((n) => {
+    const wShare = n.w / rw;
+    const hShare = n.h / rh;
+    const areaShare = wShare * hShare;
+    const left = n.x;
+    const top = n.y;
+    let role: string;
+    let why: string;
+    if (hShare >= 0.55 && wShare <= 0.3 && left <= rw * 0.12) {
+      role = "navigation";
+      why = `tall narrow column (${Math.round(wShare * 100)}% wide, ${Math.round(hShare * 100)}% tall) at the left edge`;
+    } else if (hShare <= 0.16 && wShare >= 0.5 && top <= rh * 0.12) {
+      role = "header";
+      why = "short wide band at the top";
+    } else if (hShare <= 0.16 && wShare >= 0.5 && top + n.h >= rh * 0.88) {
+      role = "status-rail";
+      why = "short wide band at the bottom";
+    } else if (wShare <= 0.32 && left >= rw * 0.6) {
+      role = "inspector";
+      why = "narrow column on the right";
+    } else if (areaShare >= 0.3) {
+      role = "primary-visual";
+      why = `largest region (${Math.round(areaShare * 100)}% of the canvas)`;
+    } else if (areaShare >= 0.1) {
+      role = "content";
+      why = `substantial region (${Math.round(areaShare * 100)}% of the canvas)`;
+    } else {
+      role = "secondary";
+      why = `small supporting region (${Math.round(areaShare * 100)}% of the canvas)`;
+    }
+    if (n.layoutMode === "HORIZONTAL" && role === "content") why += "; horizontal auto-layout row";
+    return { id: n.id, role, why, x: n.x, y: n.y, w: n.w, h: n.h };
+  });
+
+  // Same cap as before, biggest first: five is enough to judge a screen.
+  return regions.sort((a, b) => b.w * b.h - a.w * a.h).slice(0, 5);
+}
+
+/**
+ * Composition from measured structure (D1): connectors imply a spatial field,
+ * a nav+inspector arrangement is an instrument, a wide row of regions is table
+ * shaped, a vertical stack is editorial. Names are only a fallback for a
+ * completely flat root.
+ */
+export function inferLiveComposition(nodes: readonly NodeMetrics[], root: NodeMetrics, regions: readonly LiveRegion[]): string {
+  const connectors = nodes.filter(
+    (n) => n.type === "LINE" || (n.type === "VECTOR" && Math.min(n.w, n.h) <= 3 && Math.max(n.w, n.h) >= Math.max(24, root.w * 0.05)),
+  ).length;
+  if (connectors >= 2) return "spatial";
+  if (regions.some((r) => r.role === "navigation") && regions.some((r) => r.role === "inspector")) return "instrument";
+  if (regions.length >= 4) {
+    const rows = new Set(regions.map((r) => Math.round(r.y / 8)));
+    if (rows.size <= 2) return "table";
+  }
+  if (root.layoutMode === "HORIZONTAL") return "instrument";
+  if (regions.length <= 2) return "canvas";
+  const verticalStack = regions.every((r, i) => i === 0 || r.y >= regions[i - 1]!.y + regions[i - 1]!.h * 0.5);
+  return verticalStack ? "editorial" : "instrument";
+}
+
+/** Rubric answers as finding inputs, so they localize and track like any visual finding. */
+function rubricFindingInputs(rubric: CritiqueRubric): Array<{ area: string; defect: string; severity?: "critical" | "major" | "minor" }> {
+  const out: Array<{ area: string; defect: string; severity?: "critical" | "major" | "minor" }> = [];
+  if (rubric.clipping === "major") out.push({ area: "full", defect: "Rubric: content is clipped or overlapping in the render.", severity: "critical" });
+  else if (rubric.clipping === "minor") out.push({ area: "full", defect: "Rubric: content is slightly clipped at an edge.", severity: "major" });
+  if (rubric.contrast === "fail") out.push({ area: "center", defect: "Rubric: text contrast fails AA against its background.", severity: "critical" });
+  if (rubric.spacingRhythm === "mixed") out.push({ area: "full", defect: "Rubric: spacing does not follow one rhythm.", severity: "minor" });
+  if (rubric.typeSizes > 5) out.push({ area: "full", defect: `Rubric: ${rubric.typeSizes} distinct type sizes; a hierarchy needs far fewer.`, severity: "minor" });
+  if (rubric.readsFirst !== "headline" && rubric.readsFirst !== "primary-visual") {
+    out.push({ area: "focal", defect: `Rubric: the eye lands on ${rubric.readsFirst} first, not the headline or focal content.`, severity: "major" });
+  }
+  if (rubric.primaryActionLocation === "none") out.push({ area: "bottom", defect: "Rubric: no primary action is visible.", severity: "major" });
+  return out;
+}
+
+/** One report shape for the critique, whichever path produced it (D2). */
+function unifiedForCritique(
+  source: "program" | "live",
+  dimensions: ReadonlyArray<Record<string, unknown>>,
+  findings: ReadonlyArray<{ id: string; area: string; defect: string; severity: string; nodeIds: string[] }>,
+  notVerified: string[],
+): ReturnType<typeof buildUnifiedGate> {
+  const mapped: UnifiedFinding[] = [
+    ...dimensions
+      .filter((d) => d["verdict"] !== "PASS")
+      .map((d) => {
+        const dimension = String(d["dimension"] ?? "dimension");
+        const evidence = String(d["evidence"] ?? "");
+        return {
+          source: `critique_visual:${source}`,
+          rule: dimension,
+          summary: `${dimension}: ${typeof d["suggestion"] === "string" ? d["suggestion"] : evidence}`,
+          severity: classifySeverity({ rule: dimension, severity: d["verdict"] === "FAIL" ? "serious" : "minor", summary: evidence }),
+        };
+      }),
+    ...findings.map((f) => ({
+      id: f.id,
+      source: `critique_visual:${source}`,
+      rule: f.area,
+      summary: f.defect,
+      severity: classifySeverity({ rule: f.area, severity: f.severity, summary: f.defect }),
+      nodeIds: f.nodeIds,
+    })),
+  ];
+  return buildUnifiedGate({ findings: mapped, notVerified });
+}
+
 export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Promise<unknown> {
   const args = CritiqueArgs.parse(rawArgs);
   if (args.program) {
@@ -330,6 +504,14 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
       blockingIssues: gate.blockingIssues,
     });
 
+    // One verdict shape for the program path too (D2).
+    const unifiedGate = unifiedForCritique(
+      "program",
+      extended.dimensions as unknown as ReadonlyArray<Record<string, unknown>>,
+      [],
+      gate.renderRequired ? ["render was not visually reviewed"] : [],
+    );
+
     return {
       status: "ok",
       source: "program",
@@ -337,6 +519,7 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
       dimensions: extended.dimensions,
       watchList: extended.watchList,
       qualityGate: gate,
+      unifiedGate,
       blockingIssues: gate.blockingIssues,
       repairPlan: gate.repairPlan,
       genericity: { score: genericity.score, blocking: genericity.blocking, findings: genericity.findings },
@@ -429,23 +612,22 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
     // the parent). Subtracting the target offset again pushed every child
     // into negative space and made balanced rows read as "100% one side".
     const boxes = new Map(nodes.map((n) => [n.id, { id: n.id, x: n.x, y: n.y, w: n.w, h: n.h }]));
-    // Regions are the target's own children. Two inflations made every live
-    // screen read as fragmented: page siblings (parentId === root.parentId)
-    // counted as regions of this screen, and loose TEXT nodes counted as
-    // regions instead of content.
-    const children = nodes.filter((n) => n.parentId === root.id && n.id !== root.id);
-    const structural = (children.length > 0 ? children : nodes.filter((n) => n.depth === 1 && n.id !== root.id))
-      .filter((n) => n.type !== "TEXT");
-    // The screen frame is never its own focal point. Prefer a semantically
-    // named candidate, then fall back to area — the old largest-box rule
-    // picked the root and manufactured a focal FAIL against its own child.
-    const semantic = structural.find((n) => /focal|hero|primary-visual|primary|subject/i.test(n.name));
-    const focal = semantic ?? [...structural]
-      .sort((a, b) => (b.w * b.h) - (a.w * a.h))[0];
-    const regions = structural.map((n) => ({
-      id: n.id,
-      role: n.id === focal?.id ? "primary-visual" : "content",
-    }));
+    /**
+     * D1/D4: regions are containers detected from structure, and roles come
+     * from geometry (see inferLiveRegions). The old code treated every
+     * non-text child as a region and matched role names by regex, so a rename
+     * moved the score and decorative rectangles inflated the region count.
+     */
+    const liveRegions = inferLiveRegions(nodes, root);
+    const composition = inferLiveComposition(nodes, root, liveRegions);
+    const regions = liveRegions.length > 0
+      ? liveRegions.map((r) => ({ id: r.id, role: r.role }))
+      : [{ id: root.id, role: "content" }];
+    const regionIds = new Set(regions.map((r) => r.id));
+    const structural = nodes.filter((n) => regionIds.has(n.id));
+    // The screen frame is never its own focal point: prefer the geometry-derived
+    // primary visual, then the largest region.
+    const focal = liveRegions.find((r) => r.role === "primary-visual") ?? [...liveRegions].sort((a, b) => b.w * b.h - a.w * a.h)[0];
 
     const operations = nodes.map((n) => ({
       type: n.type === "TEXT" ? "createText" : n.type === "VECTOR" ? "createVector" : "createFrame",
@@ -488,7 +670,9 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
     // node ids, each with a repair that cites it. Verification needs both
     // sides: prior findings plus a fresh report of the current image.
     const regionsForFindings = structural.map((n) => ({ id: n.id, nodeId: n.id }));
-    const findingInputs = args.visualFindings ?? [];
+    // Rubric answers join the caller's findings: each one localizes to node ids
+    // and gets a stable id, exactly like a free-form visual finding (D1).
+    const findingInputs = [...(args.visualFindings ?? []), ...(args.rubric ? rubricFindingInputs(args.rubric) : [])];
     const findings = findingInputs.length > 0
       ? makeFindings({
           findings: findingInputs,
@@ -541,15 +725,52 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
       if (f.severity === "critical") structuralBlocking.push(`[${f.id}] ${f.area}: ${f.defect}`);
     }
 
+    /**
+     * The gate, with the rubric as part of what "done" means (D1).
+     *
+     * A live PASS now requires the fixed rubric answered from the image AND
+     * the caller marking the render reviewed. Structural cleanliness alone can
+     * only reach REVIEW: the render is the primary evidence, and nobody has
+     * said what it shows.
+     */
+    const rubricAnswered = args.rubric !== undefined;
+    const rubricComplete = rubricAnswered && args.renderReviewed === true;
     const qualityGate = {
       ...visual.qualityGate,
-      status: observationFail || structuralBlocking.length > visual.qualityGate.blockingIssues.length ? "FAIL" : observation ? visual.qualityGate.status : "REVIEW",
+      status:
+        observationFail || structuralBlocking.length > visual.qualityGate.blockingIssues.length
+          ? ("FAIL" as const)
+          : visual.qualityGate.status === "PASS" && !rubricComplete
+            ? ("REVIEW" as const)
+            : observation
+              ? visual.qualityGate.status
+              : ("REVIEW" as const),
       blockingIssues: structuralBlocking,
-      renderRequired: !observation,
-      reason: observation
-        ? visual.qualityGate.reason
-        : "Native output has been structurally critiqued and rendered. Make the visual judgement from the screenshot, then re-run critique_visual with visionCriticObservations.",
+      renderRequired: !observation || !rubricAnswered,
+      rubricRequired: true,
+      rubricAnswered,
+      reason: !rubricAnswered
+        ? "Native output has been structurally critiqued and rendered. Answer the fixed rubric from the screenshot (and set renderReviewed) before the gate can pass."
+        : observation
+          ? visual.qualityGate.reason
+          : "Native output has been structurally critiqued and rendered. Make the visual judgement from the screenshot, then re-run critique_visual with visionCriticObservations.",
     };
+
+    /**
+     * One verdict shape (D2): blocking vs advisory from the shared policy.
+     * The legacy qualityGate above stays for compatibility; this is the field
+     * that answers "is it done".
+     */
+    const unifiedGate = unifiedForCritique(
+      "live",
+      visual.dimensions as unknown as ReadonlyArray<Record<string, unknown>>,
+      emittedFindings,
+      [
+        ...(observation ? [] : ["vision observations were not provided"]),
+        ...(rubricAnswered ? [] : ["the fixed rubric was not answered from the render"]),
+        ...(args.renderReviewed === true ? [] : ["the render was not marked reviewed"]),
+      ],
+    );
 
     const content: Array<Record<string, unknown>> = [{
       type: "text",
@@ -557,6 +778,7 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
         status: "ok",
         verdict: qualityGate.status === "FAIL" ? "FAIL" : visual.verdict,
         qualityGate,
+        unifiedGate,
         dimensions: visual.dimensions,
         watchList: visual.watchList,
         genericity: { score: liveGenericity.score, blocking: liveGenericity.blocking, findings: liveGenericity.findings },
@@ -1941,6 +2163,21 @@ export async function finalQaTool(session: Session | null, rawArgs: unknown): Pr
         }
       : {}),
     checklist: items,
+    /**
+     * One verdict shape (D2). The checklist and final gate above stay for
+     * compatibility; blocking vs advisory comes from the shared policy, and a
+     * pending live check holds this at REVIEW rather than PASS.
+     */
+    unifiedGate: buildUnifiedGate({
+      findings: failed.map((i) => ({
+        source: "final_qa",
+        rule: i.check,
+        summary: `${i.area}: ${i.detail}`,
+        severity: classifySeverity({ rule: i.check, severity: "serious", summary: i.detail }),
+      })),
+      notVerified: [...pending.map((i) => `${i.area}: ${i.check}`), ...(finalGate?.verdictReasons ?? [])],
+      checked: items.filter((i) => i.pass !== null).map((i) => i.check),
+    }),
     failed: failed.map((i) => `${i.area}: ${i.check} — ${i.detail}`),
     pendingLiveChecks: pending.map((i) => `${i.area}: ${i.check} — ${i.detail}`),
     howToProceed:

@@ -17,6 +17,7 @@ import { runGuard, snapshotFromIR, decideGuardTarget, metricsFromLiveNodes, type
 import { checkCapabilityTruth, EXO_CAPABILITY_SOURCE, type CapabilityTruthReport } from "./capability-truth";
 import { addNote, coreRules, effectiveRules, loadMemory, notesForPrompt, projectKey, removeNote, rulesForPrompt, saveMemory } from "./store";
 import { PRODUCT_PROFILE_IDS, profileForProduct, resolveProfile } from "./profiles";
+import { buildUnifiedGate, unifiedFromGuardFindings } from "../design/quality/gate-policy";
 import type { Session } from "../sessions";
 
 /* -------------------------------------------------------------------------- */
@@ -430,6 +431,19 @@ export async function designGuardTool(session: Session | null, rawArgs: unknown)
       metrics: snapshot.metrics,
     },
     ...(verdict !== result.verdict ? { note: capabilityNote } : {}),
+    /**
+     * The shared verdict shape (D2): blocking vs advisory under the same
+     * policy review_design and critique_visual use. `verdict` above stays for
+     * compatibility.
+     */
+    unifiedGate: buildUnifiedGate({
+      findings: unifiedFromGuardFindings(result.findings, "design_guard"),
+      notVerified: [
+        ...(result.stats.manual > 0 ? [`${result.stats.manual} check(s) need a human judgement`] : []),
+        ...(capability.verdict === "NOT EVALUATED" ? [`capability truth: ${capability.reason}`] : []),
+      ],
+      checked: [...new Set(rules.map((r) => r.id))],
+    }),
     ...(verdict === "INDETERMINATE"
       ? {
           howToProceed:

@@ -101,7 +101,7 @@ export const RegionSchema = z
      * heights keeps absolute placement, because handing estimates to Figma's
      * own layout moves every sibling below them.
      */
-    autoLayout: z.enum(["vertical"]).optional(),
+    autoLayout: z.enum(["vertical", "horizontal"]).optional(),
     /**
      * Whether this region's content is allowed to leave it.
      *
@@ -271,6 +271,18 @@ export const ComponentSpecSchema = z
         "dialog",
         "navigationItem",
         "tableRow",
+        // General-UI vocabulary (D7): the everyday parts a settings page,
+        // list or account screen is made of.
+        "avatar",
+        "chip",
+        "progressBar",
+        "listRow",
+        "stepper",
+        "toast",
+        "bottomSheet",
+        "accordion",
+        "breadcrumb",
+        "pagination",
         // Explicit state + data primitives (improvement brief §2, §3):
         // uncertainty and progress states are drawn, not described; machine
         // data gets a mono block or a copyable field instead of a label.

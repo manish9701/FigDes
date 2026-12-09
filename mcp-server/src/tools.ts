@@ -25,6 +25,7 @@ import {
 import { SessionRegistry, type Session, TransactionTimeoutError, SessionDisconnectedError } from "./sessions";
 import { runRules, summarise, evaluatedRuleCount, evaluatedRuleNames, type RuleSet } from "./review/rules";
 import { reviewVerdict, MIN_REVIEW_NODES } from "./review/verdict";
+import { buildUnifiedGate, unifiedFromProtocolFindings, type UnifiedGateReport } from "./design/quality/gate-policy";
 import { CompileArgs, RuntimeArgs, compileIrTool, runRuntimeTool, runtimeCatalogue, runtimePreflightContext } from "./runtime/tools";
 import { executeRuntime } from "./runtime/interpreter";
 import { renderDesign } from "./render-tool";
@@ -608,7 +609,7 @@ async function reviewSession(
   ruleset: "review" | "audit",
   minConfidence: "high" | "medium" | "low",
   limit: number,
-): Promise<ReviewReport> {
+): Promise<ReviewReport & { unifiedGate?: UnifiedGateReport }> {
   /**
    * A verdict is a measurement claim, so it can be refused on scope (defect
    * fix: the reviewer used to rule over build-mismatch evidence silently).
@@ -724,9 +725,24 @@ async function reviewSession(
     nodesExamined,
     rulesEvaluated,
     truncated: raw.truncated === true,
-    findings: findings.map((f) => ({ severity: f.severity })),
+    // The shared severity policy needs the rule identity, not just a band.
+    findings: findings.map((f) => ({ severity: f.severity, rule: f.rule, title: f.title })),
   });
   const verdict = judged.verdict as ReviewVerdict;
+
+  /**
+   * One report shape across the quality tools (D2): blocking vs advisory,
+   * plus what could not be verified. `verdict` above stays for compatibility;
+   * this is the field that answers "is it done".
+   */
+  const unifiedGate = buildUnifiedGate({
+    findings: unifiedFromProtocolFindings(findings, "review_design"),
+    notVerified: [
+      ...(raw.truncated === true ? ["the scan was truncated"] : []),
+      ...(!scopeIsScreen ? ["the scan was not screen-level"] : []),
+    ],
+    checked: evaluatedRuleNames(ruleset),
+  });
 
   return {
     scope: raw.scope,
@@ -739,6 +755,7 @@ async function reviewSession(
     findings,
     scan: raw.scan,
     verdict,
+    unifiedGate,
     /**
      * What the verdict was based on, so a reader can tell "checked and clean"
      * from "nothing to check".

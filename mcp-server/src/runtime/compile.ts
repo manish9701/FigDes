@@ -443,15 +443,25 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
       // sibling below it away from where the plan promised it would be. So a
       // region holding unmeasured text keeps absolute placement, and says why.
       const children = ir.content.filter((c) => region.children.includes(c.id));
-      const wantsAutoLayout = (region as { autoLayout?: string }).autoLayout === "vertical";
+      /**
+       * Native auto-layout, both directions (D7).
+       *
+       * "vertical" stacks and "horizontal" arranges in one row. The geometry
+       * must agree with Figma's own layout or the two fight: the flow
+       * placement below is told the same column count (`columns = 1` for a
+       * stack, one column per child for a row), and only fixed-extent children
+       * qualify, so Figma's layout moves nothing the server did not predict.
+       */
+      const wantsAutoLayout = (region as { autoLayout?: string }).autoLayout;
+      const wantsAnyAutoLayout = wantsAutoLayout === "vertical" || wantsAutoLayout === "horizontal";
       const flowRegion = region.layout === "flow";
       const isMeasuredText = (c: ContentSpec): boolean =>
         c.kind === "text" && (textMetrics?.get(c.id)?.height ?? 0) > 0;
       const fixedExtentChildren =
         children.length > 0 &&
         children.every((c) => c.kind === "component" || c.kind === "instance" || isMeasuredText(c));
-      const autoLayout = wantsAutoLayout && flowRegion && fixedExtentChildren;
-      if (wantsAutoLayout && !autoLayout) {
+      const autoLayout = wantsAnyAutoLayout && flowRegion && fixedExtentChildren;
+      if (wantsAnyAutoLayout && !autoLayout) {
         // Declined, not silently passed: the violation below stays, and the
         // stats flag records the decline for callers that gate on the payload.
         nativeLayoutApplied = false;
@@ -472,9 +482,9 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
         });
       }
       if (autoLayout) {
-        // One column: Figma's vertical auto layout is a single stack, and the
-        // flow placement below already computes the same stack.
-        region.columns = 1;
+        // The flow placement must resolve the same arrangement Figma will:
+        // one column for a stack, one row (one column per child) for a row.
+        region.columns = wantsAutoLayout === "horizontal" ? Math.max(1, children.length) : 1;
         // Every measured text child in this region is now laid out by Figma
         // itself rather than by the estimate path — counted so the payload says
         // how much of the layout stands on measurements.
@@ -496,7 +506,7 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
           ...(region.radius !== undefined ? { cornerRadius: region.radius } : {}),
           ...(autoLayout
             ? {
-                layoutMode: "VERTICAL",
+                layoutMode: wantsAutoLayout === "horizontal" ? "HORIZONTAL" : "VERTICAL",
                 itemSpacing: region.gap ?? canvas.grid,
                 padding: normalizePadding(region.padding, canvas.grid),
                 primaryAxisAlignItems: "MIN",
@@ -2790,6 +2800,178 @@ function emitComponent(
       const libDef = libraryDefFor(spec.type)!;
       for (const candidate of libDef.fallbackOps({ id: spec.id, parent: parentHint, box, props: p as Record<string, unknown>, grid, typeScale })) {
         operations.push(op(candidate));
+      }
+      break;
+    }
+
+    case "avatar": {
+      const initials = (str("initials", str("label", "AB")) || "AB").slice(0, 3).toUpperCase();
+      const d = Math.max(16, Math.round(Math.min(box.w || 40, box.h || 40, typeof p.size === "number" ? p.size : 40)));
+      const tone = stateTone(str("tone", "neutral"));
+      operations.push(op({ type: "createEllipse", id: `${spec.id}-disc`, parent: parentHint, name: "Avatar disc", x: box.x, y: box.y, width: d, height: d, fill: tone.bg }));
+      operations.push(
+        op({
+          type: "createText",
+          id: spec.id,
+          parent: parentHint,
+          name: "Initials",
+          x: box.x,
+          y: Math.round(box.y + d / 2 - fs(13) / 2),
+          width: d,
+          content: initials,
+          fontSize: fs(Math.max(10, Math.round(d * 0.36))),
+          weight: 600,
+          textAlignHorizontal: "CENTER",
+          fill: tone.fg,
+        }),
+      );
+      break;
+    }
+
+    case "chip": {
+      const label = str("label", "Tag");
+      const tone = stateTone(str("tone", "neutral"));
+      const selected = p.selected === true;
+      operations.push(
+        op({
+          type: "createFrame",
+          id: spec.id,
+          parent: parentHint,
+          name: label,
+          x: box.x,
+          y: box.y,
+          width: Math.max(grid * 3, Math.round(box.w)),
+          height: Math.max(20, Math.round(box.h)),
+          fill: selected ? tone.fg : tone.bg,
+          radius: Math.round(Math.max(20, box.h) / 2),
+          layoutMode: "HORIZONTAL",
+          padding: grid * 0.75,
+          itemSpacing: grid / 2,
+        }),
+      );
+      operations.push(op({ type: "createText", parent: spec.id, name: "Label", content: label, fontSize: fs(12), weight: 500, fill: selected ? "#FFFFFF" : tone.fg }));
+      break;
+    }
+
+    case "progressBar": {
+      const max = typeof p.max === "number" && p.max > 0 ? p.max : 100;
+      const value = typeof p.value === "number" ? p.value : Number(p.value ?? 0) || 0;
+      const pct = Math.max(0, Math.min(1, value / max));
+      const trackW = Math.max(grid * 2, Math.round(box.w));
+      const trackH = Math.max(6, Math.round(box.h || grid));
+      operations.push(
+        op({ type: "createFrame", id: spec.id, parent: parentHint, name: "Track", x: box.x, y: box.y, width: trackW, height: trackH, fill: "#E8E6DF", radius: trackH / 2 }),
+      );
+      operations.push(
+        op({ type: "createRectangle", id: `${spec.id}-fill`, parent: spec.id, name: "Fill", x: box.x, y: box.y, width: Math.max(1, Math.round(trackW * pct)), height: trackH, fill: str("color", "#2563EB"), radius: trackH / 2 }),
+      );
+      const label = str("label");
+      if (label) {
+        operations.push(op({ type: "createText", parent: parentHint, name: "Label", x: box.x, y: box.y + trackH + 4, content: `${label} ${Math.round(pct * 100)}%`, fontSize: fs(11), fill: "#666666" }));
+      }
+      break;
+    }
+
+    case "listRow": {
+      const title = str("title", str("label", "Row"));
+      const subtitle = str("subtitle");
+      const leading = str("leading");
+      const trailing = str("trailing");
+      operations.push(
+        op({
+          type: "createFrame",
+          id: spec.id,
+          parent: parentHint,
+          name: title,
+          x: box.x,
+          y: box.y,
+          width: Math.max(grid * 12, Math.round(box.w)),
+          height: Math.max(grid * 6, Math.round(box.h || grid * 7)),
+          fill: p.selected === true ? "#F2F2EF" : "#FFFFFF",
+          radius: num("radius", grid / 2),
+          layoutMode: "HORIZONTAL",
+          padding: grid * 1.5,
+          itemSpacing: grid,
+        }),
+      );
+      if (leading) operations.push(op({ type: "createText", parent: spec.id, name: "Leading", content: leading, fontSize: fs(14), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: title, fontSize: fs(14), weight: 500, fill: "#242521" }));
+      if (subtitle) operations.push(op({ type: "createText", parent: spec.id, name: "Subtitle", content: subtitle, fontSize: fs(12), fill: "#666666" }));
+      if (trailing) operations.push(op({ type: "createText", parent: spec.id, name: "Trailing", content: trailing, fontSize: fs(12), family: "JetBrains Mono", fill: "#666666" }));
+      break;
+    }
+
+    case "stepper": {
+      const items: string[] = Array.isArray(p.items) ? (p.items as unknown[]).filter((i): i is string => typeof i === "string").slice(0, 6) : ["Step 1", "Step 2", "Step 3"];
+      const active = Math.max(0, Math.min(items.length - 1, typeof p.active === "number" ? p.active : 0));
+      operations.push(
+        op({ type: "createFrame", id: spec.id, parent: parentHint, name: "Stepper", x: box.x, y: box.y, width: Math.max(grid * 12, Math.round(box.w)), height: Math.max(grid * 6, Math.round(box.h || grid * 6)), layoutMode: "HORIZONTAL", itemSpacing: grid * 1.5 }),
+      );
+      items.forEach((label, i) => {
+        const current = i === active;
+        const done = i < active;
+        operations.push(op({ type: "createEllipse", id: `${spec.id}-dot-${i}`, parent: spec.id, name: `Step ${i + 1}`, width: 20, height: 20, fill: current ? "#2563EB" : done ? "#16A34A" : "#EAEAE6" }));
+        operations.push(op({ type: "createText", parent: spec.id, name: `Label ${i + 1}`, content: label, fontSize: fs(12), weight: current ? 600 : 400, fill: current ? "#111111" : "#666666" }));
+      });
+      break;
+    }
+
+    case "toast": {
+      const tone = stateTone(str("tone", "info"));
+      operations.push(
+        op({ type: "createFrame", id: spec.id, parent: parentHint, name: "Toast", x: box.x, y: box.y, width: Math.max(grid * 16, Math.round(box.w)), height: Math.max(grid * 8, Math.round(box.h || grid * 8)), fill: tone.bg, stroke: tone.fg, strokeWeight: 1, radius: num("radius", grid), layoutMode: "VERTICAL", padding: grid * 1.5, itemSpacing: grid / 2 }),
+      );
+      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title", "Saved"), fontSize: fs(13), weight: 600, fill: tone.fg }));
+      if (str("body")) operations.push(op({ type: "createText", parent: spec.id, name: "Body", content: str("body"), fontSize: fs(12), fill: "#666666" }));
+      if (str("action")) operations.push(op({ type: "createText", parent: spec.id, name: "Action", content: str("action"), fontSize: fs(12), weight: 600, fill: tone.fg }));
+      break;
+    }
+
+    case "bottomSheet": {
+      operations.push(
+        op({ type: "createFrame", id: spec.id, parent: parentHint, name: str("title", "Sheet"), x: box.x, y: box.y, width: Math.max(grid * 20, Math.round(box.w)), height: Math.max(grid * 12, Math.round(box.h || grid * 12)), fill: "#FFFFFF", radius: grid * 2, layoutMode: "VERTICAL", padding: grid * 2, itemSpacing: grid }),
+      );
+      operations.push(op({ type: "createRectangle", parent: spec.id, name: "Grabber", width: 40, height: 4, fill: "#D9D8D0", radius: 2 }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title", "Sheet"), fontSize: fs(18), weight: 600, fill: "#111111" }));
+      if (str("body")) operations.push(op({ type: "createText", parent: spec.id, name: "Body", content: str("body"), fontSize: fs(13), fill: "#666666" }));
+      if (str("action")) operations.push(op({ type: "createText", parent: spec.id, name: "Action", content: str("action"), fontSize: fs(14), weight: 600, fill: "#2563EB" }));
+      break;
+    }
+
+    case "accordion": {
+      const open = p.open === true;
+      operations.push(
+        op({ type: "createFrame", id: spec.id, parent: parentHint, name: str("title", "Section"), x: box.x, y: box.y, width: Math.max(grid * 16, Math.round(box.w)), height: Math.max(grid * 5, Math.round(box.h || grid * 5)), fill: "#FFFFFF", stroke: "#E5E5E5", strokeWeight: 1, radius: num("radius", grid / 2), layoutMode: "VERTICAL", padding: grid * 1.5, itemSpacing: grid / 2 }),
+      );
+      operations.push(op({ type: "createText", parent: spec.id, name: "Header", content: `${str("title", "Section")}  ${open ? "▾" : "▸"}`, fontSize: fs(14), weight: 600, fill: "#111111" }));
+      if (open && str("body")) operations.push(op({ type: "createText", parent: spec.id, name: "Body", content: str("body"), fontSize: fs(12), fill: "#666666" }));
+      break;
+    }
+
+    case "breadcrumb": {
+      const items: string[] = Array.isArray(p.items) ? (p.items as unknown[]).filter((i): i is string => typeof i === "string").slice(0, 8) : ["Home", "Section", "Page"];
+      operations.push(
+        op({ type: "createFrame", id: spec.id, parent: parentHint, name: "Breadcrumb", x: box.x, y: box.y, width: Math.max(grid * 8, Math.round(box.w)), height: Math.max(16, Math.round(box.h || 20)), layoutMode: "HORIZONTAL", itemSpacing: grid / 2 }),
+      );
+      items.forEach((item, i) => {
+        operations.push(op({ type: "createText", parent: spec.id, name: `Segment ${i + 1}`, content: i < items.length - 1 ? `${item} /` : item, fontSize: fs(12), weight: i === items.length - 1 ? 600 : 400, fill: i === items.length - 1 ? "#111111" : "#666666" }));
+      });
+      break;
+    }
+
+    case "pagination": {
+      const page = Math.max(1, typeof p.page === "number" ? p.page : 1);
+      const pages = Math.max(1, Math.min(99, typeof p.pages === "number" ? p.pages : 5));
+      operations.push(
+        op({ type: "createFrame", id: spec.id, parent: parentHint, name: "Pagination", x: box.x, y: box.y, width: Math.max(grid * 10, Math.round(box.w)), height: Math.max(24, Math.round(box.h || 32)), layoutMode: "HORIZONTAL", itemSpacing: grid }),
+      );
+      const shown: number[] = pages <= 7 ? Array.from({ length: pages }, (_, i) => i + 1) : [...new Set([1, Math.max(2, page - 1), page, Math.min(pages - 1, page + 1), pages])].sort((a, b) => a - b);
+      let last = 0;
+      for (const n of shown) {
+        if (n - last > 1) operations.push(op({ type: "createText", parent: spec.id, name: "Ellipsis", content: "…", fontSize: fs(12), fill: "#666666" }));
+        const current = n === page;
+        operations.push(op({ type: "createText", parent: spec.id, name: `Page ${n}`, content: String(n), fontSize: fs(12), weight: current ? 700 : 400, fill: current ? "#2563EB" : "#666666" }));
+        last = n;
       }
       break;
     }
@@ -5336,7 +5518,7 @@ function redistributeBandSpace(args: {
     // runtime measures text between its two compile passes, and a request that
     // flips from declined to honoured between passes would otherwise move the
     // content twice — centred on the estimate, top-anchored once measured.
-    if (autoLayout.has(region.id) || (region as { autoLayout?: string }).autoLayout === "vertical") {
+    if (autoLayout.has(region.id) || (region as { autoLayout?: string }).autoLayout === "vertical" || (region as { autoLayout?: string }).autoLayout === "horizontal") {
       out.notes.push(
         `band '${region.id}' asked for a native auto-layout container, so its children keep the stacking Figma owns.`,
       );
@@ -5871,6 +6053,30 @@ function hugSize(
       const label = str("label", "Status");
       return { w: hugWidth(label, { fontSize: Math.round(11 * typeScale), paddingX: grid }), h: Math.round(22 * typeScale) };
     }
+    case "avatar": {
+      const d = Math.round(40 * typeScale);
+      return { w: d, h: d };
+    }
+    case "chip": {
+      const label = str("label", "Tag");
+      return { w: hugWidth(label, { fontSize: Math.round(12 * typeScale), paddingX: grid * 1.5 }), h: Math.round(24 * typeScale) };
+    }
+    case "progressBar":
+      return { w: Math.round(240 * typeScale), h: Math.round(8 * typeScale) };
+    case "listRow":
+      return { w: Math.round(320 * typeScale), h: Math.round(56 * typeScale) };
+    case "stepper":
+      return { w: Math.round(320 * typeScale), h: Math.round(48 * typeScale) };
+    case "toast":
+      return { w: Math.round(320 * typeScale), h: Math.round(64 * typeScale) };
+    case "bottomSheet":
+      return { w: Math.round(360 * typeScale), h: Math.round(240 * typeScale) };
+    case "accordion":
+      return { w: Math.round(320 * typeScale), h: Math.round(56 * typeScale) };
+    case "breadcrumb":
+      return { w: Math.round(240 * typeScale), h: Math.round(20 * typeScale) };
+    case "pagination":
+      return { w: Math.round(200 * typeScale), h: Math.round(32 * typeScale) };
     case "navigationItem": {
       const label = str("label", "Item");
       return { w: hugWidth(label, { fontSize: Math.round(14 * typeScale), paddingX: grid * 1.5 }), h: Math.round(36 * typeScale) };

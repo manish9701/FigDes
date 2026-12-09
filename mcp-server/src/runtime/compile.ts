@@ -2948,7 +2948,10 @@ function emitComponent(
       // A complete lockup: mark above, tracked-out wordmark below, optically
       // aligned. Round marks overshoot so they read at cap height.
       const mark = coerceLogoMark(p.mark);
-      const wordmark = str("wordmark", str("title", str("text", "EXO")));
+      // No product's name is the default: a lockup is a mark plus whatever
+      // wordmark the caller supplies. "EXO" as a fallback put one product's
+      // identity on every general project's logo.
+      const wordmark = str("wordmark", str("title", ""));
       const markR = Math.min(box.w, box.h * 0.6) / 2;
       const cx = box.x + box.w / 2;
       const cy = box.y + markR + grid;
@@ -2982,19 +2985,21 @@ function emitComponent(
           fillArrows: !stroked,
         }),
       );
-      operations.push(
-        op({
-          type: "createText",
-          parent: parentHint,
-          name: "Wordmark",
-          content: wordmark.toUpperCase(),
-          fontSize: fs(Math.max(12, Math.round(markR * 0.45))),
-          weight: 600,
-          letterSpacing: Math.round(markR * 0.18),
-          textAlignHorizontal: "CENTER",
-          fill: str("color", "#242521"),
-        }),
-      );
+      if (wordmark.trim().length > 0) {
+        operations.push(
+          op({
+            type: "createText",
+            parent: parentHint,
+            name: "Wordmark",
+            content: wordmark.toUpperCase(),
+            fontSize: fs(Math.max(12, Math.round(markR * 0.45))),
+            weight: 600,
+            letterSpacing: Math.round(markR * 0.18),
+            textAlignHorizontal: "CENTER",
+            fill: str("color", "#242521"),
+          }),
+        );
+      }
       break;
     }
 

@@ -38,7 +38,7 @@ export type OpCandidate = Record<string, unknown>;
 export interface LibraryComponentDef {
   /** IR component type this definition serves. */
   type: string;
-  /** Master component name in the file (`exo/<type>`). */
+  /** Master component name in the file (`core/<type>`). */
   masterName: string;
   /** Stable transaction-local master id, so every instance links to one master. */
   masterId: string;
@@ -229,7 +229,7 @@ function variantFor(props: Record<string, unknown>): Record<string, string> | un
 }
 
 function masterNameFor(type: string): string {
-  return `exo/${type.replace(/([A-Z])/g, (c) => `-${c.toLowerCase()}`)}`;
+  return `core/${type.replace(/([A-Z])/g, (c) => `-${c.toLowerCase()}`)}`;
 }
 
 function masterHeader(type: string, width: number, height: number): OpCandidate {
@@ -243,7 +243,7 @@ function masterHeader(type: string, width: number, height: number): OpCandidate 
 function buttonDef(): LibraryComponentDef {
   return {
     type: "button",
-    masterName: "exo/button",
+    masterName: "core/button",
     masterId: "master-button",
     description: "A labelled action with an optional icon slot.",
     anatomy: ["frame H auto-layout pad 8/16 gap 8", "icon slot 16x16", "label text 13/600", "loading/disabled opacity layer"],
@@ -274,7 +274,7 @@ function buttonDef(): LibraryComponentDef {
 function iconButtonDef(): LibraryComponentDef {
   return {
     type: "iconButton",
-    masterName: "exo/icon-button",
+    masterName: "core/icon-button",
     masterId: "master-iconButton",
     description: "A square button carrying only an icon.",
     anatomy: ["frame 40x40 auto-layout centred", "icon slot 16x16"],
@@ -301,7 +301,7 @@ function iconButtonDef(): LibraryComponentDef {
 function textInputDef(): LibraryComponentDef {
   return {
     type: "textInput",
-    masterName: "exo/text-input",
+    masterName: "core/text-input",
     masterId: "master-textInput",
     description: "A labelled field: caption above, box with placeholder text.",
     anatomy: ["frame V auto-layout pad 0 gap 4", "caption text 11", "box frame H pad 8/12 gap 8 stroke", "placeholder text 14"],
@@ -329,7 +329,7 @@ function textInputDef(): LibraryComponentDef {
 function selectDef(): LibraryComponentDef {
   return {
     type: "select",
-    masterName: "exo/select",
+    masterName: "core/select",
     masterId: "master-select",
     description: "A closed select: value text plus a chevron slot.",
     anatomy: ["frame H auto-layout pad 8/12 gap 8 stroke", "value text 14", "chevron slot 12x12"],
@@ -355,7 +355,7 @@ function selectDef(): LibraryComponentDef {
 function checkboxDef(): LibraryComponentDef {
   return {
     type: "checkbox",
-    masterName: "exo/checkbox",
+    masterName: "core/checkbox",
     masterId: "master-checkbox",
     description: "A 16px box plus label; checked fills the box.",
     anatomy: ["frame H auto-layout pad 0 gap 8", "box 16x16 rect stroke", "label text 14"],
@@ -381,7 +381,7 @@ function checkboxDef(): LibraryComponentDef {
 function switchDef(): LibraryComponentDef {
   return {
     type: "switch",
-    masterName: "exo/switch",
+    masterName: "core/switch",
     masterId: "master-switch",
     description: "A 36x20 track with a thumb, plus label.",
     anatomy: ["frame H auto-layout pad 0 gap 8", "track 36x20 rounded rect", "thumb 14 ellipse", "label text 14"],
@@ -409,7 +409,7 @@ function switchDef(): LibraryComponentDef {
 function tabsDef(): LibraryComponentDef {
   return {
     type: "tabs",
-    masterName: "exo/tabs",
+    masterName: "core/tabs",
     masterId: "master-tabs",
     description: "A row of three tab frames; the selected tab carries the fill.",
     anatomy: ["frame H auto-layout pad 4 gap 4", "3x tab frame pad 8/12", "tab label text 13"],
@@ -443,7 +443,7 @@ function tabsDef(): LibraryComponentDef {
 function badgeDef(): LibraryComponentDef {
   return {
     type: "badge",
-    masterName: "exo/badge",
+    masterName: "core/badge",
     masterId: "master-badge",
     description: "A hug status badge: dot plus word, never colour alone.",
     anatomy: ["frame H hug auto-layout pad 4/8 gap 6", "dot 6 ellipse", "label text 11/500"],
@@ -469,7 +469,7 @@ function badgeDef(): LibraryComponentDef {
 function tooltipDef(): LibraryComponentDef {
   return {
     type: "tooltip",
-    masterName: "exo/tooltip",
+    masterName: "core/tooltip",
     masterId: "master-tooltip",
     description: "A floating note: title plus supporting line.",
     anatomy: ["frame V auto-layout pad 8/12 gap 4 fill dark", "title text 12/600", "body text 11"],
@@ -495,7 +495,7 @@ function tooltipDef(): LibraryComponentDef {
 function menuDef(): LibraryComponentDef {
   return {
     type: "menu",
-    masterName: "exo/menu",
+    masterName: "core/menu",
     masterId: "master-menu",
     description: "A vertical list of three item rows.",
     anatomy: ["frame V auto-layout pad 4 gap 2", "3x item frame H pad 8/12 gap 8", "item label text 14"],
@@ -528,7 +528,7 @@ function menuDef(): LibraryComponentDef {
 function dialogDef(): LibraryComponentDef {
   return {
     type: "dialog",
-    masterName: "exo/dialog",
+    masterName: "core/dialog",
     masterId: "master-dialog",
     description: "A modal: title, body and an action row.",
     anatomy: ["frame V auto-layout pad 24 gap 16", "title text 18/600", "body text 14", "action row frame H gap 8", "2x action frame"],
@@ -563,7 +563,7 @@ function dialogDef(): LibraryComponentDef {
 function navigationItemDef(): LibraryComponentDef {
   return {
     type: "navigationItem",
-    masterName: "exo/navigation-item",
+    masterName: "core/navigation-item",
     masterId: "master-navigationItem",
     description: "One navigable row: active marker plus label.",
     anatomy: ["frame H auto-layout pad 8/12 gap 8", "marker 4x20 rect", "label text 14"],
@@ -592,7 +592,7 @@ function navigationItemDef(): LibraryComponentDef {
 function tableRowDef(): LibraryComponentDef {
   return {
     type: "tableRow",
-    masterName: "exo/table-row",
+    masterName: "core/table-row",
     masterId: "master-tableRow",
     description: "One table row: title, value and a status word.",
     anatomy: ["frame H auto-layout pad 12 gap 16", "title text 14/600", "value text 12 mono", "status text 11"],
@@ -621,7 +621,7 @@ function tableRowDef(): LibraryComponentDef {
 /* Explicit states + notices (improvement brief §2 + §3)                        */
 /*                                                                              */
 /* Component masters for the hued state family, so `asComponent: true` emits      */
-/* reusable `exo/notice`-family masters instead of hand-drawn frames, and every   */
+/* reusable `core/notice`-family masters instead of hand-drawn frames, and every   */
 /* use site links to one componentId a shared change can propagate through.       */
 /* The fallback paths draw the identical anatomy inline (that contract holds for  */
 /* every library component), reading the same props the compiler's draw path      */
@@ -685,7 +685,7 @@ function huedFallbackOps(
 function noticeDef(): LibraryComponentDef {
   return {
     type: "notice",
-    masterName: "exo/notice",
+    masterName: "core/notice",
     masterId: "master-notice",
     description: "A hued inline notice: headline, explanatory body, optional action text.",
     anatomy: ["frame H hue surface + stroke", "title text 13/600 tone", "body text 12 optional", "action text 12/600 optional"],
@@ -711,7 +711,7 @@ function noticeDef(): LibraryComponentDef {
 function emptyStateDef(): LibraryComponentDef {
   return {
     type: "emptyState",
-    masterName: "exo/empty-state",
+    masterName: "core/empty-state",
     masterId: "master-emptyState",
     description: "An explicit empty region: quiet ring, title, explanation, optional action.",
     anatomy: ["frame V open centred", "ring ellipse stroke", "title text 14/600", "body text 12 optional", "action text 12/600 optional"],
@@ -750,7 +750,7 @@ function emptyStateDef(): LibraryComponentDef {
 function successStateDef(): LibraryComponentDef {
   return {
     type: "successState",
-    masterName: "exo/success-state",
+    masterName: "core/success-state",
     masterId: "master-successState",
     description: "An explicit success state: what succeeded, evidence text, optional next action.",
     anatomy: ["frame H success hue + stroke", "title text 13/600", "body text 12 optional", "action text 12/600 optional"],
@@ -773,7 +773,7 @@ function successStateDef(): LibraryComponentDef {
 function errorStateDef(): LibraryComponentDef {
   return {
     type: "errorState",
-    masterName: "exo/error-state",
+    masterName: "core/error-state",
     masterId: "master-errorState",
     description: "An explicit error state: what failed, why it matters, and a recovery action.",
     anatomy: ["frame H error hue + stroke", "title text 13/600", "body text 12 optional", "action text 12/600 optional"],
@@ -829,7 +829,7 @@ export function libraryDefFor(type: string): LibraryComponentDef | undefined {
 
 /**
  * True when the master for this type is already emitted in this operation
- * list. Masters dedupe by master id (one `exo/<type>` master per program),
+ * list. Masters dedupe by master id (one `core/<type>` master per program),
  * so the Nth instance links to the same componentId as the first — which is
  * what makes a shared change propagate to every instance.
  */

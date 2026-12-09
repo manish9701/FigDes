@@ -34,7 +34,7 @@ const { withSessionLock, withDocumentLock, DocumentLockBusyError, documentKeyFor
 const { makeFinding, normalizeFinding, fromProtocolFinding, fromVisualFinding } = await import(
   "../mcp-server/dist-test/design/quality/finding.js"
 );
-const { effectiveRules, normalizeStoredRule, defaultRules, projectKey } = await import(
+const { effectiveRules, normalizeStoredRule, coreRules, projectKey } = await import(
   "../mcp-server/dist-test/memory/store.js"
 );
 const { projectMemoryTool, designGuardTool, runGuard } = await import(
@@ -217,17 +217,17 @@ test("effectiveRules merges built-ins with stored rules; a stored copy cannot sh
     notes: [],
     rules: [
       // A stale copy recorded under a built-in id — the built-in must win.
-      { id: "exo.auto-discovery", rule: "Old frozen copy of the truth.", therefore: "old", severity: "warn", evidence: [], passesWhen: [] },
+      { id: "core.no-chat-as-primary", rule: "Old frozen copy of the truth.", therefore: "old", severity: "warn", evidence: [], passesWhen: [] },
       { id: "proj24.fresh", rule: "A genuinely new truth.", therefore: "its consequence", severity: "fail", evidence: [{ kind: "forbiddenText", pattern: "nope" }], passesWhen: [] },
     ],
     updatedAt: "",
   };
   const merged = effectiveRules(memory);
 
-  const discovery = merged.find((r) => r.id === "exo.auto-discovery");
-  assert.equal(discovery.rule, "Device discovery is automatic.", "the built-in EXO truth wins over a stored copy of its id");
+  const chat = merged.find((r) => r.id === "core.no-chat-as-primary");
+  assert.equal(chat.rule, "Chat is not the primary interaction.", "the built-in core truth wins over a stored copy of its id");
   assert.ok(merged.some((r) => r.id === "proj24.fresh"), "stored rules with fresh ids are additive");
-  assert.ok(merged.length >= defaultRules().length, "the merged set is never smaller than the built-ins");
+  assert.ok(merged.length >= coreRules().length, "the merged set is never smaller than the built-ins");
 });
 
 test("a stored rule with an uncompilable pattern degrades to a manual question instead of aborting the guard", () => {
@@ -262,12 +262,12 @@ test("recording a rule under a built-in id is refused on record, before anything
     projectMemoryTool(null, {
       action: "record",
       project: "issue24-shadow",
-      rule: { id: "exo.auto-discovery", rule: "Shadow attempt.", therefore: "No.", evidence: [] },
+      rule: { id: "core.no-chat-as-primary", rule: "Shadow attempt.", therefore: "No.", evidence: [] },
     }),
-    /built-in EXO rule owns that id/,
+    /built-in core rule owns that id/,
   );
   const read = await projectMemoryTool(null, { project: "issue24-shadow" });
-  assert.ok(read.rules.every((r) => r.id !== "exo.auto-discovery" || r.rule !== "Shadow attempt."), "nothing was saved");
+  assert.ok(read.rules.every((r) => r.id !== "core.no-chat-as-primary" || r.rule !== "Shadow attempt."), "nothing was saved");
 });
 
 /* -------------------------------------------------------------------------- */

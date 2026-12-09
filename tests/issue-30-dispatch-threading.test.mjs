@@ -162,16 +162,16 @@ function orchestratedSession(responses = {}, secondMetrics = quietMetrics) {
 /* 1. template tools dispatch under the containment-only context               */
 /* -------------------------------------------------------------------------- */
 
-test("seed_exo_system threads the containment-only context and its flow still commits", async () => {
+test("seed_design_system threads the containment-only context and its flow still commits", async () => {
   const sess = orchestratedSession();
   const reg = registry(sess);
-  const out = await TOOL_MAP.get("seed_exo_system").handler({ sessionId: "s1", approved: true, reason: "seeding the exo system" }, reg);
+  const out = await TOOL_MAP.get("seed_design_system").handler({ sessionId: "s1", approved: true, reason: "seeding the design system" }, reg);
   assert.ok(out.status !== "refused" && out.status !== "needs-approval", `seed still runs, got ${JSON.stringify(out).slice(0, 200)}`);
   const seed = sess.seen.find((s) => s.tool === "create_design" && (s.args.dryRun ?? false) === false);
   assert.ok(seed, "the committed dispatch happened");
   assert.deepEqual(seed.args.preflight, { planBoxes: {} }, "the seed evidence is its own replay chain, nothing claimed");
   assert.equal(seed.args.approved, true, "the approval travels with the dispatch, not just to the mutation gate");
-  assert.equal(seed.args.reason, "seeding the exo system");
+  assert.equal(seed.args.reason, "seeding the design system");
   assert.ok(seed.args.operations.length > 0, "the generated exo ops still flowed");
 });
 

@@ -200,7 +200,10 @@ export function buildCompositionPlan(input: {
         })))
     : [];
   const base: CompositionPlan = {
-    visualDirection: input.visualDirection ?? "technical-instrument",
+    // No product's taste is the default: an unstated direction stays neutral
+    // instead of inheriting "technical-instrument" (D5: a general-audience
+    // privacy page was planned as an instrument panel).
+    visualDirection: input.visualDirection ?? "custom",
     pattern: pattern?.id ?? "none",
     focal,
     primaryRelationships,

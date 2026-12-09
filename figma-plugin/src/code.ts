@@ -669,22 +669,8 @@ figma.on("currentpagechange", () => {
   schedulePanelRefresh(0);
 });
 
-/**
- * One debounced documentchange listener clears every TTL cache.
- *
- * `invalidateAll()` existed and had no callers, so a build could change the
- * document while a 60-second page cache kept handing back the pre-build state
- * (issue 5/6: stale counts and component lists). Debounced because a large
- * build emits hundreds of change events, and the work is one cache reset.
- */
-let invalidateTimer: ReturnType<typeof setTimeout> | undefined;
-figma.on("documentchange", () => {
-  if (invalidateTimer !== undefined) return;
-  invalidateTimer = setTimeout(() => {
-    invalidateTimer = undefined;
-    invalidateAll();
-  }, 250);
-});
+// documentchange invalidation is bound by cache.ts after pages load: in
+// incremental mode Figma refuses the handler before loadAllPagesAsync.
 
 showUI();
 

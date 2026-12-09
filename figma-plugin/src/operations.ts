@@ -285,7 +285,7 @@ function findVariable(collection: VariableCollection, name: string): Variable | 
 async function resolveVariable(ref: string, collectionHint: string | undefined, index: number, opType: string): Promise<Variable> {
   const fail = (): OperationError =>
     new OperationError(
-      `Variable '${ref}' does not exist in this file. Declare it with the variable primitive (or seed_exo_system for the EXO set) before binding to it.`,
+      `Variable '${ref}' does not exist in this file. Declare it with the variable primitive (or seed_design_system for a starter set) before binding to it.`,
       index,
       opType,
     );
@@ -2058,7 +2058,7 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
       const style = styles.find((s) => s.name === op.style || s.id === op.style);
       if (!style) {
         throw new OperationError(
-          `Text style not found: "${op.style}". Create it first with createTextStyle (or seed_exo_system), then bind by name.`,
+          `Text style not found: "${op.style}". Create it first with createTextStyle (or seed_design_system), then bind by name.`,
           index,
           op.type,
         );

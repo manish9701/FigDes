@@ -12,7 +12,7 @@
  *
  * They are read-only, so they never open a transaction and never mutate.
  */
-import { allPages } from "../cache";
+import { allPages, onInvalidate } from "../cache";
 import { extractDesignSystem, DEFAULT_EXTRACT } from "../design-system";
 import { inspectTopLevelFrames } from "../inspector";
 import { resolve, serialize } from "./utils";
@@ -62,21 +62,16 @@ const COUNTS_TTL_MS = 30_000;
 let countsInvalidationBound = false;
 
 /**
- * Binds one documentchange listener that clears the memo.
+ * Binds the count memo to the cache layer's invalidation.
  *
- * Self-contained (no code.ts wiring): the count memo is only ever read through
- * `localCounts`, so binding on first use is enough. Clearing a Map is cheap, so
- * no debounce is needed; the TTL is only a backstop for hosts where the event
- * never fires.
+ * It must not register its own documentchange handler: incremental mode
+ * refuses one before pages are loaded, and the cache layer already owns the
+ * single legal registration. Subscribing is safe at any time.
  */
 function ensureCountsInvalidation(): void {
   if (countsInvalidationBound) return;
   countsInvalidationBound = true;
-  try {
-    figma.on("documentchange", () => countsCache.clear());
-  } catch {
-    /* older hosts: the TTL still bounds staleness */
-  }
+  onInvalidate(() => countsCache.clear());
 }
 
 /** Clears the per-page count memo (also exposed for explicit invalidation). */

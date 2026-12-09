@@ -69,27 +69,29 @@ test("project B reads zero rules: A's rule never crossed the boundary", async ()
   assert.equal(b.profile, null, "B records no profile");
 });
 
-test("the reverse direction: B's profile record leaves A untouched", async () => {
-  // B explicitly becomes an EXO-profile project. That choice lives in B's
-  // memory file alone.
-  const recorded = await projectMemoryTool(null, {
-    project: PROJECT_B,
-    action: "record",
-    profile: { product: "exo", domain: "an unrelated tenant that opted into EXO's profile" },
-  });
-  assert.equal(recorded.profileRecorded.product, "exo");
+test("an unregistered profile record is refused and leaves other projects untouched", async () => {
+  // No product profiles ship registered: recording one cannot silently create
+  // a product identity with no rules behind it.
+  await assert.rejects(
+    () =>
+      projectMemoryTool(null, {
+        project: PROJECT_B,
+        action: "record",
+        profile: { product: "exo", domain: "a product pack that is not registered" },
+      }),
+    /no product profiles are registered|Unknown project profile/,
+  );
 
   const a = await read(PROJECT_A);
-  assert.equal(a.profile, null, "recording B's profile cannot push a profile into A");
+  assert.equal(a.profile, null, "the refused record cannot push a profile into A");
   assert.equal(a.ruleCount, 1, "A keeps exactly its own recorded rule");
 
   const b = await read(PROJECT_B);
-  assert.equal(b.profile.product, "exo");
-  assert.equal(b.ruleCount, 0, "a profile declares which rules apply; it is not itself a stored rule");
+  assert.equal(b.profile, null, "B recorded nothing");
 });
 
-test("the recorded profile activates the product rules for B, and A stays neutral", async () => {
-  // A program that violates an EXO product truth.
+test("core rules activate for every project, and a stored rule adds to them", async () => {
+  // A program that violates a general product truth (a metric-card wall).
   const program = {
     canvas: { name: "Card wall", width: 1440, height: 900, grid: 8 },
     regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -101,27 +103,27 @@ test("the recorded profile activates the product rules for B, and A stays neutra
   };
 
   const bGuard = await designGuardTool(null, { project: PROJECT_B, program });
-  assert.equal(bGuard.rulesSource.product, "exo", "B's recorded profile names the product");
-  assert.equal(bGuard.activeProfile.source, "memory", "resolved from what B recorded");
-  assert.ok(bGuard.activeProfile.rulesChecked > 0, "the profile's truths are active for B");
-  assert.equal(bGuard.verdict, "FAIL", "the metric wall fails the product truth it must not violate");
+  assert.equal(bGuard.rulesSource.product, null, "no product profile is registered");
+  assert.ok(bGuard.activeProfile.rulesChecked >= 9, "the core set is active for B");
+  assert.equal(bGuard.verdict, "FAIL", "the metric wall fails the core truth it must not violate");
   assert.ok(
-    bGuard.findings.some((f) => f.rule === "exo.no-generic-saas" && f.verdict === "FAIL"),
-    "the same EXO check that always ran still runs under a recorded profile",
+    bGuard.findings.some((f) => f.rule === "core.no-generic-saas" && f.verdict === "FAIL"),
+    "the general metric-wall rule runs with no profile at all",
   );
 
   const aGuard = await designGuardTool(null, { project: PROJECT_A, program });
   assert.equal(aGuard.rulesSource.product, null, "A resolved no profile");
   assert.ok(!aGuard.findings.some((f) => f.rule.startsWith("exo.")), "no product rule fired");
-  assert.equal(aGuard.activeProfile.rulesChecked, 1, "A's active set: exactly its own recorded rule");
+  assert.ok(
+    aGuard.findings.some((f) => f.rule === "illustrations.annotate-readings"),
+    "A's own recorded rule still runs beside the core set",
+  );
 });
 
-test("a project whose key names the product seeds that product's truth set", async () => {
-  // Key seeding mirrors defaultNotes: 'exo...' IS an exo project as far as
-  // the built-in seeds go; an unrelated key seeds nothing.
+test("a project key seeds no product by default", async () => {
   const exoKeyed = await read("exo-inventory");
-  assert.ok(exoKeyed.ruleCount > 0, "an exo-keyed fresh project opens with its product's rules");
-  assert.equal(exoKeyed.profile?.product, "exo");
+  assert.equal(exoKeyed.ruleCount, 0, "no profile is registered, so even an exo-named key seeds nothing");
+  assert.equal(exoKeyed.profile, null);
   const unrelated = await read("inventory");
   assert.equal(unrelated.ruleCount, 0, "an unrelated key seeds nothing");
 });
@@ -130,7 +132,7 @@ test("a project whose key names the product seeds that product's truth set", asy
 /* 2. Guard honesty when nothing product-specific is active                    */
 /* -------------------------------------------------------------------------- */
 
-test("the guard never reports PASS when zero product rules were active", async () => {
+test("the guard runs the core rules even with no product profile", async () => {
   const guard = await designGuardTool(null, {
     project: "no-profile-project",
     program: {
@@ -140,13 +142,14 @@ test("the guard never reports PASS when zero product rules were active", async (
     },
   });
 
-  assert.equal(guard.verdict, "INDETERMINATE", `zero rules cannot read as approval, got ${guard.verdict}`);
-  assert.equal(guard.status, "indeterminate", "nothing checked is not a success status");
-  const profileFinding = guard.findings.find((f) => f.rule === "profile");
-  assert.ok(profileFinding, "the finding names WHY nothing product-specific ran");
-  assert.match(profileFinding.nextStep, /profile/);
-  assert.equal(guard.activeProfile.source, "none");
-  assert.equal(guard.stats.rulesChecked, 0, "zero rules ran, so zero rules are counted");
+  assert.notEqual(guard.verdict, "INDETERMINATE", "the core set always runs, so a verdict exists");
+  assert.equal(guard.activeProfile.source, "none", "no profile resolved");
+  assert.equal(guard.rulesSource.product, null);
+  assert.ok(guard.stats.rulesChecked >= 9, `the core rules ran, got ${guard.stats.rulesChecked}`);
+  assert.ok(
+    guard.findings.some((f) => typeof f.rule === "string" && f.rule.startsWith("core.")),
+    "core rule ids are reported",
+  );
 });
 
 /* -------------------------------------------------------------------------- */
@@ -186,58 +189,6 @@ test("a general deploy plan uses neutral placement vocabulary", () => {
   }
 });
 
-test("the EXO profile still plans ITS deploy screen", () => {
-  const plan = planScreen({
-    primaryDecision: "Choose a model deployment that fits the discovered compute cluster.",
-    availableInformation: ["candidate models", "cluster memory", "machine health"],
-    product: "exo",
-  });
-
-  assert.equal(plan.profile.product, "exo");
-  assert.equal(plan.archetype?.name, "model-fit", "the archetype's inference is profile-scoped, and the profile is active");
-  const placement = plan.regions.find((r) => r.id === "placement");
-  assert.match(placement.because, /automatic placement|placement is recommended automatically/i, "the placement carry-on still reads as it always did");
-  assert.ok(
-    plan.artDirection.interactionStates.includes("model fitting"),
-    "product runtime states apply under the product's profile",
-  );
-});
-
-test("product rules veto exactly where they did — no live gate drift", () => {
-  // plan.test.mjs pins this inside the EXO suite; here it is depot-checked for
-  // a key-less caller: previewRules compile from the resolved rule set only.
-  const out = buildPlan({
-    primaryDecision: "select a model",
-    availableInformation: ["a"],
-    profile: "exo",
-    artDirection: {
-      visualCharacter: "technical precise calm",
-      primaryFocalObject: "comparison field",
-      density: "medium",
-      gridStrategy: "12-col",
-      spatialRhythm: "open",
-      surfaceStrategy: "open surfaces",
-      typographyHierarchy: "Inter plus mono",
-      colorStrategy: "restrained",
-      depthStrategy: "flat",
-      interactionEmphasis: "single action",
-      compositionType: "field dominates",
-      rejectGenericDashboard: true,
-    },
-  });
-  assert.ok(out.guardPreview.some((g) => g.rule === "exo.no-generic-saas"), "the exo veto fires under its profile");
-
-  const neutral = buildPlan({
-    primaryDecision: "select a model",
-    availableInformation: ["a"],
-    artDirection: { ...out.decision, rejectGenericDashboard: true, compositionType: "field dominates" },
-  });
-  assert.ok(
-    !(neutral.guardPreview ?? []).some((g) => g.rule?.startsWith?.("exo.")),
-    "no product veto on a project with no profile",
-  );
-});
-
 test("the artefact type, not the product, decides the general composition", () => {
   const editorial = buildPlan({ primaryDecision: "launch a deep-dive article", artefact: "editorial" });
   assert.equal(editorial.artefact?.type, "editorial");
@@ -270,7 +221,7 @@ test("archetype inference is undefined for a deploy decision with no profile", (
  * Everything the stub session is not explicitly handed throws, so the lane
  * can never reach the check by accident.
  */
-test("the pipeline's final guard counts product rules only under a resolved profile", async () => {
+test("the pipeline's final guard counts the core rules with no product profile", async () => {
   const { designPipelineTool } = await import("../mcp-server/dist-test/pipeline/tools.js");
   const { JobLedger } = await import("../mcp-server/dist-test/reliability/sessions.js");
 
@@ -283,7 +234,6 @@ test("the pipeline's final guard counts product rules only under a resolved prof
     ],
   };
 
-  const touched = [];
   const session = {
     id: "s27",
     fileKey: "k27",
@@ -293,7 +243,6 @@ test("the pipeline's final guard counts product rules only under a resolved prof
       return "req_27";
     },
     async request(tool /* , payload */) {
-      touched.push(tool);
       if (tool === "measure_text") return {};
       if (tool === "extract_design_system") return {};
       if (tool === "create_design") {
@@ -320,13 +269,10 @@ test("the pipeline's final guard counts product rules only under a resolved prof
 
   const guardOf = (result) => result.trace?.checks?.find((c) => c.id === "product-guard-final");
 
-  const withProfile = await designPipelineTool(session, registry, briefLeg({ profile: "exo" }));
-  const guardedCheck = guardOf(withProfile);
-  assert.ok(guardedCheck, `an EXO-profile run must reach its final guard; trace stages ran: ${(withProfile.trace?.stages ?? []).map((s) => s.stage).join(", ")}`);
-  assert.match(guardedCheck.detail, /\b[1-9]\d* rule/, `the profile resolves rules: ${guardedCheck.detail}`);
-
+  // The display name "EXO Labs" is descriptive text: it no longer resolves a
+  // product profile, yet the core rules still run at the final guard.
   const withoutProfile = await designPipelineTool(session, registry, briefLeg({}));
   const generalCheck = guardOf(withoutProfile);
-  assert.ok(generalCheck, "a general run still records its final guard");
-  assert.match(generalCheck.detail, /\b0 rule/, `the unresolved display name stays general: ${generalCheck.detail}`);
+  assert.ok(generalCheck, `a general run still records its final guard; trace stages ran: ${(withoutProfile.trace?.stages ?? []).map((s) => s.stage).join(", ")}`);
+  assert.match(generalCheck.detail, /\b[1-9]\d* rule/, `the core set resolves rules: ${generalCheck.detail}`);
 });

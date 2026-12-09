@@ -29,22 +29,30 @@ export interface TokenSystem {
   spacingBase: number;
   radii: { small: number; medium: number; large: number };
   effects: string[];
-  source: "discovered" | "exo-defaults" | "mixed";
+  source: "discovered" | "generic-defaults" | "mixed";
 }
 
-/** Canonical EXO values (mirrors tokens/exo.ts, kept local so this module is pure). */
-const EXO_DEFAULTS: Record<TokenRole, { variable: string; value: string }> = {
-  surface: { variable: "exo/surface", value: "#FFFDF9" },
-  "surface-secondary": { variable: "exo/canvas", value: "#F7F5EF" },
-  "surface-elevated": { variable: "exo/runtime", value: "#111111" },
-  "text-primary": { variable: "exo/text", value: "#242521" },
-  "text-secondary": { variable: "exo/muted", value: "#6F716A" },
-  "text-tertiary": { variable: "exo/border", value: "#E0E0E0" },
-  border: { variable: "exo/border", value: "#E0E0E0" },
-  accent: { variable: "exo/action", value: "#F2C94C" },
-  success: { variable: "exo/health", value: "#2D7A4D" },
-  warning: { variable: "exo/warning", value: "#B26A00" },
-  danger: { variable: "exo/error", value: "#D13415" },
+/**
+ * Neutral fallbacks for roles the file does not define.
+ *
+ * These used to be EXO's palette and EXO's variable names, so a general project
+ * that had no tokens was quietly planned against another product's system. The
+ * values mirror the neutral core pack (`tokens/exo.ts`) and the names use its
+ * `color/*` namespace, so a fallback reference points at a variable the core
+ * seed actually creates.
+ */
+const GENERIC_DEFAULTS: Record<TokenRole, { variable: string; value: string }> = {
+  surface: { variable: "color/surface", value: "#F7F7F5" },
+  "surface-secondary": { variable: "color/canvas", value: "#FFFFFF" },
+  "surface-elevated": { variable: "color/surfaceRaised", value: "#FFFFFF" },
+  "text-primary": { variable: "color/text", value: "#111111" },
+  "text-secondary": { variable: "color/muted", value: "#666666" },
+  "text-tertiary": { variable: "color/border", value: "#E5E5E5" },
+  border: { variable: "color/border", value: "#E5E5E5" },
+  accent: { variable: "color/action", value: "#2563EB" },
+  success: { variable: "color/success", value: "#16A34A" },
+  warning: { variable: "color/warning", value: "#D97706" },
+  danger: { variable: "color/error", value: "#DC2626" },
 };
 
 /** Heuristic role mapping from a variable name to a semantic role. */
@@ -66,8 +74,8 @@ function roleForVariable(name: string): TokenRole | null {
 
 /**
  * Maps discovered variables onto semantic roles. Discovered values win per
- * role; undiscovered roles fall back to EXO defaults so the system always has
- * a complete palette to plan against.
+ * role; undiscovered roles fall back to neutral generic defaults so the
+ * system always has a complete palette to plan against.
  */
 export function resolveTokens(input: {
   variables?: Array<{ name: string; value?: string | number | boolean | null }>;
@@ -86,12 +94,12 @@ export function resolveTokens(input: {
     } else if (v.value === undefined || v.value === null) {
       // Name exists but no resolved value: still records the binding so the
       // builder references the native variable instead of hardcoding.
-      colors[role] = { variable: v.name, value: EXO_DEFAULTS[role].value };
+      colors[role] = { variable: v.name, value: GENERIC_DEFAULTS[role].value };
       discovered += 1;
     }
   }
-  for (const role of Object.keys(EXO_DEFAULTS) as TokenRole[]) {
-    if (!colors[role]) colors[role] = EXO_DEFAULTS[role];
+  for (const role of Object.keys(GENERIC_DEFAULTS) as TokenRole[]) {
+    if (!colors[role]) colors[role] = GENERIC_DEFAULTS[role];
   }
   const spacing = [...new Set((input.spacingValues ?? [4, 8, 12, 16, 24, 32, 48, 64]).filter((n) => n > 0))].sort((a, b) => a - b).slice(0, 12);
   const radiiSorted = [...new Set(input.radii ?? [])].filter((n) => n >= 0).sort((a, b) => a - b);
@@ -105,13 +113,13 @@ export function resolveTokens(input: {
       large: radiiSorted[2] ?? radiiSorted[1] ?? radiiSorted[0] ?? 12,
     },
     effects: ["shadow", "border", "opacity"],
-    source: discovered > 0 ? (discovered >= 5 ? "mixed" : "mixed") : "exo-defaults",
+    source: discovered === 0 ? "generic-defaults" : discovered >= Object.keys(GENERIC_DEFAULTS).length ? "discovered" : "mixed",
   };
 }
 
 /** The variable reference the builder should use for a role (never a hardcoded hex). */
 export function tokenVariable(tokens: TokenSystem, role: TokenRole): string {
-  return tokens.colors[role]?.variable ?? EXO_DEFAULTS[role].variable;
+  return tokens.colors[role]?.variable ?? GENERIC_DEFAULTS[role].variable;
 }
 
 /* -------------------------------------------------------------------------- */

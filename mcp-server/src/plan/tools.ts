@@ -146,6 +146,13 @@ export const PlanScreenArgs = z
      */
     variants: z.boolean().optional().describe("Include 2-3 full structural variants to compare. Default true."),
     /**
+     * How much of the plan to return (E4). Compact is the default: the
+     * program, the planId and a short rationale. The full plan repeats box
+     * geometry in four places and carries several KB of prose, which is what
+     * made one plan cost 8,000 tokens.
+     */
+    detail: z.enum(["compact", "full"]).optional().default("compact").describe("'compact' (default) returns the program, planId, decision, template, execution and a three-line rationale; 'full' returns the whole composition model, passes and variants."),
+    /**
      * The product profile to plan under (GitHub issue #27).
      *
      * Names a registered product profile ("exo"). When omitted, the profile
@@ -806,6 +813,47 @@ export async function planScreenTool(session: Session | null, rawArgs: unknown):
   }
   (result["nextStep"] as unknown) =
     "Build from result.program through design_runtime (it carries this planId), or pass planId to your build tool as provenance.";
+
+  /**
+   * Compact is the default (E4).
+   *
+   * The full plan repeats region geometry in `composition.boxes`, `regions`,
+   * `program.regions` and `compositionContract`, and the contract is copied
+   * unchanged into `program`. The compact answer keeps what a build needs
+   * (program + planId), what a caller decides with (decision, template,
+   * execution), and what can change a verdict (warnings, guardPreview) - and
+   * states the rest in three lines. `detail:"full"` returns everything.
+   */
+  if (args.detail !== "full") {
+    const focal = (result["artDirection"] as { focal?: { id: string; why?: string } } | undefined)?.focal;
+    const intelligence = result["intelligence"] as { decisionKind?: string } | undefined;
+    const execution = result["execution"] as { mode?: string; recommendedTool?: string } | undefined;
+    const template = result["template"] as { name?: string; why?: string } | undefined;
+    const regionCount = program !== null && typeof program === "object" && Array.isArray((program as { regions?: unknown }).regions)
+      ? ((program as { regions: unknown[] }).regions.length)
+      : 0;
+    const passes = Array.isArray(result["passes"]) ? (result["passes"] as unknown[]).length : 0;
+    return {
+      status: result["status"],
+      planId,
+      decision: result["decision"],
+      // The provenance receipt is small and is what proves classification ran.
+      intelligence: result["intelligence"],
+      ...(result["archetype"] !== undefined ? { archetype: result["archetype"] } : {}),
+      ...(template !== undefined ? { template } : {}),
+      ...(execution !== undefined ? { execution } : {}),
+      rationale: [
+        `Composition: ${String((result["decision"] as { composition?: unknown } | undefined)?.composition ?? "?")} for a ${intelligence?.decisionKind ?? "general"} decision${focal ? `; focal '${focal.id}'` : "; no single focal"}.`,
+        `Template: ${template?.name ?? "?"}${template?.why ? ` - ${template.why}` : ""}.`,
+        `Execution: ${execution?.mode ?? "?"} via ${execution?.recommendedTool ?? "?"}; ${regionCount} region(s)${passes > 0 ? ` in ${passes} pass(es)` : ""}.`,
+      ],
+      program,
+      warnings: result["warnings"],
+      guardPreview: result["guardPreview"],
+      nextStep: result["nextStep"],
+      compactNote: "Compact plan. Call plan_screen again with detail:'full' for the 2D composition model, every region's reason, the five-pass plan and structural variants.",
+    };
+  }
 
   return result;
 }

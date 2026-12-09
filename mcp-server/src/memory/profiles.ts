@@ -13,21 +13,24 @@
  * Before this module, `rules-exo` was imported as a global default: every fresh
  * project, whatever it was, was guarded by EXO's product truths and every plan
  * preview could fire `exo.no-generic-saas`. That is the cross-project leak issue
- * #27 names. EXO still exists — as an ordinary, named profile.
+ * #27 names. The EXO profile has since been removed entirely: the product-neutral
+ * core set (`rules-core.ts`) is the guard's baseline, and a product pack is an
+ * opt-in registration in `PRODUCT_PROFILES`.
  *
  * ## Resolution order (most specific wins)
  *
- * 1. `explicit`  — the task brief names the profile (`profile: "exo"`).
+ * 1. `explicit`  — the task brief names the profile (`profile: "..."`).
  * 2. `memory`    — the project recorded its profile via project_memory.
- * 3. `implied`   — the project's stored rules use a built-in profile's rule-id
- *                  namespace (continuity for memories seeded before this
- *                  boundary existed; an `exo.*` id implies the exo profile).
- * 4. `key-seeded`— the project key names the product, the same mechanism (and
- *                  the same honesty limits) the store's default notes use.
- * 5. none        — general, domain-neutral defaults with NO product rules.
+ * 3. `implied`   — the project's stored rules use a registered profile's
+ *                  rule-id namespace.
+ * 4. `key-seeded`— the project key names a registered product.
+ * 5. none        — general, domain-neutral defaults. The core rule set in
+ *                  `rules-core.ts` still runs; a profile only ADDS to it.
+ *
+ * No product profile ships registered: the agent is general by default, and a
+ * product pack is opted into explicitly or recorded per project.
  */
 import type { ProductRule, ProjectMemory, ProjectProfileRef } from "../../../shared/memory";
-import { EXO_RULES } from "./rules-exo";
 
 /** The shape one product profile declares. */
 export interface ProductProfileSpec {
@@ -67,52 +70,14 @@ export interface ProductProfileSpec {
   capabilityRegistry: string | null;
 }
 
-export const EXO_PROFILE: ProductProfileSpec = {
-  id: "exo",
-  label: "EXO",
-  domain: "Local-first compute fabric: devices, models and live inference.",
-  rules: EXO_RULES,
-  archetypeInference: true,
-  runtimeStates: {
-    deploy: [
-      "model downloading",
-      "model preparing",
-      "model fitting",
-      "model loading",
-      "device unavailable",
-      "cluster degraded",
-    ],
-    topology: [
-      "device connecting",
-      "model downloading",
-      "model preparing",
-      "model fitting",
-      "model loading",
-      "inference running",
-      "device unavailable",
-      "cluster degraded",
-    ],
-    monitor: [
-      "device connecting",
-      "model downloading",
-      "model preparing",
-      "model fitting",
-      "model loading",
-      "inference running",
-      "device unavailable",
-      "cluster degraded",
-    ],
-  },
-  placementTruth:
-    "placement is recommended automatically, never arranged by dragging shards by hand",
-  metricWallRuleId: "exo.no-generic-saas",
-  capabilityRegistry: "exo",
-};
-
-/** Every built-in product profile, by id. EXO is an ordinary entry. */
-export const PRODUCT_PROFILES: Record<string, ProductProfileSpec> = {
-  exo: EXO_PROFILE,
-};
+/**
+ * Every registered product profile, by id.
+ *
+ * Empty on purpose: the agent is general, and the profile mechanism exists for
+ * packs a project opts into. A product's vocabulary, capability claims,
+ * archetypes and acceptance rules belong to that pack, never to the engine.
+ */
+export const PRODUCT_PROFILES: Record<string, ProductProfileSpec> = {};
 
 export const PRODUCT_PROFILE_IDS = Object.keys(PRODUCT_PROFILES);
 
@@ -130,33 +95,37 @@ export function assertKnownProfile(product: string | null | undefined): void {
   if (!product) return;
   if (PRODUCT_PROFILES[product] === undefined) {
     throw new Error(
-      `Unknown project profile '${product}'. Known profiles: ${PRODUCT_PROFILE_IDS.join(", ")}. ` +
-        "A project with no profile plans under general, domain-neutral defaults; product rules are recorded per project via project_memory.",
+      PRODUCT_PROFILE_IDS.length === 0
+        ? `Unknown project profile '${product}'. No product profiles are registered in this build; a project plans under general, domain-neutral defaults and records its own rules via project_memory.`
+        : `Unknown project profile '${product}'. Known profiles: ${PRODUCT_PROFILE_IDS.join(", ")}. ` +
+            "A project with no profile plans under general, domain-neutral defaults; product rules are recorded per project via project_memory.",
     );
   }
 }
 
 /**
- * Errors when with exo implied by an `exo.*` rule id in the stored set.
- * Deliberately prefix-scoped: the `exo.*` namespace is EXO's — a project
- * recording under it is speaking about THAT product, which is the one
- * honest marker a legacy memory file carried.
+ * Errors when a stored rule id implies a REGISTERED profile.
+ * Deliberately prefix-scoped: a profile owns its id namespace, so a project
+ * recording under it is speaking about that product.
  */
 function impliedProductFromStoredRules(memory: ProjectMemory | null | undefined): string | null {
-  if ((memory?.rules ?? []).some((r) => typeof r?.id === "string" && r.id.startsWith("exo."))) return "exo";
+  const rules = memory?.rules ?? [];
+  for (const id of PRODUCT_PROFILE_IDS) {
+    if (rules.some((r) => typeof r?.id === "string" && r.id.startsWith(`${id}.`))) return id;
+  }
   return null;
 }
 
 /**
- * The key seed (issue #27): a project whose key NAMES a product as its own
- * word ("exo-fleet") seeds that product's profile and identity — the same
- * mechanism the EXO notes' seed always used. Word boundaries matter:
- * "nexo-crm" is not an EXO project.
+ * The key seed (issue #27): a project whose key NAMES a registered product as
+ * its own word seeds that product's profile. Word boundaries matter:
+ * "nexo-crm" is not an EXO project even when a profile named `exo` exists.
+ * With no profiles registered this is always null.
  */
 export function keySeedsProfile(key: string | null | undefined): string | null {
   const k = key ?? "";
   for (const id of PRODUCT_PROFILE_IDS) {
-    if (new RegExp(`\\b${id}\\b`).test(k)) return id;
+    if (new RegExp(`\\b${id}\\b`, "i").test(k)) return id;
   }
   return null;
 }
@@ -173,16 +142,15 @@ export function resolveActiveProduct(memory: ProjectMemory | null | undefined, e
   if (!memory) return null;
   const recorded = memory.profile?.product;
   if (recorded) {
-    assertKnownProfile(recorded);
-    return recorded;
+    // A profile recorded by an older build may no longer be registered (a
+    // product pack is removable). Degrade to general instead of failing every
+    // call in that project; an EXPLICIT request for a missing profile still
+    // fails closed above, because that is a caller mistake, not migration.
+    return profileForProduct(recorded) ? recorded : null;
   }
   const implied = impliedProductFromStoredRules(memory);
   if (implied) return implied;
-  // Key seeding — mirrors the store's default notes (`key.includes("exo")`):
-  // a project whose key names the product IS that product's project, as far
-  // as seeding goes. Unrelated keys stay unrelated.
-  if ((memory.project ?? "").includes("exo")) return "exo";
-  return null;
+  return keySeedsProfile(memory.project);
 }
 
 /** What a profile resolution looked like — reported with plans and guard runs. */
@@ -212,11 +180,11 @@ export function resolveProfile(opts: { memory?: ProjectMemory | null; explicit?:
   const source =
     opts.explicit !== undefined && opts.explicit !== null
       ? "explicit"
-      : memory?.profile?.product
+      : memory?.profile?.product && profileForProduct(memory.profile.product)
         ? "memory"
         : impliedProductFromStoredRules(memory)
           ? "implied"
-          : (memory?.project ?? "").includes("exo")
+          : keySeedsProfile(memory?.project)
             ? "key-seeded"
             : "none";
   const product = resolveActiveProduct(memory, opts.explicit);

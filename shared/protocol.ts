@@ -1570,7 +1570,7 @@ export const TOOL_NAMES = [
   "set_variant",
   "update_component",
   "create_component_set",
-  "seed_exo_system",
+  "seed_design_system",
   "score_design",
   "critique_visual",
   "refine_screen",

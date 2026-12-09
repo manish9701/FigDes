@@ -27,7 +27,7 @@ import {
   type ProjectMemory,
   type ProjectProfileRef,
 } from "../../../shared/memory";
-import { defaultRules } from "./rules-exo";
+import { coreRules } from "./rules-core";
 import {
   profileForProduct,
   resolveActiveProduct,
@@ -36,7 +36,7 @@ import {
 } from "./profiles";
 
 /** Re-exported for callers that read the built-in set through the store module. */
-export { defaultRules };
+export { coreRules };
 
 /**
  * Memory lives beside the project, not inside the user's home directory.
@@ -91,7 +91,10 @@ export function loadMemory(key: string): { memory: ProjectMemory; problem?: stri
     project: key,
     fileKey: null,
     notes: defaultNotes(key),
-    rules: defaultRulesFor(key),
+    // No product rules are stored on a fresh project. The core set runs at
+    // use time (effectiveRules) and a product pack adds its own; storing a
+    // copy would freeze an old version of a rule the build maintains.
+    rules: [],
     ...(defaultProfileFor(key) !== null ? { profile: { product: defaultProfileFor(key)! } as ProjectProfileRef } : {}),
     updatedAt: new Date().toISOString(),
   });
@@ -121,46 +124,27 @@ export function loadMemory(key: string): { memory: ProjectMemory; problem?: stri
 }
 
 /**
- * Default visual notes for a new project (FigDes §32).
+ * Default visual notes for a new project.
  *
- * Only seeded when the project key names a product as its own word (the
- * issue #27 key seed): these notes are product-identity judgements
- * (topology heroes, restrained accents, open surfaces), and imposing
- * another product's taste on an unrelated file would be exactly the kind of
- * silent presumption this system exists to avoid. Every one can be forgotten
- * with project_memory forget.
+ * None are seeded: identity notes (preferred hero, accent discipline, type
+ * taste) belong to a product pack, and the agent no longer assumes one. A
+ * project records its own with project_memory.
  */
-function defaultNotes(key: string): ProjectMemory["notes"] {
-  const product = keySeedsProfile(key);
-  if (!product) return [];
-  if (product !== "exo") return []; // no seeded identity notes defined for this profile yet
-  const at = new Date().toISOString();
-  return [
-    { id: "visual-topology-hero", note: "Prefer topology as the hero visualization on system screens.", scope: "project", tags: ["visual", "default"], recordedAt: at },
-    { id: "visual-open-surfaces", note: "Prefer open surfaces over bordered cards; avoid unnecessary card borders.", scope: "project", tags: ["visual", "default"], recordedAt: at },
-    { id: "visual-restrained-accents", note: "Use accent colour sparingly: one action yellow, one health green, nothing neon.", scope: "project", tags: ["visual", "default"], recordedAt: at },
-    { id: "visual-quiet-metrics", note: "Metrics are quiet instrument readouts, never a KPI wall.", scope: "project", tags: ["visual", "default"], recordedAt: at },
-    { id: "visual-mono-data", note: "Set identifiers, latencies and addresses in a monospaced face.", scope: "project", tags: ["visual", "default"], recordedAt: at },
-  ] as ProjectMemory["notes"];
+function defaultNotes(_key: string): ProjectMemory["notes"] {
+  return [];
 }
 
 /**
- * The product profile a project's key seeds, and the rules that follow it.
+ * The product profile a project's key seeds.
  *
- * The SAME mechanism (and the same honesty limits) as `defaultNotes`: a project
- * whose key names a known product as its own word seeds that product's profile
- * and truths, so existing product work keeps its guard; every other key seeds
- * nothing. The profile is stored explicitly on the memory file, so after the
- * first save the resolution is recorded data, not filename inference (issue #27).
+ * The mechanism stays (a pack registered in `profiles.ts` can be seeded by a
+ * key that names it), but nothing is registered by default, so a general
+ * project seeds nothing. The profile is stored explicitly on the memory file,
+ * so after the first save the resolution is recorded data, not filename
+ * inference (issue #27).
  */
 export function defaultProfileFor(key: string): string | null {
   return keySeedsProfile(key);
-}
-
-/** The rules a project's key seeds: the named product's truths, or none. */
-function defaultRulesFor(key: string): ProductRule[] {
-  const product = defaultProfileFor(key);
-  return product ? (profileForProduct(product)?.rules ?? []) : [];
 }
 
 export function saveMemory(key: string, memory: ProjectMemory): string {
@@ -314,36 +298,32 @@ export function normalizeStoredRule(rule: ProductRule): ProductRule {
 }
 
 /**
- * The rule set a guard run should actually apply: the active profile's product
- * truths plus every rule recorded in the project's memory, merged at use time.
+ * The rule set a guard run should actually apply: the core truths that hold for
+ * any interface, plus the active profile's product truths, plus every rule
+ * recorded in the project's memory, merged at use time.
  *
- * GitHub issue #27 — the built-ins are no longer GLOBAL. Which set applies is
- * resolved from the project (see `resolveActiveProduct` for the order):
- * the task brief's explicit profile wins, then the recorded profile, then a
- * stored `exo.*` rule id or the project key naming a product. A project that
- * resolves to no profile gets NO product rules — its guard surfaces that
- * honestly (INDETERMINATE, "nothing product-specific was checked") rather
- * than inheriting another product's acceptance criteria.
+ * The core set ALWAYS runs (D6): a project with no profile used to get nothing,
+ * so `design_guard` returned INDETERMINATE and the do-not-drift layer was
+ * simply off for general work. A profile now only ADDS to the core set.
  *
- * A stored rule still cannot *shadow* an active built-in: a stored copy of a
- * built-in id would freeze an old version of a truth the build maintains in
- * code — the drift the guard exists to catch. Stored rules with fresh ids are
- * additive.
+ * A stored rule still cannot *shadow* a built-in: a stored copy of a built-in
+ * id would freeze an old version of a truth the build maintains in code — the
+ * drift the guard exists to catch. Stored rules with fresh ids are additive.
  */
 export function effectiveRules(memory: ProjectMemory, explicitProduct?: string | null): ProductRule[] {
   // Last recording of an id wins within the stored set (same replace-by-id
-  // semantics as notes); the active profile fills the space around them.
+  // semantics as notes); the built-ins fill the space around them.
   const stored = new Map<string, ProductRule>();
   for (const rule of memory.rules ?? []) {
     if (typeof rule?.id !== "string" || rule.id.length === 0) continue;
     stored.set(rule.id, normalizeStoredRule(rule));
   }
   const product = resolveActiveProduct(memory, explicitProduct);
-  const builtIn = product ? (profileForProduct(product)?.rules ?? []) : [];
-  // A stored rule may not shadow an active built-in: a stored copy of its id
-  // would freeze an old version of a product truth this build maintains in
-  // code — the drift the guard exists to catch. Built-in wins the id; stored
-  // rules with fresh ids are additive.
+  const profileRules = product ? (profileForProduct(product)?.rules ?? []) : [];
+  const builtIn = [...coreRules(), ...profileRules];
+  // A stored rule may not shadow a built-in: a stored copy of its id would
+  // freeze an old version of a truth this build maintains in code. Built-in
+  // wins the id; stored rules with fresh ids are additive.
   const builtInIds = new Set(builtIn.map((r) => r.id));
   const storedValues = [...stored.values()].filter((r) => !builtInIds.has(r.id));
   return [...builtIn, ...storedValues];

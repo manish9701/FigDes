@@ -310,7 +310,7 @@ const CreateComponentSetArgs = z
   })
   .strict();
 
-const SeedExoArgs = z
+const SeedDesignSystemArgs = z
   .object({
     sessionId: SessionArg,
     description: z.string().max(1000).optional(),
@@ -1061,6 +1061,9 @@ export const RuntimePrimitivesArgs = z
   })
   .strict();
 
+/** One schema for get_job_status, used by both the listing and the handler. */
+const GetJobStatusArgs = z.object({ transactionId: z.string().min(1).max(200), sessionId: SessionArg }).strict();
+
 /**
  * The lite tool set (E3), selected with FIGDES_TOOLSET=lite.
  *
@@ -1400,13 +1403,13 @@ export const TOOLS: ToolDefinition[] = [  {
   },
 
   {
-    name: "seed_exo_system",
+    name: "seed_design_system",
     title: "Create the project's canonical token set",
     description:
-      "Create the active project's design tokens in one idempotent transaction. An EXO-profile project gets the exo collection and type ramp (warm-neutral surfaces, yellow action, green health, dark runtime, 4px spacing, small radii). Any other project gets the neutral core pack instead (semantic color/* tokens, a 4px spacing scale, 4/8/12/16 radii, a core type ramp) - the seed is not tied to one product. Pass project to choose explicitly, or themes:['dark'] for a Dark mode that inverts surfaces while intent colours hold. Re-running updates values in place instead of duplicating names. Run once per file before building screens, then reference tokens by name instead of hardcoding hex - fills and strokes written as token names are bound automatically.",
-    inputSchema: SeedExoArgs,
+      "Create the active project's design tokens in one idempotent transaction. A project with an EXO-style profile pack gets that pack's collection and type ramp; a general project gets the neutral core set (semantic color/* tokens, a 4px spacing scale, 4/8/12/16 radii, a core type ramp). Pass project to choose a pack explicitly, or themes:['dark'] for a Dark mode that inverts surfaces while intent colours hold. Re-running updates values in place instead of duplicating names. Run once per file before building screens, then reference tokens by name instead of hardcoding hex - fills and strokes written as token names are bound automatically.",
+    inputSchema: SeedDesignSystemArgs,
     handler: async (args, registry) => {
-      const parsed = SeedExoArgs.parse(args ?? {});
+      const parsed = SeedDesignSystemArgs.parse(args ?? {});
       const session = registry.resolve(parsed.sessionId);
       // Which pack: the explicit project, else what this file's memory records.
       const { memory } = loadMemory(projectKey(session.fileKey, session.fileName));
@@ -1487,7 +1490,7 @@ export const TOOLS: ToolDefinition[] = [  {
     name: "design_runtime",
     title: "Build a design from semantic primitives",
     description:
-      "MANDATORY FIRST STEP: call plan_screen (or design_pipeline for the whole loop) before this, and build from its program — it carries a planId. A planless program that builds 3+ regions is REFUSED with a needs-approval question instead of built; smaller raw programs still build but are disclosed as intelligence-applied:false on the auto art-direction fallback. Use this for information-led screens. Do not use it as the primary builder when plan_screen.execution.nativeRequired=true. For composition-led screens, use figdes_use_figma for the shell and reserve this for reusable semantic content inside a Hybrid composition. Send a declarative program of regions (navigation, hero, header, inspector) and semantic content (metric, statusPill, deviceNode, navItem, panel, button, text, shape, vector) instead of hand-placing dozens of primitives. The layout engine computes all coordinates and the typography scale is applied for you, so you state intent rather than geometry. This is structured JSON naming built-in primitives, NOT code: there is no eval path and code will be rejected. The product guard runs on every build and applicabilityBasis says what the geometry stands on. Pass dryRun=true first.",
+      "Plan first: call plan_screen (or design_pipeline for the whole loop) before this, and build from its program — it carries a planId. A planless program that builds 3+ regions is REFUSED with a needs-approval question instead of built; smaller raw programs still build but are disclosed as intelligence-applied:false on the auto art-direction fallback. Use this for information-led screens. Do not use it as the primary builder when plan_screen.execution.nativeRequired=true. For composition-led screens, use figdes_use_figma for the shell and reserve this for reusable semantic content inside a Hybrid composition. Send a declarative program of regions (navigation, hero, header, inspector) and semantic content (metric, statusPill, deviceNode, navItem, panel, button, text, shape, vector) instead of hand-placing dozens of primitives. The layout engine computes all coordinates and the typography scale is applied for you, so you state intent rather than geometry. This is structured JSON naming built-in primitives, NOT code: there is no eval path and code will be rejected. The product guard runs on every build and applicabilityBasis says what the geometry stands on. Pass dryRun=true first.",
     inputSchema: RuntimeArgs,
     handler: async (args, registry) => {
       const parsed = RuntimeArgs.parse(args);
@@ -1512,15 +1515,7 @@ export const TOOLS: ToolDefinition[] = [  {
     title: "List the design runtime primitives",
     description:
       "List the primitives design_runtime accepts: kind, description, the exact arguments each takes (name, type, accepted values) and a worked example call. Call this before writing a program rather than guessing argument names — an unrecognised argument is rejected, and this is where the accepted set is defined. Whole-catalogue responses are large, so pass names (exact primitives, e.g. ['button','text']), kind (canvas/region/content) and/or limit+offset to page: the response carries total and next.offset so every entry stays reachable, and repeated argument blocks are hoisted into commonArgs and referenced as args:{ref,count}.",
-    inputSchema: z
-      .object({
-        category: z.string().max(40).optional().describe("Deprecated alias of kind; also matches a primitive name."),
-        kind: z.enum(["canvas", "region", "content"]).optional().describe("Only primitives of this kind."),
-        names: z.array(z.string().max(40)).max(80).optional().describe("Only these primitive names, e.g. ['button','text']."),
-        limit: z.number().int().min(1).max(80).optional().describe("Entries per page. Omit for the full list."),
-        offset: z.number().int().min(0).optional().default(0).describe("Entries to skip. Read next.offset from the response to turn the page."),
-      })
-      .strict(),
+    inputSchema: RuntimePrimitivesArgs,
     handler: async (args) => {
       const parsed = RuntimePrimitivesArgs.parse(args ?? {});
       // offset defaults to 0 so the paged-object form is always taken here,
@@ -1884,7 +1879,7 @@ inputSchema: CompileArgs,
     name: "plan_screen",
     title: "Plan a screen before drawing it",
     description:
-      "MANDATORY FIRST STEP for any new screen — call this before design_runtime, compile_ir, create_design or figdes_use_figma. States the primary decision the user makes, infers the composition that follows from it, and returns a 2D composition model with real geometry, an ordered region list where each region says why it exists, the art director's decisions (focal, hierarchy, strategies, states, risks), a five-pass build plan, full structural variants to compare, and a preview of which product rules the plan will trip. Accepts an archetype ('model-fit', 'topology'...) that presets objective, decision and anti-patterns. Creates nothing, so a wrong composition costs one message instead of an undo. The result carries a planId this server issued — build from its program (it carries the planId) or pass the planId to your build tool, because build tools refuse unprovenanced screens. The result also carries intelligence provenance (applied:true, decisionKind, compositionHintApplied) proving classification ran. A page type is not a decision: 'dashboard' or 'overview' will be pushed back on, because page types are what produce generic layouts.",
+      "Start here for any new screen (recommended before design_runtime, compile_ir, create_design or figdes_use_figma). States the primary decision the user makes, infers the composition that follows from it, and returns a 2D composition model with real geometry, an ordered region list where each region says why it exists, the art director's decisions (focal, hierarchy, strategies, states, risks), a five-pass build plan, full structural variants to compare, and a preview of which product rules the plan will trip. Accepts an archetype ('model-fit', 'topology'...) that presets objective, decision and anti-patterns. Creates nothing, so a wrong composition costs one message instead of an undo. The result carries a planId this server issued — build from its program (it carries the planId) or pass the planId to your build tool, because build tools refuse unprovenanced screens. The result also carries intelligence provenance (applied:true, decisionKind, compositionHintApplied) proving classification ran. A page type is not a decision: 'dashboard' or 'overview' will be pushed back on, because page types are what produce generic layouts. Returns a compact plan by default (program, planId, decision, template, execution, three-line rationale); pass detail:'full' for the 2D composition model, every region's reason, the five-pass plan and structural variants.",
     inputSchema: PlanScreenArgs,
     handler: async (args, registry) => {
       const parsed = PlanScreenArgs.parse(args);
@@ -2462,9 +2457,9 @@ inputSchema: ModifyArgs,
     title: "Check a transaction's durable status",
     description:
       "Report the ledger state for a transactionId (queued, preflight, applying, verifying, committed, rolled-back, partial-rollback, failed, timed-out) with progress and final node ids. Call this after any reconnect or timeout before retrying — a retry must reuse the SAME transactionId and is idempotent, never a blind duplicate. timed-out means unknown outcome: the plugin may still commit late, and a late result reconciles automatically.",
-    inputSchema: z.object({ transactionId: z.string().min(1).max(200), sessionId: SessionArg }).strict(),
+    inputSchema: GetJobStatusArgs,
     handler: async (args, registry) => {
-      const parsed = (z.object({ transactionId: z.string().min(1).max(200), sessionId: SessionArg }).strict()).parse(args ?? {});
+      const parsed = GetJobStatusArgs.parse(args ?? {});
       const job = registry.jobs.get(parsed.transactionId);
       if (!job) {
         const evicted = registry.jobs.wasEvicted?.(parsed.transactionId) ?? false;

@@ -116,9 +116,9 @@ test("token resolution prefers discovered variables over hardcoded defaults", ()
   const tokens = resolveTokens({ variables: [{ name: "acme/surface", value: "#FFFFFF" }, { name: "acme/danger", value: "#FF0000" }] });
   assert.equal(tokenVariable(tokens, "surface"), "acme/surface");
   assert.equal(tokens.colors.surface.value, "#FFFFFF");
-  assert.equal(tokenVariable(tokens, "accent"), "exo/action", "undiscovered roles fall back to EXO defaults");
+  assert.equal(tokenVariable(tokens, "accent"), "color/action", "undiscovered roles fall back to neutral defaults");
   const empty = resolveTokens({});
-  assert.equal(empty.source, "exo-defaults");
+  assert.equal(empty.source, "generic-defaults");
   assert.deepEqual(empty.spacing.slice(0, 3), [4, 8, 12]);
 });
 

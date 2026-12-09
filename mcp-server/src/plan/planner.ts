@@ -1320,6 +1320,14 @@ function directArt(
     return 0;
   };
 
+  /**
+   * The action region carries the screen's purpose, so it ranks in the top
+   * two instead of trailing the chrome (D5: "Delete everything" ranked fifth
+   * of five, below the nav and header). Focal candidacy is computed from
+   * non-chrome regions only, so this boost cannot make a footer the focal.
+   */
+  const actionBoost = (region: PlannedRegion): number => (region.id === "action" || isActionBearing(region) ? 75 : 0);
+
   const nonChrome = regions.filter((r) => !["navigation", "header", "footer", "status-rail"].includes(r.role));
   const focalRegion = [...nonChrome].sort((a, b) => {
     const aScore = roleWeight[a.role] + kindBoost(a) + Math.min(40, area(a.id) / Math.max(1, intent.canvas?.width ?? 1440) / Math.max(1, intent.canvas?.height ?? 900) * 100);
@@ -1337,8 +1345,8 @@ function directArt(
     : null;
 
   const ordered = [...regions].sort((a, b) => {
-    const aScore = roleWeight[a.role] + kindBoost(a) + Math.min(40, area(a.id) / Math.max(1, intent.canvas?.width ?? 1440) / Math.max(1, intent.canvas?.height ?? 900) * 100);
-    const bScore = roleWeight[b.role] + kindBoost(b) + Math.min(40, area(b.id) / Math.max(1, intent.canvas?.width ?? 1440) / Math.max(1, intent.canvas?.height ?? 900) * 100);
+    const aScore = roleWeight[a.role] + kindBoost(a) + actionBoost(a) + Math.min(40, area(a.id) / Math.max(1, intent.canvas?.width ?? 1440) / Math.max(1, intent.canvas?.height ?? 900) * 100);
+    const bScore = roleWeight[b.role] + kindBoost(b) + actionBoost(b) + Math.min(40, area(b.id) / Math.max(1, intent.canvas?.width ?? 1440) / Math.max(1, intent.canvas?.height ?? 900) * 100);
     return bScore - aScore;
   });
   const roleRank = (role: PlannedRegion["role"]): string => {

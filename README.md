@@ -423,7 +423,7 @@ for an always-on instance.
 | `set_variant` | Switch an instance to another variant of its set |
 | `update_component` | Edit a component master so every instance follows |
 | `create_component_set` | Combine components or frames into a variant set |
-| `seed_exo_system` | Create the canonical exo token set in one transaction |
+| `seed_design_system` | Create the project's token set in one transaction (core by default, a profile pack when one is active) |
 | `migrate_to_tokens` | Bind hardcoded fills to matching variables |
 | `audit_components` | Report unused and duplicated components |
 | `prototype_flow` | Link frames into a clickable prototype flow |

@@ -516,10 +516,11 @@ test("art direction names the focal region and ranks the rest", () => {
   assert.ok(plan.artDirection.interactionStates.includes("error"));
 });
 
-test("topology decisions get EXO runtime states", () => {
-  const plan = planScreen({ primaryDecision: "show network topology", availableInformation: ["nodes"], product: "exo" });
-  assert.ok(plan.artDirection.interactionStates.includes("cluster degraded"));
-  assert.ok(plan.artDirection.interactionStates.includes("model fitting"));
+test("topology decisions get only general states with no product", () => {
+  const plan = planScreen({ primaryDecision: "show network topology", availableInformation: ["nodes"] });
+  assert.ok(plan.artDirection.interactionStates.includes("empty"), "base interaction states still apply");
+  assert.ok(!plan.artDirection.interactionStates.includes("cluster degraded"), "no product lifecycle states leak in");
+  assert.ok(!plan.artDirection.interactionStates.includes("model fitting"));
 });
 
 test("composition candidates lead with the recommendation", () => {
@@ -655,7 +656,6 @@ test("rejectGenericDashboard refuses the dashboard shape instead of ignoring it"
   const out = buildPlan({
     primaryDecision: "select a model",
     availableInformation: ["a"],
-    profile: "exo",
     artDirection: {
       visualCharacter: "technical precise calm",
       primaryFocalObject: "comparison field",
@@ -672,5 +672,4 @@ test("rejectGenericDashboard refuses the dashboard shape instead of ignoring it"
     },
   });
   assert.ok(out.warnings.some((w) => /rejectGenericDashboard/.test(w)), "must warn that the shell is generic");
-  assert.ok(out.guardPreview.some((g) => g.rule === "exo.no-generic-saas"));
 });

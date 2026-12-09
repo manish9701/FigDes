@@ -15,7 +15,7 @@ import type { MetricsReport } from "../../../shared/protocol";
 import { inferComposition } from "../runtime/layout";
 import { runGuard, snapshotFromIR, decideGuardTarget, metricsFromLiveNodes, type GuardSnapshot } from "./guard";
 import { checkCapabilityTruth, EXO_CAPABILITY_SOURCE, type CapabilityTruthReport } from "./capability-truth";
-import { addNote, defaultRules, effectiveRules, loadMemory, notesForPrompt, projectKey, removeNote, rulesForPrompt, saveMemory } from "./store";
+import { addNote, coreRules, effectiveRules, loadMemory, notesForPrompt, projectKey, removeNote, rulesForPrompt, saveMemory } from "./store";
 import { PRODUCT_PROFILE_IDS, profileForProduct, resolveProfile } from "./profiles";
 import type { Session } from "../sessions";
 
@@ -155,9 +155,9 @@ export async function projectMemoryTool(session: Session | null, rawArgs: unknow
       const storedCopy = currentForCheck.memory.rules.find((r) => r.id === recordedRule!.id);
       const reRecordsIdentical =
         storedCopy !== undefined && storedCopy.rule === recordedRule!.rule && storedCopy.therefore === recordedRule!.therefore;
-      if (defaultRules().some((r) => r.id === recordedRule!.id) && !reRecordsIdentical) {
+      if (coreRules().some((r) => r.id === recordedRule!.id) && !reRecordsIdentical) {
         throw new Error(
-          `project_memory(action:'record') refused rule '${recordedRule.id}': a built-in EXO rule owns that id, so the stored copy would never apply (the built-in truth wins over a stored copy). Record it under a distinct id.`,
+          `project_memory(action:'record') refused rule '${recordedRule.id}': a built-in core rule owns that id, so the stored copy would never apply (the built-in truth wins over a stored copy). Record it under a distinct id.`,
         );
       }
     }
@@ -181,7 +181,9 @@ export async function projectMemoryTool(session: Session | null, rawArgs: unknow
       }
       if (!profileForProduct(parsedProfile.data.product)) {
         throw new Error(
-          `project_memory(action:'record') refused profile '${parsedProfile.data.product}': no registered product profile by that name. Known profiles: ${PRODUCT_PROFILE_IDS.join(", ")}. Other products record their rules directly (rule: ...) instead of a profile.`,
+          PRODUCT_PROFILE_IDS.length === 0
+            ? `project_memory(action:'record') refused profile '${parsedProfile.data.product}': no product profiles are registered in this build. Record the project's rules directly (rule: ...) instead.`
+            : `project_memory(action:'record') refused profile '${parsedProfile.data.product}': no registered product profile by that name. Known profiles: ${PRODUCT_PROFILE_IDS.join(", ")}. Other products record their rules directly (rule: ...) instead of a profile.`,
         );
       }
       recordedProfile = parsedProfile.data;
@@ -405,7 +407,8 @@ export async function designGuardTool(session: Session | null, rawArgs: unknown)
     /** Provenance of the checked set: the active profile and stored rules. */
     rulesSource: {
       product: profile.product,
-      builtIn: profile.rules.filter((r) => rules.some((x) => x.id === r.id)).length,
+      // Built-ins include the always-on core set, not only profile rules.
+      builtIn: rules.filter((r) => !memory.rules.some((m) => m.id === r.id)).length,
       stored: memory.rules.length,
     },
     /** Which product rules were active, and how the profile resolved (issue #27). */

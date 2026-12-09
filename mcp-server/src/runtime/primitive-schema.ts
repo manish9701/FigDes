@@ -494,7 +494,7 @@ export const PRIMITIVE_ARGUMENTS: Record<string, ArgSpec[]> = {
   ],
   copyField: [
     text("label", "Caption above the field.", '"Base URL"'),
-    text("value", "The machine value the user would copy.", '"http://127.0.0.1:5240/v1"'),
+    text("value", "The machine value the user would copy.", '"https://api.example.com/v1"'),
     text("text", "Alias for value."),
     ...STATE_COMMON,
     text("componentId", "Reuse escape hatch: emit an instance of this component instead of drawing it."),
@@ -808,7 +808,7 @@ export const PRIMITIVE_EXAMPLES: Record<string, string> = {
   notice: '{ fn: "notice", id: "fit-note", parent: "inspector", args: { title: "Fit needs confirmation", body: "Still needed: runtime memory estimate and target context length.", action: "Review fit inputs", tone: "warning" } }',
   keyValueList: '{ fn: "keyValueList", id: "fit-inputs", parent: "inspector", args: { items: [{ key: "Known", value: "model + quantization" }, { key: "Missing", value: "memory estimate" }], mono: true } }',
   codeBlock: '{ fn: "codeBlock", id: "config", parent: "inspector", args: { code: "POST /v1/messages", language: "HTTP" } }',
-  copyField: '{ fn: "copyField", id: "url", parent: "inspector", args: { label: "Base URL", value: "http://127.0.0.1:5240/v1" } }',
+  copyField: '{ fn: "copyField", id: "url", parent: "inspector", args: { label: "Base URL", value: "https://api.example.com/v1" } }',
   emptyState: '{ fn: "emptyState", id: "empty-pool", parent: "hero", args: { title: "No devices yet", body: "Devices appear automatically once they run the exo client." } }',
   loadingState: '{ fn: "loadingState", id: "fit-check", parent: "inspector", args: { title: "Estimating memory fit", body: "Configuring… this usually takes a few seconds." } }',
   successState: '{ fn: "successState", id: "test-pass", parent: "inspector", args: { title: "Test request succeeded", body: "200 OK at 14:32", action: "Connect a client" } }',

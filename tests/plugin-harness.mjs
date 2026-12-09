@@ -477,6 +477,12 @@ export function makeFigma(doc) {
     },
 
     on: (evt, cb) => {
+      // Real Figma in incremental ("dynamic-page") mode refuses a
+      // documentchange handler until every page is loaded. Mirroring that here
+      // is what turns "the plugin crashed on open" into a caught regression.
+      if (evt === "documentchange" && !figma.__pagesLoaded) {
+        throw new Error("Cannot register documentchange handler in incremental mode without calling figma.loadAllPagesAsync first.");
+      }
       events[evt] = cb;
     },
 
@@ -494,6 +500,7 @@ export function makeFigma(doc) {
 
     loadAllPagesAsync: async () => {
       figma.__loadAllPagesCalls = (figma.__loadAllPagesCalls ?? 0) + 1;
+      figma.__pagesLoaded = true;
     },
 
     /**

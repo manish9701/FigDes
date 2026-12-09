@@ -21,7 +21,14 @@ the other is named below; "Open" means nothing changed.
 | 9 | New frames land on top of old | Fixed | The native builder packs unpositioned roots into free canvas space (right, below, then walk right) and every successful build reports `placementOverlaps` for root frames that still intersect (`builder.ts`, `script.ts`). Raw `figma.createFrame` scripts remain the caller's responsibility but are caught by the report. |
 | 10 | Primary builder bypasses guard | Fixed | A successful mutating native build now runs `design_guard` on its root and returns a compact `buildGuard`; every provenance waiver logs its reason (`tools.ts`). |
 | 11 | Unnamed/untokenized output | Partial | Builder names text from its content and accepts a `role` name, and creates/binds one local text style per font signature on first use (`builder.ts`). Automatic variable binding and component-instance reuse are not done. |
-| 12 | `seed_exo_system` project-specific | Fixed semantically | The seed resolves the active project: EXO profile → EXO pack, anything else → the neutral `core` pack (`tokens/exo.ts`, `tools.ts`). The tool name is kept for compatibility. |
+| 12 | `seed_exo_system` project-specific | Fixed | The tool is now `seed_design_system` (legacy name aliased) and resolves the active project: a registered product pack → that pack, otherwise the neutral `core` pack (`tokens/exo.ts`, `tools.ts`). No product profile is registered by default. |
+
+## General agent pass (EXO removal)
+
+- **The EXO profile is no longer registered.** `PRODUCT_PROFILES` is empty; `EXO_PROFILE`, key seeding and the `exo.*` implied profile are gone (`memory/profiles.ts`). A profile recorded by an older build degrades to general instead of failing the project's every call.
+- **Core rules always run.** `memory/rules-core.ts` holds nine product-neutral truths (no generic SaaS wall, chat not primary, restrained cards, technical typography, topology explains relationships, labelled states, one primary action, unambiguous selection, restrained accent). `effectiveRules` merges them with any profile rules and the project's stored rules (`memory/store.ts`).
+- **No EXO defaults in general paths:** the token resolver falls back to neutral `color/*` values (`design/system/token-intelligence.ts`), the composition planner no longer defaults to `technical-instrument` (`design/composition/planner.ts`), runtime masters are `core/*` (`runtime/components.ts`), the logo lockup has no brand wordmark by default (`runtime/compile.ts`), and sample values are generic (`runtime/primitive-schema.ts`).
+- **Still present deliberately:** the EXO rule constants remain in `memory/rules-exo.ts` as a test fixture (nothing in the server imports them), the compute-flavoured primitives (`deviceNode`, `topologyMap`, …) remain part of the general runtime vocabulary, and the `model-fit` archetype remains an example archetype. Removing those touches the compiler and dozens of suites; they are vocabulary, not defaults.
 
 ## Part 2 · Design quality
 
@@ -31,11 +38,11 @@ the other is named below; "Open" means nothing changed.
 | D2 one gate, two severities | Open | `design/quality/release-gate.ts` exists but no MCP tool returns it. |
 | D3 context-aware rules | Partial | Default layer names are detected by name or the measured flag; the file's own radius scale is adopted when it is a 4px multiple; labelled toggles are recognised; `score_design` uses the shared contrast function. Platform-aware tap targets are not done. |
 | D4 geometry-based roles | Partial | The builder can name by role; the live critic still reads names. |
-| D5 planner app shell | Open | |
-| D6 core pack always runs | Open | `design_guard` with no profile still returns INDETERMINATE. |
+| D5 planner app shell | Partial | The primary action now ranks in the top two instead of last, and an unstated visual direction stays neutral instead of defaulting to `technical-instrument`. Product-surface archetype inference and an optional nav rail are not done. |
+| D6 core pack always runs | Fixed | Nine core rules run with no profile; the EXO profile is unregistered. |
 | D7 thin vocabulary | Open | |
-| D8 outputs too large | Partial | `runtime_primitives` hoists shared arguments; `plan_screen` has no compact mode yet. |
-| D9 schema consistency | Open | |
+| D8 outputs too large | Fixed | `plan_screen` returns a compact plan by default (`detail:"full"` for the whole model) and `runtime_primitives` hoists shared arguments. |
+| D9 schema consistency | Partial | `runtime_primitives` registers the same exported schema its handler parses (no duplicate inline copy), `get_job_status` declares one schema, and the two MANDATORY FIRST STEP descriptions are now recommendations. The instruction block is still long. |
 
 ## Part 3 · Speed and tokens
 

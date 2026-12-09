@@ -516,7 +516,7 @@ async function main() {
         "review_design",
         "runtime_primitives",
         "score_design",
-        "seed_exo_system",
+        "seed_design_system",
         "set_variant",
         "undo_last_operation",
         "update_component",
@@ -778,14 +778,13 @@ await check("a malformed runtime program fails with an actionable message", asyn
 
 console.log("\n  design memory and the drift guard");
 
-await check("an exo-keyed project starts with its profile's rule set", async () => {
-  // Issue #27: the key seeds the profile — "exo..." IS an exo project as far
-  // as seeding goes, so its memory opens with EXO's own rule set (no rules are
-  // global defaults any more). Its profile starter notes are seeded with it,
-  // so freshness here is about rules.
+await check("a project key seeds nothing by default", async () => {
+  // No product profile is registered, so even an exo-named key stays general:
+  // the agent never assumes a product's identity from a file name.
   const { data, isError } = await callTool("project_memory", { project: "exo-smoke-test" });
   assert.equal(isError, false);
-  assert.equal(data.ruleCount > 0, true, "an exo-keyed project must not have zero rules");
+  assert.equal(data.ruleCount, 0, "no product rules are seeded");
+  assert.equal(data.profile, null, "no product profile is recorded");
 });
 
 await check("a fresh general project starts with zero rules and zero notes", async () => {
@@ -844,11 +843,11 @@ await check("design_guard passes a design that contradicts nothing", async () =>
   });
 
   assert.equal(isError, false);
-  // Not "PASS". A design that contradicts nothing is not the same as a design
-  // the guard fully evaluated: `developer-apis` and `model-fit-context` are
-  // genuine judgement calls the guard still cannot make, and reporting PASS over
-  // them is how five of thirteen truths came to be asserted without being
-  // checked. What must hold is that nothing failed.
+  // Not necessarily "PASS". A design that contradicts nothing is not the same
+  // as a design the guard fully evaluated: some core rules carry checks a
+  // snapshot cannot always supply, and reporting PASS over them is how
+  // unevaluated truths came to be asserted. What must hold is that nothing
+  // failed.
   const failed = data.findings.filter((f) => f.verdict === "FAIL");
   assert.equal(failed.length, 0, `unexpected FAIL: ${JSON.stringify(failed)}`);
   assert.notEqual(data.verdict, "FAIL");
@@ -856,11 +855,20 @@ await check("design_guard passes a design that contradicts nothing", async () =>
 
 await check("a guard verdict cannot be PASS while any of its own checks are unevaluated", async () => {
   // The defect this pins down: a manual-only rule used to emit `verdict: "PASS"`
-  // and count itself in `stats.passed`, so a run over a real program reported
-  // top-level PASS on the strength of eight structural checks while evaluating
-  // none of the five encoding design judgement.
+  // and count itself in `stats.passed`. Record a rule the guard cannot measure,
+  // then confirm it is reported as INDETERMINATE rather than approval.
+  await callTool("project_memory", {
+    project: "smoke-manual-rule",
+    action: "record",
+    rule: {
+      id: "smoke.manual-check",
+      severity: "warn",
+      rule: "A judgement call with no measurable evidence.",
+      therefore: "A human must look at it.",
+    },
+  });
   const { data } = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-manual-rule",
     program: {
       canvas: { name: "Manual", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -873,23 +881,22 @@ await check("a guard verdict cannot be PASS while any of its own checks are unev
   assert.notEqual(data.verdict, "PASS");
 });
 
-await check("design_guard fails a manual connect-device wizard with evidence", async () => {
+await check("design_guard fails chat-first copy with evidence", async () => {
   const { data } = await callTool("design_guard", {
     project: "exo-smoke-test",
     program: {
       canvas: { name: "Guard fail", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
       content: [
-        { fn: "text", id: "t1", parent: "main", args: { text: "Connect device", role: "title" } },
-        { fn: "text", id: "t2", parent: "main", args: { text: "Scan the QR code to pair", role: "body" } },
+        { fn: "text", id: "t1", parent: "main", args: { text: "Chat with the assistant", role: "title" } },
       ],
     },
   });
 
   assert.equal(data.verdict, "FAIL");
-  const hit = data.findings.find((f) => f.rule === "exo.auto-discovery");
-  assert.equal(hit.verdict, "FAIL", "the auto-discovery rule must catch a pairing wizard");
-  assert.match(hit.evidence, /Connect device/, "the verdict must name what it matched");
+  const hit = data.findings.find((f) => f.rule === "core.no-chat-as-primary");
+  assert.equal(hit.verdict, "FAIL", "the chat-first rule must catch a prompt-led screen");
+  assert.match(hit.evidence, /Chat with/, "the verdict must name what it matched");
   assert.ok(hit.nextStep.length > 0, "a FAIL must say what to do instead");
 });
 
@@ -908,12 +915,14 @@ await check("design_guard fails a three-card SaaS metric wall", async () => {
   });
 
   assert.equal(data.verdict, "FAIL");
-  assert.equal(data.findings.some((f) => f.rule === "exo.no-generic-saas" && f.verdict === "FAIL"), true);
+  assert.equal(data.findings.some((f) => f.rule === "core.no-generic-saas" && f.verdict === "FAIL"), true);
 });
 
 await check("a rule with only unmeasurable evidence is reported, not silently passed", async () => {
+  // Covered by the manual-rule check above; kept as its own named check so a
+  // regression in either property is attributed correctly.
   const { data } = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-manual-rule",
     program: {
       canvas: { name: "Manual", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -921,9 +930,7 @@ await check("a rule with only unmeasurable evidence is reported, not silently pa
     },
   });
 
-  // `developer-apis` is still a judgement call no evidence can settle, unlike
-  // `technical-typography`, which used to be manual and is now counted.
-  const manualRule = data.findings.find((f) => f.rule === "exo.developer-apis");
+  const manualRule = data.findings.find((f) => f.rule === "smoke.manual-check");
   assert.ok(manualRule, "the manual rule should still appear");
   assert.match(manualRule.message, /human judgement/i);
   assert.equal(manualRule.verdict, "INDETERMINATE", "an unevaluated rule must not report PASS");
@@ -955,8 +962,8 @@ await check("machine data set in a proportional face is caught, not asked about"
     },
   });
 
-  const okRule = clean.data.findings.find((f) => f.rule === "exo.technical-typography");
-  const badRule = dirty.data.findings.find((f) => f.rule === "exo.technical-typography");
+  const okRule = clean.data.findings.find((f) => f.rule === "core.technical-typography");
+  const badRule = dirty.data.findings.find((f) => f.rule === "core.technical-typography");
   assert.equal(okRule.verdict, "PASS", "a technical value is correctly set in the mono face");
   assert.notEqual(badRule.verdict, "PASS", "an address or latency in a proportional face must be reported");
   assert.match(badRule.evidence ?? "", /machineDataInProportionalFace=1/);
@@ -970,7 +977,7 @@ await check("machine data set in a proportional face is caught, not asked about"
       content: [{ fn: "metric", id: "m", parent: "main", args: { label: "Memory", value: "1.8 TB" } }],
     },
   });
-  const qRule = quantity.data.findings.find((f) => f.rule === "exo.technical-typography");
+  const qRule = quantity.data.findings.find((f) => f.rule === "core.technical-typography");
   assert.equal(qRule.verdict, "PASS", "the rule enforces what it states, not what I wished it stated");
 });
 
@@ -988,7 +995,7 @@ await check("design_guard warns on unexplained topology relationships", async ()
   });
 
   assert.equal(data.verdict, "WARNING");
-  assert.equal(data.findings.some((f) => f.rule === "exo.topology-explains-relationships"), true);
+  assert.equal(data.findings.some((f) => f.rule === "core.topology-explains-relationships"), true);
 });
 
 await check("design_guard fails an anonymous control", async () => {
@@ -1002,7 +1009,7 @@ await check("design_guard fails an anonymous control", async () => {
   });
 
   assert.equal(data.verdict, "FAIL");
-  assert.equal(data.findings.some((f) => f.rule === "exo.critical-states-labeled" && f.verdict === "FAIL"), true);
+  assert.equal(data.findings.some((f) => f.rule === "core.critical-states-labeled" && f.verdict === "FAIL"), true);
 });
 
 await check("design_guard without a target explains itself", async () => {
@@ -1135,8 +1142,8 @@ await check("update_component edits through the master path", async () => {
   assert.equal(data.status, "success");
 });
 
-await check("seed_exo_system declares the canonical token set", async () => {
-  const { data, isError } = await callTool("seed_exo_system", { dryRun: true });
+await check("seed_design_system declares the canonical token set", async () => {
+  const { data, isError } = await callTool("seed_design_system", { dryRun: true });
   assert.equal(isError, false);
   assert.equal(data.dryRun, true);
   assert.ok(data.seeded.variables >= 20, `expected 20+ variables, got ${data.seeded.variables}`);

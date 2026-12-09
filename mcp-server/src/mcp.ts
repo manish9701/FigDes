@@ -51,6 +51,14 @@ const LITE_TOOLSET = (process.env.FIGDES_TOOLSET ?? "").trim().toLowerCase() ===
  *
  * Exported so tests can pin the remapping directly on parsed JSON-RPC bodies.
  */
+/**
+ * Legacy bare names remapped to their current tool. Kept so an old client (or
+ * a remembered call) does not fail with "Unknown tool" after a rename.
+ */
+const LEGACY_TOOL_ALIASES: Record<string, string> = {
+  seed_exo_system: "seed_design_system",
+};
+
 export function normalizeAliasedToolCall(parsed: unknown): void {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return;
   const p = parsed as Record<string, unknown>;
@@ -58,7 +66,13 @@ export function normalizeAliasedToolCall(parsed: unknown): void {
   const params = p["params"];
   if (params === null || typeof params !== "object" || Array.isArray(params)) return;
   const name = (params as Record<string, unknown>)["name"];
-  if (typeof name !== "string" || !name.startsWith("mcp__")) return;
+  if (typeof name !== "string") return;
+  const legacy = LEGACY_TOOL_ALIASES[name];
+  if (legacy !== undefined && ALLOWED.has(legacy)) {
+    (params as Record<string, unknown>)["name"] = legacy;
+    return;
+  }
+  if (!name.startsWith("mcp__")) return;
   const parts = name.slice(5).split("__");
   if (parts.length < 2) return;
   const bare = parts.slice(1).join("__");
@@ -84,6 +98,7 @@ const INSTRUCTIONS = [
   "   decision, infers the composition, and returns a 2D composition model, an ordered region list where",
   "   every region says why it exists, and a five-pass build plan. It creates nothing, so a wrong",
   "   composition costs one message instead of an undo. Never open a screen with create_design.",
+  "   The plan is compact by default (program, planId, rationale); detail:'full' returns the whole model.",
   "   Its response carries a planId the server issued: build from its program (the planId travels with it)",
   "   or pass the planId to your build tool — build tools refuse screens with no verified plan provenance.",
   "   For a fuller intake use design_brief first, then hand its decision to plan_screen.",
@@ -162,7 +177,7 @@ const INSTRUCTIONS = [
   "   Connectors solve their own endpoints and labels, so they always land on the nodes they name.",
   "",
   "Tokens: declare design tokens as variable / paintStyle / textStyle primitives instead of",
-  "   hardcoding hex values and pixel sizes. Run seed_exo_system once per file, then write",
+  "   hardcoding hex values and pixel sizes. Run seed_design_system once per file, then write",
   "   fills and strokes as token names (exo/surface) - the compiler binds them automatically.",
   "   They are created once and reused, which is what",
   "   makes a global refinement a single edit later rather than a sweep over the file.",

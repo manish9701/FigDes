@@ -90,29 +90,29 @@ test("with no discovered styles every role falls back with a warning", () => {
 /* 2. Token preference                                                          */
 /* -------------------------------------------------------------------------- */
 
-function exoTokens() {
+function defaultTokens() {
   return resolveTokens({ variables: [], spacingBase: 8 });
 }
 
 test("a hardcoded fill duplicating a token value prefers the variable", () => {
-  const tokens = exoTokens();
+  const tokens = defaultTokens();
   const surface = tokens.colors.surface.value;
   const report = checkTokenConsistency(tokens, { fills: [surface.toLowerCase(), "#123456"] });
   assert.equal(report.preferVariable.length, 1);
   assert.equal(report.preferVariable[0].hex, surface.toUpperCase());
-  assert.equal(report.preferVariable[0].variable, "exo/surface");
+  assert.equal(report.preferVariable[0].variable, "color/surface");
   assert.ok(report.score < 100, "duplication costs score");
 });
 
 test("an already-bound variable reference is not flagged as hardcoded", () => {
-  const tokens = exoTokens();
-  const report = checkTokenConsistency(tokens, { fills: ["exo/surface"] });
+  const tokens = defaultTokens();
+  const report = checkTokenConsistency(tokens, { fills: ["color/surface"] });
   assert.equal(report.preferVariable.length, 0);
   assert.equal(report.score, 100);
 });
 
 test("strokes, radii and spacing off the token scale are reported", () => {
-  const tokens = exoTokens();
+  const tokens = defaultTokens();
   const report = checkTokenConsistency(tokens, {
     fills: [],
     strokes: [1, 7],
@@ -127,7 +127,7 @@ test("strokes, radii and spacing off the token scale are reported", () => {
 });
 
 test("on-scale strokes/radii/spacing score full marks with evidence", () => {
-  const tokens = exoTokens();
+  const tokens = defaultTokens();
   const report = checkTokenConsistency(tokens, {
     fills: [],
     strokes: [1, 2],

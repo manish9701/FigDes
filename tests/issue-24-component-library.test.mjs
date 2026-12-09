@@ -54,7 +54,7 @@ test("every library type is defined with anatomy, variants, properties and state
     assert.ok(isLibraryComponent(type), `${type} must be a library component`);
     const def = libraryDefFor(type);
     assert.ok(def, `${type} must have a definition`);
-    assert.ok(def.masterName.startsWith("exo/"), `${type}: master name must live under exo/`);
+    assert.ok(def.masterName.startsWith("core/"), `${type}: master name must live under core/`);
     assert.ok(def.anatomy.length >= 2, `${type}: anatomy must name frame plus content layers`);
     assert.ok(def.anatomy.some((a) => /frame/i.test(a)), `${type}: anatomy must include a frame`);
     assert.ok(

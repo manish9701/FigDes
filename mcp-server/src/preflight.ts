@@ -153,7 +153,7 @@ export function splitPreflightIssues(issues: PreflightIssue[]): { hard: Prefligh
 /**
  * Issue #30 (phase-3 close-out) — the honest context for paths whose
  * operations are SERVER-GENERATED rather than replayed from a plan: a template
- * tool (seed_exo_system, create_slide, migrate_to_tokens, prototype_flow),
+ * tool (seed_design_system, create_slide, migrate_to_tokens, prototype_flow),
  * a repair inside a retry loop (review fix-loop, edit_screen repair, design
  * pipeline repair), a component-master edit, or a resume retry falling back
  * from its stored plan.

@@ -20,6 +20,7 @@ import { dispatchTransaction, type ScoreGuardEvidence } from "../transaction";
 import { scoreDesign } from "../review/score";
 import { preflightCheckTag, validateTransaction } from "../preflight";
 import { effectiveRules, loadMemory, projectKey } from "../memory/store";
+import { coreRules } from "../memory/rules-core";
 import { runGuard, snapshotFromIR } from "../memory/guard";
 import { resolveProfile } from "../memory/profiles";
 import { assessIRIntelligence, assessRuntimeIntelligence, planlessScreenRefusal, programRegionCount } from "../design/intelligence-gate";
@@ -135,8 +136,8 @@ const RUNTIME_GUIDE = [
   "              so the line lands on the nodes it names rather than at a guessed coordinate.",
   "  variable     args: { name, type?: color|number|string|boolean, color?|value?, values?, collection?, scopes? }",
   "              Creates a real Figma variable. values accepts { mode: value } for light/dark.",
-  "              Prefer tokens over hex everywhere: write fill:'exo/surface' instead of a literal",
-  "              and the compiler binds the node to the variable automatically. Run seed_exo_system",
+  "              Prefer tokens over hex everywhere: write fill:'color/surface' instead of a literal",
+  "              and the compiler binds the node to the variable automatically. Run seed_design_system",
   "              once per file so the canonical set exists before you reference it.",
   "  paintStyle   args: { name, color, opacity? }",
   "  textStyle    args: { name, size, weight?, family?, lineHeight?, letterSpacing?, fill? }",
@@ -1449,9 +1450,9 @@ export function compileIrTool(args: unknown): unknown {
   const intelligence = assessIRIntelligence(parsed.ir);
   // The product guard resolves its rules from the project (issue #27): the
   // brief may name a profile explicitly; otherwise nothing product-specific
-  // is assumed, and the guard reports zero rules honestly instead of
-  // inheriting one product's truths as global defaults.
-  const rules = resolveProfile({ explicit: parsed.profile }).rules;
+  // is assumed. The core set always runs (D6) - a general compile is guarded,
+  // not silently unguarded.
+  const rules = [...coreRules(), ...resolveProfile({ explicit: parsed.profile }).rules];
   const guard = runGuard(rules, snapshotFromIR(parsed.ir, { composition: inferComposition(parsed.ir.regions) }));
 
   return {

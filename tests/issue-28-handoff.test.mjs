@@ -14,6 +14,8 @@ import { planScreenTool } from "../mcp-server/dist-test/plan/tools.js";
 const decision = {
   primaryDecision: "Choose the model to deploy onto the discovered cluster",
   availableInformation: ["model size", "cluster memory", "placement recommendation"],
+  // This suite reads the full composition model, which compact plans drop.
+  detail: "full",
 };
 
 test("a faithful build passes the handoff", async () => {

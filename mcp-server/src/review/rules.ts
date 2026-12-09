@@ -16,8 +16,6 @@ import {
   OperationSchema,
   isDefaultLayerName,
   RADIUS_SCALE,
-  isOnRadiusScale,
-  nearestRadiusStep,
   type Finding,
   type NodeMetrics,
   type MetricsReport,
@@ -67,6 +65,7 @@ const REVIEW_RULES: Array<{ name: string; fn: (n: NodeMetrics, c: Ctx) => Findin
   { name: "font-family-count", fn: fontFamilyCount },
   { name: "button-overload", fn: buttonOverload },
   { name: "text-route-collision", fn: textRouteCollision },
+  { name: "text-collision", fn: textCollision },
   { name: "connector-endpoint-ambiguous", fn: connectorEndpointAmbiguous },
   { name: "sibling-region-overlap", fn: siblingRegionOverlap },
   { name: "fake-primitive", fn: fakePrimitive },
@@ -248,6 +247,8 @@ function evidenceTypeFor(rule: string): Finding["evidenceType"] {
     case "tap-target-size":
     case "duplicate-siblings":
     case "vector-stroke-system":
+    case "sibling-region-overlap":
+    case "text-collision":
       return "geometry";
     case "unstyled-text":
     case "unnamed-frame-children":
@@ -656,14 +657,7 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
   if (!siblings || siblings.length < 2) return [];
 
   const withRadius = siblings.filter((s): s is NodeMetrics & { radius: number } => typeof s.radius === "number" && s.radius > 0);
-  if (withRadius.length < 2) return [];
-  if ([...new Set(withRadius.map((s) => s.radius))].length < 2) return [];
-
-  const counts = new Map<number, number>();
-  for (const s of withRadius) counts.set(s.radius, (counts.get(s.radius) ?? 0) + 1);
-  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-
-  const majority = ranked[0]![0];
+  if (withRadius.length === 0) return [];
 
   // A circle is not an off-scale rectangle.
   //
@@ -673,15 +667,54 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
   // real repair (`setCornerRadius`) toward destroying the circle.
   const circular = withRadius.filter((s) => s.radius >= Math.min(s.w, s.h) / 2 - 0.5);
   const candidates = withRadius.filter((s) => !circular.includes(s));
-  if (candidates.length < 2) return [];
 
-  // Is anything in the group off-scale? Not "is anything off-scale *and* not the
-  // majority" — that was the bug. With a 5px majority and two 4px values, the 4s
-  // are on-scale, so the old check reported no drift and then proposed moving the
-  // 4s to 5, i.e. onto the scale violation it was meant to prevent. A live retest
-  // caught exactly that on the homepage.
-  const drifted = candidates.filter((s) => !isOnRadiusScale(s.radius));
-  const offScale = drifted.length > 0;
+  /**
+   * Off-scale is a scale fact, not a comparison (defect fix: hoisted above the
+   * comparison gates).
+   *
+   * The drift analysis below needed two differing values AND two non-circular
+   * candidates before it would run, so three real off-scale cases stayed
+   * silent: a single radius-bearing child inside a card (withRadius < 2), a
+   * group where every radius-bearing node used the same off-scale value such
+   * as all six cards at 7px (one distinct value), and one non-circular node
+   * whose siblings are all circles (candidates < 2 — the comparison is
+   * meaningless but the scale violation is not). The comparison is about the
+   * *group*; the scale is about the *number*, and `onScale` is arithmetic over
+   * the file's steps. So the off-scale set is computed first and reported even
+   * when the group comparison below has nothing to compare — with the circles
+   * keeping their exemption.
+   */
+  /**
+   * The file's own scale wins over the global default (D3): a file that
+   * consistently uses 16px radii is not drifting, it has a scale. The global
+   * steps stay available so a genuine outlier is still caught.
+   */
+  const fileScale: number[] =
+    typeof c.dominantRadius === "number" && c.dominantRadius > 0 && c.dominantRadius % 4 === 0
+      ? [...new Set<number>([...RADIUS_SCALE, c.dominantRadius])].sort((a, b) => a - b)
+      : [...RADIUS_SCALE];
+  const onScale = (v: number): boolean => fileScale.some((step) => (step === 999 ? v >= 24 : Math.abs(step - v) < 0.5));
+  const nearestStep = (v: number): number =>
+    fileScale.filter((s) => s !== 999).reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), fileScale[0]!);
+  const scaled = fileScale.filter((s) => s !== 999);
+
+  const drifted = candidates.filter((s) => !onScale(s.radius));
+
+  // The sibling-comparison legs (sibling divergence, majority matching) still
+  // need a comparable group; the off-scale leg does not Gate only when neither
+  // has anything to add.
+  const distinctValues = new Set(withRadius.map((s) => s.radius));
+  const comparable =
+    withRadius.length >= 2 &&
+    distinctValues.size >= 2 &&
+    candidates.length >= 2;
+  if (drifted.length === 0 && !comparable) return [];
+
+  const counts = new Map<number, number>();
+  for (const s of withRadius) counts.set(s.radius, (counts.get(s.radius) ?? 0) + 1);
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
+
+  const majority = ranked[0]![0];
 
   // Two different questions, and they need different answers:
   //  - off-scale values are drift; snap each to the documented step nearest it.
@@ -691,10 +724,10 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
   // The proposal never leaves the scale. When the majority itself is off-scale,
   // matching it would move correct values onto a value the scale does not have,
   // so the nearest step wins instead.
-  const majorityOnScale = isOnRadiusScale(majority);
-  const propose = (radius: number): number => (majorityOnScale ? majority : nearestRadiusStep(radius));
+  const majorityOnScale = onScale(majority);
+  const propose = (radius: number): number => (majorityOnScale ? majority : nearestStep(radius));
 
-  const offendersToReport = offScale
+  const offendersToReport = drifted.length > 0
     ? drifted
     : candidates.filter((s) => s.radius !== majority);
   if (offendersToReport.length === 0) return [];
@@ -705,6 +738,8 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
     .join(", ");
 
   const proposed = propose;
+  const offScale = drifted.length > 0;
+  const offScaleValues = [...distinctValues].filter((v) => !onScale(v));
 
   return [
     {
@@ -712,14 +747,15 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
       confidence: "high",
       severity: "minor",
       title: offScale
-        ? `${offendersToReport.length} of ${withRadius.length} sized children of "${n.name}" use a corner radius that is not on the ${RADIUS_SCALE.slice(0, 4).join("/")}px scale`
+        ? `${offendersToReport.length} of ${withRadius.length} sized children of "${n.name}" use off-scale corner radius${offScaleValues.length > 1 ? "es" : ""} ${offScaleValues.map((v) => `${v}px`).join(" and ")} (scale: ${scaled.join("/")}px)`
         : `${offendersToReport.length} of ${withRadius.length} sized children of "${n.name}" use a different corner radius than their siblings`,
       evidence: {
-        scale: RADIUS_SCALE.slice(0, 4).join("/") + "px",
+        scale: scaled.join("/") + "px",
         majorityRadius: majority,
         majorityOnScale: majorityOnScale,
         kind: offScale ? "off-scale" : "sibling-divergence",
         otherRadii: otherValues,
+        comparisonEligible: comparable,
         circularExcluded: circular.map((o) => `${o.name}=${o.radius}px (circular)`).join(", ") || null,
         offenders: offendersToReport.map((o) => `${o.name}=${o.radius}px`).join(", "),
       },
@@ -736,9 +772,12 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
   ];
 }
 
-/** Figma's own default names. Detected from the name, not from a client flag. */
+/** Figma's own default names. Detected from the name AND the plugin's own flag. */
 function defaultLayerName(n: NodeMetrics): Finding[] {
-  if (!isDefaultLayerName(n.name)) return [];
+  // The name alone misses bare "Frame"/"Rectangle" names the plugin creates;
+  // the measured flag comes from the node's own default-name detection, so
+  // either signal is enough (D3).
+  if (!isDefaultLayerName(n.name) && n.defaultNamed !== true) return [];
   if (n.type === "PAGE" || n.type === "DOCUMENT") return [];
   return [
     {
@@ -891,6 +930,19 @@ function hasSiblingLabel(n: NodeMetrics, c: Ctx): boolean {
     // Not a caption for something far above or below this row.
     if (Math.abs(sCentreY - centreY) > Math.max(n.h, s.h)) continue;
     return true;
+  }
+
+  // A toggle/switch/checkbox is commonly labelled ABOVE or BELOW itself inside
+  // the same row component, which the same-row test rejects (D3: a labelled
+  // toggle was reported as icon-only). For those control kinds only, accept a
+  // sibling text within a short vertical distance.
+  if (/toggle|switch|checkbox|radio/i.test(n.name)) {
+    for (const s of siblings) {
+      if (s.id === n.id || s.type !== "TEXT" || !s.text) continue;
+      if (s.text.content.trim().length === 0) continue;
+      const verticalGap = Math.max(0, Math.max(n.y - (s.y + s.h), s.y - (n.y + n.h)));
+      if (verticalGap <= Math.max(n.h, s.h) * 1.5) return true;
+    }
   }
   return false;
 }
@@ -1630,6 +1682,124 @@ function textRouteCollision(n: NodeMetrics, c: Ctx): Finding[] {
       nodeIds: [n.id, worst.id],
       guidance:
         "Move the label clear of the route — above or below the line, or beside its own node — or give it a surface so it separates from the line behind it. Do not move the route: it is the one element in a topology whose position carries meaning.",
+    },
+  ];
+}
+
+/** Climb guard: a corrupt parent chain cannot hang the engine. */
+const ROOT_BOX_MAX_DEPTH = 64;
+
+/**
+ * Composes a node's parent-local box into the scan's root-relative space.
+ *
+ * Issue #30's metrics report x/y parent-local (see NodeMetrics.coordSpace), so
+ * two text layers in different subtrees cannot be compared directly — a label
+ * at (4, 4) inside one card and a value at (4, 4) inside another are 600px
+ * apart in reality. Summing each ancestor's parent-local offset up the
+ * `parentId` chain puts both boxes in one frame.
+ *
+ * The chain ends at the scan cut: the first parent that is not in the metrics
+ * map (the scan root's own parent lies outside the scan). That cut id is part
+ * of the result, because two boxes are only comparable when their chains were
+ * cut at the SAME unknown ancestor — a cut at a different unknown node means
+ * the two climbed boxes still live in different frames, and comparing them
+ * would invent overlaps. Fail-open: skip the pair, never report it.
+ */
+function composedRootBox(n: NodeMetrics, c: Ctx): { x: number; y: number; w: number; h: number; cut: string } {
+  let x = n.x;
+  let y = n.y;
+  let parentId = n.parentId;
+  let cut = "";
+  let depth = 0;
+  while (typeof parentId === "string" && parentId.length > 0 && depth++ < ROOT_BOX_MAX_DEPTH) {
+    const p = c.byId.get(parentId);
+    if (!p) {
+      cut = parentId;
+      break;
+    }
+    x += p.x;
+    y += p.y;
+    parentId = p.parentId;
+  }
+  return { x, y, w: n.w, h: n.h, cut };
+}
+
+/**
+ * Text lying over text, across subtrees (defect fix: nothing measured this).
+ *
+ * The live render kept showing it and no rule could see it: a "MEMORY TOO
+ * LOW"-style value drawn on top of a machine's hostname reads as one string,
+ * so both texts are unreadable. `sibling-region-overlap` already catches
+ * text-on-text when the two layers share a parent; this rule is for the missed
+ * half — text in one stack over text in another (a fill-region value over a
+ * titled body, a badge over a hero). It composes both boxes with
+ * `composedRootBox` and reports the genuine pixel overlap.
+ *
+ * Guidance-only, by design: no `suggestedOperations`. Two overlapping text
+ * layers are usually an accident, but they can also be a deliberate overlay
+ * (a watermark, a count badge pinned over a title) — the geometry without the
+ * intent, so the fix belongs to a human (or a model acting on the guidance),
+ * not to an auto-fix.
+ */
+function textCollision(n: NodeMetrics, c: Ctx): Finding[] {
+  if (n.type !== "TEXT" || !n.text || n.text.content.trim().length === 0) return [];
+  if (!(n.w > 0) || !(n.h > 0)) return [];
+
+  const a = composedRootBox(n, c);
+  const aArea = a.w * a.h;
+
+  const hits: Array<{ other: NodeMetrics; overlapW: number; overlapH: number; coverage: number }> = [];
+  for (const s of c.byId.values()) {
+    // Each pair is emitted once, from the lexicographically first id: the
+    // engine visits every node, so without this both sides would report the
+    // same collision as two findings about two positions.
+    if (s.id <= n.id) continue;
+    if (s.type !== "TEXT" || !s.text || s.text.content.trim().length === 0) continue;
+    if (!(s.w > 0) || !(s.h > 0)) continue;
+    // Same-parent overlap is sibling-region-overlap's case (it knows the paint
+    // order and containment nuance); this rule covers only cross-subtree pairs.
+    if (s.parentId === n.parentId) continue;
+    const b = composedRootBox(s, c);
+    if (b.cut !== a.cut) continue;
+    const overlapW = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+    const overlapH = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+    // An edge shared to within a pixel is how adjacent labels are built; a
+    // graze narrower than that on either axis is rounding, not a collision.
+    if (overlapW <= 1 || overlapH <= 1) continue;
+    const bArea = b.w * b.h;
+    if (aArea <= 0 || bArea <= 0) continue;
+    const coverage = (overlapW * overlapH) / Math.min(aArea, bArea);
+    hits.push({ other: s, overlapW, overlapH, coverage });
+  }
+  if (hits.length === 0) return [];
+
+  hits.sort((p, q) => q.coverage - p.coverage);
+  const worst = hits[0]!;
+  const serious = worst.coverage > 0.15;
+  const label = n.text.content.trim().slice(0, 40);
+  const otherLabel = worst.other.text!.content.trim().slice(0, 40);
+  return [
+    {
+      rule: "text-collision",
+      confidence: "high",
+      severity: serious ? "serious" : "minor",
+      title: `"${label}" overlaps text "${otherLabel}"${serious ? ` (covers ${Math.round(worst.coverage * 100)}% of it)` : ""}`,
+      evidence: {
+        textIds: `${n.id} + ${worst.other.id}`,
+        composedBoxes: {
+          [n.id]: `${Math.round(a.w)}x${Math.round(a.h)} at root(${Math.round(a.x)}, ${Math.round(a.y)})`,
+          [worst.other.id]: `${Math.round(worst.other.w)}x${Math.round(worst.other.h)} at root(${Math.round(worst.other.x)}, ${Math.round(worst.other.y)})`,
+        },
+        overlapPx: { width: Math.round(worst.overlapW), height: Math.round(worst.overlapH) },
+        coverage: Number(worst.coverage.toFixed(3)),
+        collidingTexts: hits.length,
+        collision: { type: "text-over-text", involvedIds: [n.id, worst.other.id], intent: "accidental", classification: serious ? "one text covers most of another" : "text boxes share pixels" },
+        reasoning:
+          "the two text layers occupy the same pixels, so neither can be read — this came from different parents, which is why the sibling checks could not see it",
+      },
+      nodeIds: [n.id, worst.other.id],
+      guidance:
+        "These two texts cannot both be read. Move one clear of the other, give each a surface, restack the region in auto-layout, or delete whichever is redundant. Advisory only — a deliberate overlay (badge, watermark) is a legitimate exception.",
     },
   ];
 }

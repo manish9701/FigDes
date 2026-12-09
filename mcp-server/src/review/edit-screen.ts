@@ -263,7 +263,7 @@ export async function editScreenTool(registry: SessionRegistry, rawArgs: unknown
   // Stage 4 — thumbnail render (low detail first; high only for text questions).
   let renderInfo: Record<string, unknown> | null = null;
   try {
-    const rendered = (await session.request("render_node", { nodeId: args.target, maxWidth: 1024, detail: "low" })) as {
+    const rendered = (await session.request("render_node", { nodeId: args.target, maxWidth: 768, detail: "low", format: "jpg" })) as {
       width?: number; height?: number; estimatedTokens?: number; byteLength?: number; base64Length?: number; data?: string;
     };
     renderInfo = {

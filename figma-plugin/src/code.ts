@@ -26,7 +26,7 @@ import { undoLastOperation, runTransaction, cancelTransaction, type UndoResult }
 import { executeNativeCall } from "./native/index";
 import { executeFigmaScript } from "./native/script";
 import { countByType, DEFAULT_INSPECT, inspectNodes, inspectTopLevelFrames, listPages } from "./inspector";
-import { allPages } from "./cache";
+import { allPages, invalidateAll } from "./cache";
 import { DEFAULT_EXTRACT, extractDesignSystem as extract } from "./design-system";
 import { DEFAULT_COLLECT, collectMetrics as collect } from "./metrics";
 import { measureText } from "./measure";
@@ -285,6 +285,12 @@ interface InspectPayload {
   depth?: number;
   includeText?: boolean;
   budget?: number;
+  /** Character ceiling for the whole result (issue 6). */
+  maxChars?: number;
+  /** Raw vector path data is opt-in (issue 6). */
+  includeVectorData?: boolean;
+  /** Resume path from a previous truncated walk (issue 6). */
+  cursor?: number[];
 }
 
 async function inspectSelection(payload: unknown): Promise<InspectSelectionResult> {
@@ -294,6 +300,9 @@ async function inspectSelection(payload: unknown): Promise<InspectSelectionResul
     depth: clamp(p.depth ?? DEFAULT_INSPECT.depth, 0, 8),
     includeText: p.includeText ?? DEFAULT_INSPECT.includeText,
     budget: clamp(p.budget ?? DEFAULT_INSPECT.budget, 1, 2000),
+    maxChars: clamp(p.maxChars ?? DEFAULT_INSPECT.maxChars ?? 120_000, 1_000, 1_000_000),
+    ...(p.includeVectorData !== undefined ? { includeVectorData: p.includeVectorData } : {}),
+    ...(Array.isArray(p.cursor) ? { cursor: p.cursor } : {}),
   };
 
   const selection = figma.currentPage.selection;
@@ -301,7 +310,7 @@ async function inspectSelection(payload: unknown): Promise<InspectSelectionResul
 
   const result = inspectNodes(selection, opts);
   if (result.truncated) {
-    log("warn", `Selection output was truncated at ${opts.budget} nodes / depth ${opts.depth}.`);
+    log("warn", `Selection output was truncated at ${opts.budget} nodes / depth ${opts.depth} / ${opts.maxChars} chars.`);
   }
   return { ...result, contentTrust: UNTRUSTED };
 }
@@ -321,11 +330,18 @@ async function inspectFile(payload: unknown): Promise<InspectFileResult> {
     depth: clamp(p.depth ?? 1, 0, 6),
     includeText: p.includeText ?? true,
     budget: clamp(p.budget ?? 250, 1, 2000),
+    maxChars: clamp(p.maxChars ?? DEFAULT_INSPECT.maxChars ?? 120_000, 1_000, 1_000_000),
+    ...(p.includeVectorData !== undefined ? { includeVectorData: p.includeVectorData } : {}),
+    ...(Array.isArray(p.cursor) ? { cursor: p.cursor } : {}),
   };
 
   const page = figma.currentPage;
-  const sel = inspectNodes(page.selection, { ...opts, depth: Math.max(opts.depth, 3) });
-  const top = inspectTopLevelFrames(page, opts);
+  // One character ceiling split between the two walks: each is bounded on its
+  // own, but two full-budget walks would still double the payload (issue 6).
+  const half = Math.max(1_000, Math.floor(opts.maxChars / 2));
+  const sel = inspectNodes(page.selection, { ...opts, depth: Math.max(opts.depth, 3), maxChars: half });
+  const top = inspectTopLevelFrames(page, { ...opts, maxChars: half });
+  const census = countByType(page);
 
   const remaining = Math.max(0, opts.budget - top.topLevelFrames.length - sel.selection.length);
 
@@ -336,8 +352,11 @@ async function inspectFile(payload: unknown): Promise<InspectFileResult> {
     pages: await listPages(),
     selection: sel.selection,
     topLevelFrames: top.topLevelFrames,
-    counts: countByType(page),
-    truncated: sel.truncated || top.truncated || remaining === 0,
+    counts: census.counts,
+    ...(census.truncated ? { countsTruncated: true } : {}),
+    ...(sel.capturedAt !== undefined || top.capturedAt !== undefined ? { capturedAt: top.capturedAt ?? sel.capturedAt } : {}),
+    ...(top.nextCursor !== undefined ? { nextCursor: top.nextCursor } : sel.nextCursor !== undefined ? { nextCursor: sel.nextCursor } : {}),
+    truncated: sel.truncated || top.truncated || census.truncated || remaining === 0,
   };
 }
 
@@ -644,7 +663,27 @@ figma.on("selectionchange", () => schedulePanelRefresh(200));
 
 figma.on("currentpagechange", () => {
   emit({ kind: "log", level: "info", message: `Page: ${figma.currentPage.name}` });
+  // The 60s page cache and the 15s style/variable caches describe the page
+  // that was open; a page switch must not serve its neighbours' data.
+  invalidateAll();
   schedulePanelRefresh(0);
+});
+
+/**
+ * One debounced documentchange listener clears every TTL cache.
+ *
+ * `invalidateAll()` existed and had no callers, so a build could change the
+ * document while a 60-second page cache kept handing back the pre-build state
+ * (issue 5/6: stale counts and component lists). Debounced because a large
+ * build emits hundreds of change events, and the work is one cache reset.
+ */
+let invalidateTimer: ReturnType<typeof setTimeout> | undefined;
+figma.on("documentchange", () => {
+  if (invalidateTimer !== undefined) return;
+  invalidateTimer = setTimeout(() => {
+    invalidateTimer = undefined;
+    invalidateAll();
+  }, 250);
 });
 
 showUI();

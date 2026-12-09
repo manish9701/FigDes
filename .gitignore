@@ -17,8 +17,9 @@ dist-test/
 # They would bloat the repo and go stale; memory (above) is the shared part.
 .snapshots/
 
-# Job-ledger restart persistence (opt-in via DESIGN_AGENT_JOB_DIR)
+# Job-ledger restart persistence (DESIGN_AGENT_JOB_DIR; defaults to .figdes/)
 .jobs/
+.figdes/
 
 # Cross-run repair trace (runtime log, recreated at runtime; never commit test rows)
 artifacts/repair-history.jsonl

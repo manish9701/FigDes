@@ -95,43 +95,132 @@ export const DARK_OVERRIDES: Record<string, string> = {
   runtime: "#000000",
 };
 
+/* -------------------------------------------------------------------------- */
+/* Packs                                                                       */
+/* -------------------------------------------------------------------------- */
+
 /**
- * Builds the full seed as operations.
+ * The neutral core pack (issue 12).
  *
- * Everything goes into one `exo` collection, so the file gains one source of
- * truth instead of fourteen loose variables. Idempotent by construction: every
- * op is create-or-update.
+ * EXO's set is one product's identity, but the seed used to emit it into every
+ * file. A general project gets semantic tokens with generic values instead:
+ * the same *structure* (one collection, colour/spacing/radius variables, one
+ * type ramp) with no other product's palette or naming.
+ */
+const CORE_PAINT_TOKENS: ExoToken[] = [
+  { name: "color/canvas", type: "color", values: { default: "#FFFFFF" }, description: "Page background." },
+  { name: "color/surface", type: "color", values: { default: "#F7F7F5" }, description: "Raised surfaces: cards, panels, dialogs." },
+  { name: "color/surfaceRaised", type: "color", values: { default: "#FFFFFF" }, description: "The topmost surface in a stack." },
+  { name: "color/text", type: "color", values: { default: "#111111" }, description: "Primary text." },
+  { name: "color/muted", type: "color", values: { default: "#666666" }, description: "Secondary text and metadata." },
+  { name: "color/border", type: "color", values: { default: "#E5E5E5" }, description: "Hairlines and rules." },
+  { name: "color/action", type: "color", values: { default: "#2563EB" }, description: "Primary action and selection." },
+  { name: "color/actionSoft", type: "color", values: { default: "#2563EB1A" }, description: "Soft action backgrounds." },
+  { name: "color/success", type: "color", values: { default: "#16A34A" }, description: "Healthy and confirmed states." },
+  { name: "color/warning", type: "color", values: { default: "#D97706" }, description: "Degraded states and cautions." },
+  { name: "color/error", type: "color", values: { default: "#DC2626" }, description: "Failures and destructive intent." },
+  { name: "color/info", type: "color", values: { default: "#0284C7" }, description: "Informational accents: links, markers." },
+];
+
+const CORE_TEXT_STYLES: ExoTextStyle[] = [
+  { name: "core/display", family: "Inter", weight: 700, fontSize: 48 },
+  { name: "core/pageTitle", family: "Inter", weight: 600, fontSize: 32 },
+  { name: "core/sectionTitle", family: "Inter", weight: 600, fontSize: 20 },
+  { name: "core/body", family: "Inter", weight: 400, fontSize: 14 },
+  { name: "core/label", family: "Inter", weight: 500, fontSize: 12 },
+  { name: "core/caption", family: "Inter", weight: 400, fontSize: 11 },
+  { name: "core/code", family: "JetBrains Mono", weight: 400, fontSize: 12 },
+];
+
+export interface TokenPack {
+  id: string;
+  collection: string;
+  paint: ExoToken[];
+  spacing: ExoToken[];
+  radius: ExoToken[];
+  textStyles: ExoTextStyle[];
+  darkOverrides: Record<string, string>;
+}
+
+const SHARED_SPACING: ExoToken[] = [4, 8, 12, 16, 20, 24, 32, 40, 48, 64].map((value) => ({
+  name: `space/${value}`,
+  type: "number" as const,
+  values: { default: value },
+  scopes: ["GAP"],
+  description: `Spacing step ${value}px.`,
+}));
+
+export const TOKEN_PACKS: Record<string, TokenPack> = {
+  exo: {
+    id: "exo",
+    collection: "exo",
+    paint: EXO_PAINT_TOKENS,
+    spacing: EXO_SPACING_TOKENS,
+    radius: EXO_RADIUS_TOKENS,
+    textStyles: EXO_TEXT_STYLES,
+    darkOverrides: DARK_OVERRIDES,
+  },
+  core: {
+    id: "core",
+    collection: "core",
+    paint: CORE_PAINT_TOKENS,
+    spacing: SHARED_SPACING,
+    radius: [4, 8, 12, 16].map((value) => ({
+      name: `radius/${value}`,
+      type: "number" as const,
+      values: { default: value },
+      scopes: ["CORNER_RADIUS"],
+      description: `Corner radius ${value}px.`,
+    })),
+    textStyles: CORE_TEXT_STYLES,
+    darkOverrides: {},
+  },
+};
+
+/** Resolves a pack id; unknown ids fall back to the neutral core pack. */
+export function tokenPack(id?: string | null): TokenPack {
+  const wanted = (id ?? "").trim().toLowerCase();
+  return TOKEN_PACKS[wanted] ?? TOKEN_PACKS.core!;
+}
+
+/**
+ * Builds a pack's seed as operations.
+ *
+ * Everything goes into one collection, so the file gains one source of truth
+ * instead of fourteen loose variables. Idempotent by construction: every op is
+ * create-or-update.
  *
  * `themes` adds modes beyond the default. "Dark" inverts the surfaces while
- * keeping intent colours stable: action yellow and health green mean the same
- * thing at night, only the canvas they sit on changes.
+ * keeping intent colours stable: action and success mean the same thing at
+ * night, only the canvas they sit on changes.
  */
-export function exoSeedOperations(opts: { themes?: string[] } = {}): Array<Record<string, unknown>> {
+export function seedOperations(packId: string, opts: { themes?: string[] } = {}): Array<Record<string, unknown>> {
+  const pack = tokenPack(packId);
   const ops: Array<Record<string, unknown>> = [];
   const wantsDark = (opts.themes ?? []).some((t) => t.toLowerCase() === "dark");
 
-  for (const token of [...EXO_PAINT_TOKENS, ...EXO_SPACING_TOKENS, ...EXO_RADIUS_TOKENS]) {
+  for (const token of [...pack.paint, ...pack.spacing, ...pack.radius]) {
     const values: Record<string, string | number> = { ...token.values };
     if (wantsDark && token.type === "color") {
-      const dark = DARK_OVERRIDES[token.name];
+      const dark = pack.darkOverrides[token.name];
       if (dark !== undefined) values.Dark = dark;
     }
     ops.push({
       type: "createVariable",
-      id: `exo-${token.name.replace(/[^a-zA-Z0-9]+/g, "-")}`,
+      id: `${pack.id}-${token.name.replace(/[^a-zA-Z0-9]+/g, "-")}`,
       name: token.name,
       variableType: token.type,
-      collection: "exo",
+      collection: pack.collection,
       values,
       ...(token.scopes !== undefined ? { scopes: token.scopes } : {}),
       ...(token.description !== undefined ? { description: token.description } : {}),
     });
   }
 
-  for (const style of EXO_TEXT_STYLES) {
+  for (const style of pack.textStyles) {
     ops.push({
       type: "createTextStyle",
-      id: `exo-style-${style.name.replace(/[^a-zA-Z0-9]+/g, "-")}`,
+      id: `${pack.id}-style-${style.name.replace(/[^a-zA-Z0-9]+/g, "-")}`,
       name: style.name,
       family: style.family,
       weight: style.weight,
@@ -144,10 +233,22 @@ export function exoSeedOperations(opts: { themes?: string[] } = {}): Array<Recor
   return ops;
 }
 
-/** How many variables and styles the seed declares. Reported, not trusted. */
-export function exoSeedCounts(): { variables: number; textStyles: number } {
+/** How many variables and styles a pack declares. Reported, not trusted. */
+export function seedCounts(packId: string): { pack: string; variables: number; textStyles: number } {
+  const pack = tokenPack(packId);
   return {
-    variables: EXO_PAINT_TOKENS.length + EXO_SPACING_TOKENS.length + EXO_RADIUS_TOKENS.length,
-    textStyles: EXO_TEXT_STYLES.length,
+    pack: pack.id,
+    variables: pack.paint.length + pack.spacing.length + pack.radius.length,
+    textStyles: pack.textStyles.length,
   };
+}
+
+/** Back-compat wrappers: the EXO pack by its old name. */
+export function exoSeedOperations(opts: { themes?: string[] } = {}): Array<Record<string, unknown>> {
+  return seedOperations("exo", opts);
+}
+
+export function exoSeedCounts(): { variables: number; textStyles: number } {
+  const { pack: _pack, ...counts } = seedCounts("exo");
+  return counts;
 }

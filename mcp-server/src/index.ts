@@ -11,9 +11,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import { URL } from "node:url";
+import { join } from "node:path";
 import { SERVER_BUILD, type ClientMessage } from "../../shared/protocol";
 import { createMcpHandler } from "./mcp";
 import { SessionRegistry } from "./sessions";
+import { buildCompatibility } from "./tools";
 import { clients } from "./clients/registry";
 import { checkHttpAuth, checkWsAuth, confirmRegisteredSecret, loadAuthConfig, type AuthConfig } from "./security";
 
@@ -54,6 +56,20 @@ try {
   process.exit(1);
 }
 
+/**
+ * Local data directory for durable server state.
+ *
+ * The job ledger already persisted when DESIGN_AGENT_JOB_DIR was set, but the
+ * default was in-memory and the variable was documented nowhere — so a
+ * deployed server lost its retry-safety on every restart while appearing to
+ * have a ledger. The plan registry has the same default now (it reads the
+ * variable lazily, so setting it here is enough). Tests never run this
+ * entrypoint, which is why they keep the in-memory default.
+ *
+ * On a hosted deploy point this at a persistent disk (or an external store):
+ * a path on an ephemeral disk still loses the ledger on restart.
+ */
+if (!process.env.DESIGN_AGENT_JOB_DIR) process.env.DESIGN_AGENT_JOB_DIR = join(process.cwd(), ".figdes");
 const registry = new SessionRegistry();
 const mcp = createMcpHandler(registry);
 // The job ledger survives a *process* restart only when persistence is
@@ -186,6 +202,29 @@ wss.on("connection", (ws: WebSocket) => {
         }
         clearTimeout(registrationGuard);
         session.register(msg);
+        // Issue 4: compare builds the moment the plugin says which one it is.
+        // The per-result annotation still travels with the work, but the
+        // mismatch is also stated here, loudly, so it is seen before a
+        // measurement is trusted rather than after a verdict looks odd.
+        // A dirty stamp is checked separately: buildCompatibility deliberately
+        // treats `sha-dirty` as the same commit, but an uncommitted bundle is
+        // still not the repository and the caller needs to know.
+        const compatibility = buildCompatibility(SERVER_BUILD, msg.build);
+        const dirty = typeof msg.build === "string" && msg.build.endsWith("-dirty");
+        if (compatibility !== "same-commit" || dirty) {
+          const detail = dirty
+            ? `plugin ${msg.build} was built from an uncommitted tree (server ${SERVER_BUILD})`
+            : compatibility === "different-commit"
+              ? `server ${SERVER_BUILD} vs plugin ${msg.build}`
+              : `plugin did not report a build stamp (server ${SERVER_BUILD})`;
+          console.warn(`[ws] BUILD MISMATCH (${dirty ? "dirty" : compatibility}): ${detail}. Rebuild the plugin and reload the panel before trusting live results.`);
+          session.notify({
+            type: "notify",
+            kind: "activity",
+            text: `Build mismatch: ${detail}. Rebuild the plugin and reload this panel before trusting results.`,
+            at: Date.now(),
+          });
+        }
         const linked = registry.linkGeneration(session);
         console.log(`[ws] registered ${session.id} → "${session.fileName}" / "${session.pageName}"${linked.reboundFrom ? ` (rebound from ${linked.reboundFrom} in ${linked.readyMs}ms)` : ""}`);
         session.send({ type: "welcome", sessionId: session.id, heartbeatMs: 5000, ...(clients.latest() ? { mcpClient: clients.latest()! } : {}) });

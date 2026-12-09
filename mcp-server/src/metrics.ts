@@ -12,6 +12,8 @@ export interface DurationSample {
   at: number;
   ops?: number;
   nodes?: number;
+  /** Response size in bytes, when the caller measured it (E8). */
+  bytes?: number;
 }
 
 const CAP = 500;
@@ -56,6 +58,8 @@ const COUNTER_KEY = Symbol.for("figdes.contractCounters");
 function zeroedCounters() {
   return {
     toolCalls: 0,
+    /** Total bytes of tool results, so cost per call is measurable (E8). */
+    toolBytes: 0,
     toolTimeouts: 0,
     socketDisconnects: 0,
     reconnects: 0,
@@ -103,10 +107,17 @@ type CounterTable = ReturnType<typeof zeroedCounters>;
 export const counters: CounterTable = ((globalThis as unknown as Record<symbol, CounterTable | undefined>)[COUNTER_KEY] ??=
   zeroedCounters());
 
-export function recordToolCall(tool: string, ms: number, opts?: { ops?: number; nodes?: number }): void {
+export function recordToolCall(tool: string, ms: number, opts?: { ops?: number; nodes?: number; bytes?: number }): void {
   counters.toolCalls += 1;
+  if (opts?.bytes !== undefined) counters.toolBytes += opts.bytes;
   const arr = toolDurations.get(tool) ?? [];
-  pushBounded(arr, { ms, at: Date.now(), ...(opts?.ops !== undefined ? { ops: opts.ops } : {}), ...(opts?.nodes !== undefined ? { nodes: opts.nodes } : {}) });
+  pushBounded(arr, {
+    ms,
+    at: Date.now(),
+    ...(opts?.ops !== undefined ? { ops: opts.ops } : {}),
+    ...(opts?.nodes !== undefined ? { nodes: opts.nodes } : {}),
+    ...(opts?.bytes !== undefined ? { bytes: opts.bytes } : {}),
+  });
   toolDurations.set(tool, arr);
 }
 

@@ -51,6 +51,13 @@ function buildStamp() {
   }
 }
 const bakedBuild = process.env.FIGDES_BUILD ?? buildStamp();
+if (bakedBuild.endsWith("-dirty")) {
+  console.warn(
+    `[build] WARNING: the plugin bundle will advertise ${bakedBuild}.\n` +
+      `[build] A "-dirty" stamp means this bundle was built from an uncommitted tree, so a live run cannot be tied to the repository.\n` +
+      `[build] Commit the work, then rebuild and reload the plugin (close and reopen the panel).`,
+  );
+}
 
 mkdirSync(outDir, { recursive: true });
 

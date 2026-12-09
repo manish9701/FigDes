@@ -129,9 +129,18 @@ export const NATIVE_ACTIONS: Record<string, NativeAction> = {
   getParent: A(Empty, false, "Serialized parent node."),
   getProperties: A(Empty, false, "Full node state: geometry, layout, paints, styles, text, component info."),
   inspect: A(
-    z.object({ depth: Num.int().min(1).max(8).optional(), includeText: Bool.optional(), budget: Num.int().min(10).max(4000).optional() }).strict(),
+    z
+      .object({
+        depth: Num.int().min(1).max(8).optional(),
+        includeText: Bool.optional(),
+        budget: Num.int().min(10).max(4000).optional(),
+        maxChars: Num.int().min(1000).max(1000000).optional(),
+        includeVectorData: Bool.optional(),
+        cursor: z.array(Num.int().min(0)).max(32).optional(),
+      })
+      .strict(),
     false,
-    "Depth- and budget-limited node tree.",
+    "Depth-, budget- and character-limited node tree.",
   ),
   getBounds: A(Empty, false, "Local bounds."),
   getAbsoluteBounds: A(Empty, false, "Absolute bounds."),

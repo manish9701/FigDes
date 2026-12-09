@@ -18,7 +18,7 @@
     "build:pipeline": "esbuild mcp-server/src/pipeline/contracts.ts mcp-server/src/pipeline/adapters.ts mcp-server/src/pipeline/brief.ts mcp-server/src/pipeline/disclosure.ts mcp-server/src/pipeline/plan.ts mcp-server/src/pipeline/program.ts mcp-server/src/pipeline/verify.ts mcp-server/src/pipeline/repair.ts mcp-server/src/pipeline/report.ts mcp-server/src/pipeline/tools.ts mcp-server/src/transaction.ts --bundle --platform=node --format=esm --target=node20 --outbase=mcp-server/src --outdir=mcp-server/dist-test --log-level=warning",
     "build:code": "esbuild mcp-server/src/code/export.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/code --log-level=warning",
     "build:memory": "esbuild mcp-server/src/memory/guard.ts mcp-server/src/memory/capability-truth.ts mcp-server/src/memory/rules-exo.ts mcp-server/src/memory/store.ts mcp-server/src/memory/tools.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/memory --log-level=warning",
-    "build:native": "esbuild mcp-server/src/native/use-figma.ts mcp-server/src/native/lock.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/native --log-level=warning",
+    "build:native": "esbuild mcp-server/src/native/use-figma.ts mcp-server/src/native/lock.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/native --log-level=warning && esbuild figma-plugin/src/native/script.ts --bundle --platform=node --format=esm --target=node20 --outfile=mcp-server/dist-test/native/script.js --log-level=warning",
     "build:clients": "esbuild mcp-server/src/clients/registry.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/clients --log-level=warning",
     "benchmark:issue22": "npm run build:test && node scripts/run-issue22-benchmark.mjs",
     "benchmark:design": "npm run build:test && node scripts/run-design-benchmark.mjs",
@@ -34,7 +34,7 @@
     "build:shared": "esbuild shared/protocol.ts shared/path.ts shared/geometry.ts shared/contrast.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/shared --log-level=warning",
     "build:tools": "esbuild mcp-server/src/tools.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/tools --log-level=warning",
     "build:reliability": "esbuild mcp-server/src/preflight.ts mcp-server/src/metrics.ts mcp-server/src/sessions.ts mcp-server/src/review/edit-screen.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/reliability --log-level=warning",
-    "build:test": "npm run clean:test && npm run build:review && npm run build:runtime && npm run build:plan && npm run build:pipeline && npm run build:code && npm run build:memory && npm run build:native && npm run build:clients && npm run build:design && npm run build:transport && npm run build:builder && npm run build:shared && npm run build:tools && npm run build:reliability",
+    "build:test": "npm run clean:test && npm run build:review && npm run build:runtime && npm run build:plan && npm run build:pipeline && npm run build:code && npm run build:memory && npm run build:native && npm run build:clients && npm run build:design && npm run build:transport && npm run build:builder && npm run build:shared && npm run build:tools && npm run build:reliability && npm run build:mcp && npm run build:render",
     "typecheck": "tsc --noEmit",
     "dev": "node --watch mcp-server/dist/index.js",
     "start": "node scripts/launch.mjs",
@@ -86,7 +86,9 @@
     "test:project-profile": "node --test tests/project-profile.test.mjs",
     "test:issue26": "node --test tests/issue-26-pipeline-gates.test.mjs tests/issue-26-dispatch-gates.test.mjs tests/issue-26-contract-metrics.test.mjs tests/issue-26-fidelity.test.mjs tests/issue-26-quality-gates.test.mjs",
     "test:issue29": "node --test tests/issue-29-plan-registry.test.mjs",
-    "test:issue30": "node --test tests/issue-30-workflow-contract.test.mjs tests/issue-30-dispatch-threading.test.mjs tests/issue-30-raw-preflight.test.mjs tests/issue-30-refine-critique.test.mjs tests/issue-30-exo-palette.test.mjs tests/issue-30-deck-validation.test.mjs tests/issue-30-decision-records.test.mjs"
+    "test:issue30": "node --test tests/issue-30-workflow-contract.test.mjs tests/issue-30-dispatch-threading.test.mjs tests/issue-30-raw-preflight.test.mjs tests/issue-30-refine-critique.test.mjs tests/issue-30-exo-palette.test.mjs tests/issue-30-deck-validation.test.mjs tests/issue-30-decision-records.test.mjs",
+    "build:mcp": "esbuild mcp-server/src/mcp.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/mcp --log-level=warning",
+    "build:render": "esbuild figma-plugin/src/render.ts --bundle --platform=node --format=esm --target=node20 --outdir=mcp-server/dist-test/render --log-level=warning"
   },
   "devDependencies": {
     "@figma/plugin-typings": "^1.140.0",

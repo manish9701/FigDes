@@ -150,8 +150,9 @@ async function executeBatchOps(
       }
       if (def.mutates && txnId !== undefined) assertOpen(txnId);
       const res = await dispatch(item.action, target, parsed.data as Record<string, unknown>);
-      if (def.mutates && txnId !== undefined) noteMutation();
-      else if (def.mutates) noteMutation();
+      // noteMutation no-ops by itself while no transaction is open, so the
+      // ledger (also fed by builder hooks) is the single counting path.
+      if (def.mutates) noteMutation();
       const entry = compactResult(item.ref, res, compact);
       if (item.ref) {
         const id = (entry as Record<string, unknown>).id;

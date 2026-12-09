@@ -57,7 +57,37 @@ async function libraryCollections(): Promise<Array<Record<string, unknown>>> {
 }
 
 /** Counts of the things a designer asks about first. */
+const countsCache = new Map<string, { at: number; counts: Record<string, number> }>();
+const COUNTS_TTL_MS = 30_000;
+let countsInvalidationBound = false;
+
+/**
+ * Binds one documentchange listener that clears the memo.
+ *
+ * Self-contained (no code.ts wiring): the count memo is only ever read through
+ * `localCounts`, so binding on first use is enough. Clearing a Map is cheap, so
+ * no debounce is needed; the TTL is only a backstop for hosts where the event
+ * never fires.
+ */
+function ensureCountsInvalidation(): void {
+  if (countsInvalidationBound) return;
+  countsInvalidationBound = true;
+  try {
+    figma.on("documentchange", () => countsCache.clear());
+  } catch {
+    /* older hosts: the TTL still bounds staleness */
+  }
+}
+
+/** Clears the per-page count memo (also exposed for explicit invalidation). */
+export function invalidateLocalCounts(): void {
+  countsCache.clear();
+}
+
 async function localCounts(page: PageNode): Promise<Record<string, number>> {
+  ensureCountsInvalidation();
+  const cached = countsCache.get(page.id);
+  if (cached && Date.now() - cached.at < COUNTS_TTL_MS) return cached.counts;
   const counts: Record<string, number> = {
     frames: 0,
     components: 0,
@@ -114,6 +144,7 @@ async function localCounts(page: PageNode): Promise<Record<string, number>> {
   counts.paintStyles = paintStyles;
   counts.textStyles = textStyles;
   counts.effectStyles = effectStyles;
+  countsCache.set(page.id, { at: Date.now(), counts });
   return counts;
 }
 

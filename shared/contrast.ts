@@ -17,7 +17,10 @@ export interface RGB {
 }
 
 export function parseHex(hex: string): RGB | null {
-  const m = hex.replace("#", "").match(/^([0-9a-f]{6}|[0-9a-f]{3})$/i);
+  // 8-digit values (#RRGGBBAA) come from alpha-preserving variable reports
+  // (issue 8). Contrast is a measure on RGB; alpha is dropped here rather than
+  // failing the parse and silently returning null downstream.
+  const m = hex.replace("#", "").match(/^([0-9a-f]{6}|[0-9a-f]{3})([0-9a-f]{2})?$/i);
   if (!m) return null;
   let x = m[1]!;
   if (x.length === 3) x = x.split("").map((c) => c + c).join("");

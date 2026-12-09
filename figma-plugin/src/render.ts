@@ -140,6 +140,17 @@ export async function renderNode(request: RenderRequest): Promise<RenderResult> 
   // Clamp rather than reject: a caller asking for 4000px gets the cap instead of
   // an error, because the intent (a bigger image) is still satisfiable in part.
   const MAX_DIMENSION = 2048;
+  /**
+   * Hard byte cap for one render, in raw PNG bytes (~4MB once base64'd).
+   * Beyond a few MB the transport itself starts truncating frames or the
+   * client drops the message — both read as "blank canvas" to the caller,
+   * which is worse than a smaller picture. The cap is enforced twice: on the
+   * pre-export estimate (pixels × 0.35, the same planning figure everywhere)
+   * and on the measured export, because dense photographic content compresses
+   * far worse than flat UI and one guarantee-step retry shrinks it for real.
+   */
+  const MAX_EXPORT_BYTES = 3_000_000;
+
   const requested = Math.max(64, Math.round(request.maxWidth ?? 1024));
   const targetWidth = Math.min(requested, MAX_DIMENSION);
 
@@ -147,21 +158,71 @@ export async function renderNode(request: RenderRequest): Promise<RenderResult> 
   const estimatedWidth = Math.round(scene.width * scale);
   const estimatedHeight = Math.round(scene.height * scale);
 
+  const caps: Array<"width" | "height" | "byte"> = [];
+
   // Downscale when the node is wider than the cap, otherwise honour the request.
-  const exportWidth = Math.min(targetWidth, Math.max(64, estimatedWidth));
-  const exportHeight = Math.max(64, Math.round((exportWidth / Math.max(1, estimatedWidth)) * estimatedHeight));
+  let exportWidth = Math.min(targetWidth, Math.max(64, estimatedWidth));
+  let exportHeight = Math.max(64, Math.round((exportWidth / Math.max(1, estimatedWidth)) * estimatedHeight));
+
+  if (targetWidth < estimatedWidth) caps.push("width");
+
+  // Height was never clamped, so a tall node at a wide request exported an
+  // enormous portrait image (long-scroll pages read as 3-4 tiles wide but 6000px
+  // tall and cost tens of thousands of tokens). Shrink width to bring the
+  // height under the same ceiling.
+  if (exportHeight > MAX_DIMENSION) {
+    const shrink = MAX_DIMENSION / exportHeight;
+    exportHeight = MAX_DIMENSION;
+    exportWidth = Math.max(64, Math.round(exportWidth * shrink));
+    caps.push("height");
+  }
+
+  // Pre-export byte cap: bytes scale roughly with area, so a sqrt scale-down
+  // targets the cap in one step instead of a long diminishing retry loop.
+  const estimateBefore = estimateBytes(exportWidth, exportHeight);
+  if (estimateBefore > MAX_EXPORT_BYTES) {
+    const shrink = Math.sqrt(MAX_EXPORT_BYTES / estimateBefore);
+    const widened = Math.max(64, Math.round(exportWidth * shrink));
+    const heightened = Math.max(64, Math.round(exportHeight * shrink));
+    if (widened < exportWidth || heightened < exportHeight) {
+      exportWidth = widened;
+      exportHeight = heightened;
+      caps.push("byte");
+    }
+  }
 
   const detail = request.detail ?? "high";
-  const tokenEstimate = estimateTokens(exportWidth, exportHeight, detail);
+  let tokenEstimate = estimateTokens(exportWidth, exportHeight, detail);
 
   // Reserve before spending the CPU time on the export.
   renderBudget.reserve(tokenEstimate);
 
   const format = request.format === "jpg" ? "JPG" : "PNG";
-  const bytes = await scene.exportAsync({
+  let bytes = await scene.exportAsync({
     format,
     constraint: { type: "WIDTH", value: exportWidth },
   });
+
+  // Measured overshoot: exportAsync's real output can dwarf the flat-UI
+  // planning estimate (photographs, heavy blur, big gradients) — exactly the
+  // content that truncation then mangles. Retry at sqrt-shrunk dimensions
+  // until the payload fits or the image would stop being useful.
+  let retries = 0;
+  while (bytes.byteLength > MAX_EXPORT_BYTES && exportWidth > 128 && retries < 2) {
+    const shrink = Math.sqrt((MAX_EXPORT_BYTES * 0.85) / bytes.byteLength);
+    exportWidth = Math.max(96, Math.round(exportWidth * shrink));
+    exportHeight = Math.max(64, Math.round(exportHeight * shrink));
+    bytes = await scene.exportAsync({
+      format,
+      constraint: { type: "WIDTH", value: exportWidth },
+    });
+    retries += 1;
+    if (!caps.includes("byte")) caps.push("byte");
+    // The delivered image is smaller than the original reservation estimated.
+    // Token billing keeps the first (conservative) reservation; the reported
+    // figure reflects what was actually delivered.
+    tokenEstimate = estimateTokens(exportWidth, exportHeight, detail);
+  }
 
   const base64 = toBase64(bytes);
   const measured = Math.round((bytes.byteLength * 4) / 3);
@@ -184,6 +245,8 @@ export async function renderNode(request: RenderRequest): Promise<RenderResult> 
     budget: renderBudget.status(),
     /** True when the image is smaller than the node, i.e. the model cannot read every detail. */
     downscaled: exportWidth < Math.round(scene.width),
+    /** Which caps the render hit, so describe() can account for detail loss honestly. */
+    ...(caps.length > 0 ? { capped: caps } : {}),
   };
 }
 

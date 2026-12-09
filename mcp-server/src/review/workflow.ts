@@ -385,9 +385,33 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
     }
     const session = registry.resolve(args.sessionId);
 
+    /**
+     * Live critique is a verdict about a measured, rendered screen (defect
+     * fix: the live path used to rule over build-mismatch evidence in
+     * silence). On a different-commit plugin pair the measurements and the
+     * render would come from another build, so the gate would enforce rules
+     * this build may not even run — the verdict reads as about this
+     * repository while describing a different one. refused here, as a typed
+     * refusal rather than a thrown error, so the retry is obvious: rebuild
+     * the pair, reload, re-run. `unverifiable` still critiques — the standing
+     * build-scope annotation carries that doubt.
+     */
+    const pluginBuild = typeof session.build === "string" ? session.build : undefined;
+    const liveCompatibility = compatibilityOfBuilds(SERVER_BUILD, pluginBuild);
+    if (liveCompatibility === "different-commit") {
+      return {
+        status: "refused",
+        refusedBy: "build-compatibility",
+        compatibility: liveCompatibility,
+        nodeId: args.nodeId,
+        reason: `Build mismatch: the server is ${SERVER_BUILD} and the connected plugin reports ${pluginBuild}. The critique would judge a render produced by code that is not this build.`,
+        howToProceed: "Rebuild the plugin from the same commit as the server, reload the panel, and re-run critique_visual.",
+      };
+    }
+
     const [raw, rendered] = await Promise.all([
       session.request("collect_metrics", { target: args.nodeId, maxNodes: 3000, depth: 20 }),
-      session.request("render_node", { nodeId: args.nodeId, maxWidth: 1024, detail: "low" }, 120_000),
+      session.request("render_node", { nodeId: args.nodeId, maxWidth: 768, detail: "low", format: "jpg" }, 120_000),
     ]);
 
     const report = raw as MetricsReport;
@@ -1613,7 +1637,7 @@ export async function finalQaTool(session: Session | null, rawArgs: unknown): Pr
       try {
         const rendered = (await session.request(
           "render_node",
-          { nodeId: targetArg.target as string, maxWidth: 1024, detail: "low" },
+          { nodeId: targetArg.target as string, maxWidth: 768, detail: "low" },
           120_000,
         )) as { data?: string; width?: number; height?: number };
         const gotImage = Boolean(rendered?.data);
@@ -1865,9 +1889,24 @@ export async function finalQaTool(session: Session | null, rawArgs: unknown): Pr
   const failed = items.filter((i) => i.pass === false);
   const pending = items.filter((i) => i.pass === null);
 
+  /**
+   * The headline folds the truthful gate (defect fix: the two verdicts used to
+   * travel side by side and could disagree).
+   *
+   * The coarse checklist reads its own items; the final gate reads the refused-
+   * PASS rules (build mismatch, skipped gate, stale revision, budget). A
+   * different-commit build left the gate at FAIL/BLOCKED while the checklist
+   * happily said PASS — and a caller keying on `verdict` alone got the answer
+   * the refusable gate had just vetoed. The headline can now never claim more
+   * than the truthful gate: a gate FAIL or BLOCKED becomes the headline, and
+   * everything the gate said stays attached below it.
+   */
+  const gateHold = finalGate !== null && finalGate.verdict !== "PASS" ? finalGate.verdict : null;
+  const verdict = failed.length > 0 ? "FAIL" : gateHold !== null ? gateHold : pending.length > 0 ? "PASS WITH LIVE CHECKS PENDING" : "PASS";
+
   return {
     status: "ok",
-    verdict: failed.length > 0 ? "FAIL" : pending.length > 0 ? "PASS WITH LIVE CHECKS PENDING" : "PASS",
+    verdict,
     /**
      * Issue #26 (GitHub): the render evidence, stated on the payload — the
      * revision it is bound to, whether it was inspected (sanity passed), and
@@ -1907,9 +1946,11 @@ export async function finalQaTool(session: Session | null, rawArgs: unknown): Pr
     howToProceed:
       failed.length > 0
         ? "Fix every failed item, then re-run. A screen that misses critical criteria is not finished."
-        : pending.length > 0
-          ? "Clear the pending live checks (review_design, one low-detail render, design_guard with inspect:true), then call it done."
-          : "Every check ran and passed. Call it done.",
+        : gateHold !== null
+          ? `The final gate refused PASS (${gateHold}): ${(finalGate?.verdictReasons ?? []).join("; ") || "see finalGate.verdictReasons"}. Clear those reasons, then re-run before calling it done.`
+          : pending.length > 0
+            ? "Clear the pending live checks (review_design, one low-detail render, design_guard with inspect:true), then call it done."
+            : "Every check ran and passed. Call it done.",
   };
 }
 

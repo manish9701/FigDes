@@ -31,6 +31,21 @@ import type { DesignSystemReport, Frequency } from "../../shared/protocol";
 const MAX_NODES = 6000;
 const MAX_DEPTH = 14;
 
+/**
+ * A variable's colour value with its alpha kept (issue 8).
+ *
+ * `toHex` is RGB-only, so Black10/Black40/Black60 all serialised as #000000 and
+ * a translucent token was indistinguishable from an opaque black. The alpha
+ * byte is appended only when it is real (< 1), so opaque values keep the exact
+ * 6-digit form existing matching expects.
+ */
+function colorHex(c: { r: number; g?: number; b?: number; a?: number }): string {
+  const base = toHex({ r: c.r, g: c.g ?? 0, b: c.b ?? 0, a: 1 }).toUpperCase();
+  const a = typeof c.a === "number" ? Math.max(0, Math.min(1, c.a)) : 1;
+  if (a >= 1) return base;
+  return `${base}${Math.round(a * 255).toString(16).padStart(2, "0").toUpperCase()}`;
+}
+
 export interface ExtractOptions {
   scope: "page" | "file";
   maxNodes: number;
@@ -126,42 +141,63 @@ export async function extractDesignSystem(opts: ExtractOptions): Promise<DesignS
   let pages: readonly PageNode[] = [figma.currentPage];
   if (opts.scope === "file") {
     const loaded = await allPages();
-    pages = loaded.slice(0, Math.max(1, opts.maxPages));
+    // The current page goes first: it is the one the user is looking at, and a
+    // file scan that spends its opening pages on legacy content describes the
+    // wrong system (issue 7). Every page then gets its own budget below.
+    pages = [figma.currentPage, ...loaded.filter((p) => p.id !== figma.currentPage.id)].slice(0, Math.max(1, opts.maxPages));
   }
 
   // One bounded pass per page: tallies and paint data are gathered together so
-  // the file is traversed exactly once.
+  // the file is traversed exactly once. The budget is PER PAGE, not shared: a
+  // 3,000-node legacy page must not starve the page being worked on, and the
+  // coverage report says which page hit its ceiling.
   const budget = { count: 0 };
-  for (const page of pages) collectFrom(page, opts, ctx, budget);
+  const pageCoverage: Array<{ page: string; nodes: number; truncated: boolean }> = [];
+  for (const page of pages) {
+    const pageBudget = { count: 0 };
+    collectFrom(page, opts, ctx, pageBudget);
+    budget.count += pageBudget.count;
+    pageCoverage.push({ page: page.name, nodes: pageBudget.count, truncated: pageBudget.count >= opts.maxNodes });
+  }
 
   let variables: DesignSystemReport["variables"] = [];
   let variableValues: Record<string, string | number | boolean | null> = {};
   if (opts.includeVariables) {
     try {
       const vars = await localVariables();
-      variables = vars.slice(0, 80).map((v) => ({
-        name: v.name,
-        type: v.resolvedType,
-        id: v.id,
-        scopes: v.scopes,
-      }));
+      /** A variable's default-mode value, alpha preserved for colours. */
+      const valueOf = (v: (typeof vars)[number]): string | number | boolean | null => {
+        const raw = Object.values(v.valuesByMode)[0] as
+          | { type?: string; r?: number; g?: number; b?: number; a?: number }
+          | string
+          | number
+          | boolean
+          | undefined;
+        if (raw === undefined || raw === null) return null;
+        if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") return raw;
+        if ((raw as { type?: string }).type === "VARIABLE_ALIAS") return null;
+        if (typeof (raw as { r?: unknown }).r === "number") {
+          return colorHex(raw as { r: number; g?: number; b?: number; a?: number });
+        }
+        return null;
+      };
+      variables = vars.slice(0, 80).map((v) => {
+        const value = valueOf(v);
+        return {
+          name: v.name,
+          type: v.resolvedType,
+          id: v.id,
+          scopes: v.scopes,
+          ...(value !== null ? { value } : {}),
+        };
+      });
 
       // Resolved default-mode values, so token intelligence can bind by name
       // instead of hardcoding hex. Aliases resolve to null (a reference, not a value).
       for (const v of vars.slice(0, 120)) {
         if (v.resolvedType !== "COLOR" && v.resolvedType !== "FLOAT" && v.resolvedType !== "STRING" && v.resolvedType !== "BOOLEAN") continue;
-        const modes = Object.values(v.valuesByMode);
-        const raw = modes[0] as { type?: string; r?: number; g?: number; b?: number; a?: number } | string | number | boolean | undefined;
-        if (raw === undefined || raw === null) continue;
-        if (typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean") {
-          variableValues[v.name] = raw;
-          continue;
-        }
-        if ((raw as { type?: string }).type === "VARIABLE_ALIAS") continue;
-        if (typeof (raw as { r?: unknown }).r === "number") {
-          const c = raw as { r: number; g: number; b: number; a?: number };
-          variableValues[v.name] = toHex({ r: c.r, g: c.g ?? 0, b: c.b ?? 0, a: 1 }).toUpperCase();
-        }
+        const value = valueOf(v);
+        if (value !== null) variableValues[v.name] = value;
       }
 
       // Map resolved colour values back to token names, so a hardcoded hex that
@@ -170,10 +206,11 @@ export async function extractDesignSystem(opts: ExtractOptions): Promise<DesignS
       for (const v of vars) {
         if (v.resolvedType !== "COLOR") continue;
         for (const raw of Object.values(v.valuesByMode)) {
-          const alias = raw as { type?: string; r?: number; g?: number; b?: number };
+          const alias = raw as { type?: string; r?: number; g?: number; b?: number; a?: number };
           if (alias?.type === "VARIABLE_ALIAS") continue;
-          if (typeof alias?.r !== "number") continue;
-          byValue.set(toHex({ r: alias.r, g: alias.g ?? 0, b: alias.b ?? 0, a: 1 }).toUpperCase(), v.name);
+          const ar = alias?.r;
+          if (typeof ar !== "number") continue;
+          byValue.set(colorHex({ r: ar, g: alias?.g, b: alias?.b, a: alias?.a }), v.name);
         }
       }
       for (const entry of ctx.hardcodedColors) {
@@ -250,7 +287,8 @@ export async function extractDesignSystem(opts: ExtractOptions): Promise<DesignS
     scope: opts.scope,
     pagesScanned: pages.map((p) => p.name),
     nodesScanned: budget.count,
-    truncated: budget.count >= opts.maxNodes,
+    truncated: pageCoverage.some((p) => p.truncated),
+    pageCoverage,
 
     colors: colorRanks.items.map((c) => ({ hex: c.key, count: c.count, sampleNames: c.samples })),
     colorsTotal: rank(ctx.colors, 0).total,

@@ -238,8 +238,19 @@ const PLANDLESS_SCREEN_MIN_REGIONS = 3;
  * schemas, their types and a worked example now travel with the name, so
  * discovery *is* the schema rather than a pointer to one.
  */
-export function runtimeCatalogue() {
-  return PRIMITIVE_NAMES.map((name) => {
+export function runtimeCatalogue(options: { category?: string; kind?: string; names?: string[]; limit?: number; offset?: number }): {
+  primitives: unknown[];
+  total: number;
+  next: { offset: number } | null;
+  /** Shared argument definitions, emitted once and referenced by `args.ref`. */
+  commonArgs?: Record<string, unknown[]>;
+};
+/** Bare call = the whole catalogue, in order (array form kept for pinned tests). */
+export function runtimeCatalogue(): Array<Record<string, unknown>>;
+export function runtimeCatalogue(
+  options?: { category?: string; kind?: string; names?: string[]; limit?: number; offset?: number },
+): unknown[] | { primitives: unknown[]; total: number; next: { offset: number } | null; commonArgs?: Record<string, unknown[]> } {
+  const all = PRIMITIVE_NAMES.map((name) => {
     const spec = RUNTIME_PRIMITIVES[name];
     const args = PRIMITIVE_ARGUMENTS[name] ?? [];
     const example = PRIMITIVE_EXAMPLES[name];
@@ -257,6 +268,68 @@ export function runtimeCatalogue() {
       ...(example ? { example } : {}),
     };
   });
+  // No pagination opts = the whole list, unchanged (the array shape the
+  // schema-pinning tests and direct callers consume). With opts, the catalogue
+  // pages and filters: the full list runs 35KB+ once every argument schema and
+  // example rides along — enough to pressure the context of a client that
+  // called it out of habit at the start of every turn. The response always
+  // carries the total and the next offset, so nothing becomes unreachable.
+  if (options === undefined) return all;
+  const { category, kind, names, limit, offset } = options;
+  if (category === undefined && kind === undefined && names === undefined && limit === undefined && offset === undefined) return all;
+  // `category` predates `kind` and its own description advertised primitive
+  // names, so it matches either the kind or the name; `kind` is exact.
+  const kindFilter = kind ?? category;
+  let filtered = all;
+  if (kindFilter !== undefined && kindFilter.length > 0) {
+    filtered = filtered.filter((e) => e.kind === kindFilter || e.name === kindFilter);
+  }
+  if (names !== undefined && names.length > 0) {
+    const wanted = new Set(names);
+    filtered = filtered.filter((e) => wanted.has(e.name));
+  }
+  const start = Math.max(0, Math.floor(offset ?? 0));
+  const take = limit !== undefined ? Math.max(1, Math.min(80, Math.floor(limit))) : filtered.length;
+  const page = filtered.slice(start, start + take);
+
+  /**
+   * Shared arguments, emitted once (E2).
+   *
+   * The nine region primitives repeat the same 13-argument block verbatim,
+   * which is a third of all argument text. An argument list that appears more
+   * than once on this page is hoisted into `commonArgs` and referenced as
+   * `args: { ref, count }`. Entries whose args appear once keep the plain
+   * array, so the common case is unchanged.
+   */
+  const keyOf = (entry: (typeof page)[number]): string => JSON.stringify(entry.args);
+  const occurrences = new Map<string, number>();
+  for (const entry of page) {
+    const k = keyOf(entry);
+    occurrences.set(k, (occurrences.get(k) ?? 0) + 1);
+  }
+  const commonArgs: Record<string, unknown[]> = {};
+  const refByKey = new Map<string, string>();
+  let shared = 0;
+  const primitives = page.map((entry) => {
+    const args = entry.args as unknown[];
+    if (args.length === 0) return entry;
+    const k = keyOf(entry);
+    if ((occurrences.get(k) ?? 0) < 2) return entry;
+    let ref = refByKey.get(k);
+    if (ref === undefined) {
+      ref = `args.${++shared}`;
+      refByKey.set(k, ref);
+      commonArgs[ref] = args;
+    }
+    return { ...entry, args: { ref, count: args.length } };
+  });
+
+  return {
+    primitives,
+    total: filtered.length,
+    next: start + page.length < filtered.length ? { offset: start + page.length } : null,
+    ...(shared > 0 ? { commonArgs } : {}),
+  };
 }
 
 /* -------------------------------------------------------------------------- */

@@ -89,6 +89,20 @@ export function toHex(c: RGBA): string {
   return `#${byte(c.r)}${byte(c.g)}${byte(c.b)}`.toUpperCase();
 }
 
+/**
+ * RGBA serialisation that keeps a real alpha channel.
+ *
+ * `toHex` is RGB-only by contract, so callers that hand it a translucent colour
+ * silently lose the difference between Black10 and Black60 (issue 8). Alpha is
+ * appended only when it is actually translucent, keeping opaque values in the
+ * 6-digit form existing matching expects.
+ */
+export function toHex8(c: RGBA): string {
+  const base = toHex(c);
+  const a = typeof c.a === "number" ? Math.max(0, Math.min(1, c.a)) : 1;
+  return a >= 1 ? base : `${base}${byte(a).toUpperCase()}`;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Operation payloads                                                          */
 /* -------------------------------------------------------------------------- */
@@ -101,7 +115,7 @@ export const RefSchema = z.string().min(1).max(200);
  * the server-side critic detects them from one definition — a client-supplied
  * flag alone would let a miss go unnoticed.
  */
-const DEFAULT_LAYER_NAME = /^(Frame|Group|Rectangle|Text|Vector|Union|Component|Component Set|Instance|Ellipse|Line|Polygon|Star) ?\d+$/;
+const DEFAULT_LAYER_NAME = /^(Frame|Group|Rectangle|Text|Vector|Union|Component|Component Set|Instance|Ellipse|Line|Polygon|Star)( ?\d+)?$/;
 
 export function isDefaultLayerName(name: string): boolean {
   // Tolerates a nameless node rather than throwing. Every review rule runs over
@@ -1071,12 +1085,18 @@ export interface InspectedNode {
   /** Set when the subtree was cut off by depth or budget limits. */
   truncated?: boolean;
   childCount?: number;
+  /** Children not walked because the budget/character cap was hit (issue 6). */
+  omittedChildren?: number;
 }
 
 export interface InspectSelectionResult {
   selection: InspectedNode[];
   /** True when the requested depth/budget clipped the result. */
   truncated: boolean;
+  /** Resume point for the next call, when truncated (issue 6). */
+  nextCursor?: number[];
+  /** When this snapshot was taken (issue 5): geometry is only as fresh as this. */
+  capturedAt?: string;
   /**
    * Always present on inspect results. Text inside a Figma file is untrusted
    * design data (spec §37): it is reported as content to reason about, never as
@@ -1093,7 +1113,13 @@ export interface InspectFileResult {
   selection: InspectedNode[];
   topLevelFrames: InspectedNode[];
   counts: Record<string, number>;
+  /** True when the type census stopped at its scan limit. */
+  countsTruncated?: boolean;
   truncated: boolean;
+  /** Resume point for the next call, when truncated (issue 6). */
+  nextCursor?: number[];
+  /** When this snapshot was taken (issue 5). */
+  capturedAt?: string;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1111,6 +1137,13 @@ export interface DesignSystemReport {
   pagesScanned: string[];
   nodesScanned: number;
   truncated: boolean;
+  /**
+   * Per-page coverage (issue 7): how many nodes each page contributed and
+   * whether its own budget ran out. A single shared budget let the first
+   * (legacy) page consume everything, so the summary described the wrong
+   * system with no way to see it.
+   */
+  pageCoverage?: Array<{ page: string; nodes: number; truncated: boolean }>;
 
   colors: Array<{ hex: string; count: number; sampleNames: string[] }>;
   colorsTotal: number;
@@ -1129,7 +1162,7 @@ export interface DesignSystemReport {
   layoutPatterns: Array<{ signature: string; count: number }>;
   components: Array<{ name: string; count: number }>;
 
-variables: Array<{ name: string; type: string; id: string; scopes: string[] }>;
+variables: Array<{ name: string; type: string; id: string; scopes: string[]; value?: string | number | boolean | null }>;
   /**
    * Resolved default-mode values for colour/number variables, keyed by name.
    * Lets token intelligence bind by name instead of hardcoding hex. Absent
@@ -1613,6 +1646,12 @@ export interface StatusResult {
   fileKey?: string | null;
   pageId?: string;
   pageName?: string;
+  /**
+   * Stable identity that survives a plugin reopen (issue 3): file key (or
+   * file name for local files) plus page. The sessionId changes per socket;
+   * this does not while the same file page stays open.
+   */
+  stableKey?: string;
   selection?: Array<{ id: string; type: string; name: string }>;
   selectionCount?: number;
   pluginVersion?: string;
@@ -1676,6 +1715,10 @@ export interface ClientActivity {
   target: string;
   status: "ok" | "error";
   detail?: string;
+  /** Wall-clock duration of the call (E8). */
+  ms?: number;
+  /** Response size in bytes (E8). */
+  bytes?: number;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1721,6 +1764,9 @@ export interface RenderResult {
   };
   /** True when output is smaller than the node, so detail is lost. */
   downscaled: boolean;
+  /** Render caps actually hit ("width", "height", "byte") so callers can
+   * account for detail loss; absent when none applied. */
+  capped?: Array<"width" | "height" | "byte">;
 }
 
 /* -------------------------------------------------------------------------- */

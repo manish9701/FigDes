@@ -385,6 +385,8 @@ create designs in your file. Mitigations:
 | `PLUGIN_SECRET` | _(unset)_ | Guards `/ws`, the Figma write channel. Set this |
 | `DESIGN_AGENT_SECRET` | _(unset)_ | Guards `/mcp`. Leave unset for ChatGPT — it cannot send bearer tokens |
 | `DESIGN_AGENT_PUBLIC_URL` | _(unset)_ | Fixed public endpoint. Baked into the plugin at build time |
+| `DESIGN_AGENT_JOB_DIR` | `./.figdes` | Durable state (job ledger + plan registry). Point it at a persistent disk on hosted deploys; an ephemeral disk loses retry-safety on restart |
+| `FIGDES_TOOLSET` | _(all tools)_ | `lite` registers only the loop tools (status, inspect, design system, plan, build, render, review, edit, guard) |
 | `NODE_ENV` | — | `production` warns loudly about an open `/mcp` |
 | `ALLOWED_ORIGINS` | ChatGPT + localhost | CORS allowlist for browser MCP clients |
 
@@ -411,7 +413,7 @@ for an always-on instance.
 | Tool | Purpose |
 | --- | --- |
 | `design_runtime` | **Build screens from semantic primitives.** Preferred over `create_design` |
-| `runtime_primitives` | List every primitive the runtime accepts |
+| `runtime_primitives` | List the primitives the runtime accepts, with argument schemas; optional `category`/`limit`/`offset` paging |
 | `compile_ir` | Compile a Design IR to operations without touching Figma |
 | `render_design` | **See the result as an image.** The visual feedback loop |
 | `find_component` | Search for an existing component before rebuilding one |
@@ -446,7 +448,7 @@ for an always-on instance.
 | `create_design` | Low-level primitive operations |
 | `modify_design` | Change existing nodes by real Figma id |
 | `undo_last_operation` | Revert the last committed transaction |
-| `figdes_use_figma` | Native execution: a controlled script against the native design API |
+| `figdes_use_figma` | Native execution: a script against the real Figma API plus a `figdes` builder — transactional, with automatic render and rollback evidence |
 | `figdes_read_context` | Read the file before changing it: metadata, design context, libraries, components, one node |
 | `figdes_inspect_visual` | Structural evidence plus a screenshot, with an explicit render status |
 | `compare_visuals` | Measurable before/after evidence plus both screenshots |
@@ -456,27 +458,31 @@ plugin open, tools **fail** and list the candidates rather than guessing.
 
 ### Native mode
 
-`figdes_use_figma` runs a controlled script against a `fig` API that wraps the
-Figma Plugin API. It is not eval and it does not expose the raw `figma` global —
-only `fig`, `Math`, `JSON`, `Date` and `console` are in scope. Every call is:
+`figdes_use_figma` runs a script on the Figma main thread against the real
+`figma` object plus a `figdes` builder (stack/frame/text/rect/ellipse/line/
+vector/connect/instance, composition helpers `label`/`button`/`titledFrame`/
+`icon`/`dotGrid`, `issues()` for every repair it made). Nothing is proxied —
+the script touches the genuine Plugin API — and every mutation is:
 
-- **Validated** against a strict per-action schema. An unknown action or a
-  misspelled parameter is rejected with the supported names, not forwarded to
-  Figma to fail obscurely.
 - **Transactional.** One script is one undo step. A failure rolls back and the
-  document is left unchanged.
+  document is left unchanged, and the failure reports `error.line`,
+  `error.lineText` and `error.column` where the engine's own location reaches
+  into the script, so the next script fixes the same defect instead of
+  re-throwing. `partialCommit: true` keeps a failed script's completed prefix
+  as `transaction-partial` work with the exact created ids.
+- **Renderable.** Mutating scripts default to `renderAfter: "auto"`: the built
+  node is rendered and returned with the result, so feedback is the default
+  instead of a second call (`"none"` defers, `"explicit"` targets a node —
+  with a page id or a refused target created ids are tried as fallbacks).
 - **Time-bounded.** A hard wall-clock budget covers awaited work, not just
   synchronous execution, so a script cannot hang on a slow RPC.
 - **Serialized per session.** Two native scripts can never interleave their
   transactions on the same file.
-- **Explicit about rollback state.** A rollback only undoes the transaction that
-  is actually open and that actually made a change; it never triggers a blind
-  undo that could hit a previous operation.
 
 Every mutation returns a rich node summary (geometry, layout, paints, styles,
 text, component state), so the next call can operate from evidence instead of
-guessing. Failures come back classified (`NODE_NOT_FOUND`, `INVALID_PARAMETERS`,
-`ABORTED`, …) with a recovery step.
+guessing. Failures come back classified (`FIGMA_SCRIPT_SYNTAX`, `FIGMA_SCRIPT_TIMEOUT`,
+`FIGMA_API_ERROR`) with a recovery step.
 
 `figdes_read_context` is the read half: file metadata, a bounded design-context
 summary, library collections, local components, or one node's full state — so

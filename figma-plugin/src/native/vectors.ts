@@ -1,5 +1,6 @@
 import { serialize, resolve, resolveScene } from "./utils";
 import { applyCommonSceneProps } from "./create";
+import { toFigmaPathData } from "../../../shared/path";
 
 interface PathPoint {
   command: "M" | "L" | "H" | "V" | "C" | "S" | "Q" | "T" | "A" | "Z";
@@ -20,8 +21,10 @@ interface PathPoint {
  * Turns the declarative point list into Figma's SVG-ish path data string.
  *
  * S/T smooth curves are elevated to explicit C/Q with reflected controls, and
- * H/V shorthands become L, so the emitted grammar is the M/L/C/Q/A/Z subset
- * Figma's VectorNode accepts.
+ * H/V shorthands become L. The result then passes through the shared
+ * `toFigmaPathData` normaliser, so A arcs are flattened to cubic curvets:
+ * Figma's VectorNode grammar accepts only M/L/C/Q/Z, and assigning raw arc
+ * data failed with its bare "Invalid command" right after the node was made.
  */
 export function pathToData(path: PathPoint[]): string {
   let data = "";
@@ -121,7 +124,10 @@ export function pathToData(path: PathPoint[]): string {
         break;
     }
   }
-  return data.trim();
+  // Normalise at the boundary: even though this serialiser never emits
+  // lowercase or shorthands, the A-to-cubic flattening is what turns native
+  // arc input into vectorPaths-legal data.
+  return toFigmaPathData(data.trim());
 }
 
 /** Structural read-out of a vector node for inspect-before-revision. */

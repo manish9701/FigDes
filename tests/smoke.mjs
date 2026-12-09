@@ -1296,7 +1296,13 @@ await check("final_qa gates a program with a checklist", async () => {
     },
   });
   assert.equal(isError, false);
-  assert.ok(["FAIL", "PASS WITH LIVE CHECKS PENDING"].includes(data.verdict));
+  // The headline folds the truthful final gate: on an offline-only run the
+  // gate cannot run its live checks, so it refuses PASS and the checklist may
+  // headline BLOCKED even with no failed item — never more than the gate.
+  assert.ok(
+    ["FAIL", "BLOCKED", "PASS WITH LIVE CHECKS PENDING"].includes(data.verdict),
+    JSON.stringify(data.verdict),
+  );
   assert.ok(data.checklist.length >= 8);
   assert.ok(data.pendingLiveChecks.length > 0, "offline-only runs must name their live checks");
 });

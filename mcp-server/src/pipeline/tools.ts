@@ -1468,7 +1468,7 @@ async function verifyLiveScreen(
       : null;
   if (evidence.render && evidence.rootNodeId !== null) {
     try {
-      const result = (await session.request("render_node", { nodeId: evidence.rootNodeId, maxWidth: 1024, detail: "low" })) as {
+      const result = (await session.request("render_node", { nodeId: evidence.rootNodeId, maxWidth: 768, detail: "low" })) as {
         data?: string;
         nodeId?: string;
       };

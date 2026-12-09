@@ -1766,7 +1766,7 @@ function emitContent(args: {
       const placed: ResolvedBox = devicePlacementBox({ x: placed0.x, y: placed0.y, w: placed0.w, h: placed0.h }, spec);
       boxes.set(spec.id, { id: spec.id, ...placed });
       if (spec.kind === "component") emitComponent(spec, region, placed, operations, grid, typeScale, look);
-      else if (spec.kind === "shape" || spec.kind === "vector") emitGraphic(spec, region, placed, operations);
+      else if (spec.kind === "shape" || spec.kind === "vector") emitGraphic(spec, region, placed, operations, violations);
     }
   } else if (graphics.length > 0) {
     // Default: three or more graphics in a visual region read as a topology, so
@@ -1790,7 +1790,7 @@ function emitContent(args: {
           ? { x: at.x - grid * 2, y: at.y, w: grid * 4, h: lineStrokeHeight(spec) }
           : overshoot({ x: at.x - grid * 2, y: at.y - grid * 2, w: grid * 4, h: grid * 4 });
         boxes.set(spec.id, { id: spec.id, ...box });
-        emitGraphic(spec, region, box, operations);
+        emitGraphic(spec, region, box, operations, violations);
       }
     } else {
       const placed = packContent({
@@ -1807,7 +1807,7 @@ function emitContent(args: {
         if (!box) continue;
         const resolved: ResolvedBox = { ...box, h: isLineShape(spec) ? lineStrokeHeight(spec) : grid * 6 };
         boxes.set(spec.id, { id: spec.id, ...resolved });
-        emitGraphic(spec, region, resolved, operations);
+        emitGraphic(spec, region, resolved, operations, violations);
       }
     }
   }
@@ -1986,7 +1986,7 @@ function isLineShape(spec: ContentSpec): spec is Extract<ContentSpec, { kind: "s
   return spec.kind === "shape" && spec.shape === "line";
 }
 
-function emitGraphic(spec: Extract<ContentSpec, { kind: "shape" | "vector" }>, region: ResolvedRegion, box: ResolvedBox, operations: Operation[]): void {
+function emitGraphic(spec: Extract<ContentSpec, { kind: "shape" | "vector" }>, region: ResolvedRegion, box: ResolvedBox, operations: Operation[], violations: CompileResult["violations"]): void {
   // Shapes and vectors are emitted **relative to their region**, like text and
   // components. The plugin assigns `node.x = op.x`, and Figma's `x` is
   // parent-relative, so an absolute coordinate here lands the node at its own
@@ -2095,19 +2095,30 @@ function emitGraphic(spec: Extract<ContentSpec, { kind: "shape" | "vector" }>, r
 
   // Vectors compile to a frame plus a vector child; the path data is carried
   // through as a validated operation rather than executed as code. Beziers
-  // survive via the preserving normaliser; arc-bearing paths fall back to the
-  // flattened pipeline (correct, denser) because arcs are outside Figma's
-  // vector-path grammar.
-  let vectorPath = spec.path;
+  // survive via the preserving normaliser (which also normalises relative
+  // commands, H/V/S/T shorthands and implicit parameter repetitions, so every
+  // SVG spelling compiles); arc-bearing paths fall back to the flattened
+  // pipeline in the plugin (correct, denser) because arcs are outside Figma's
+  // vector-path grammar. Data that not even the flattener can read is NOT
+  // shipped raw: it used to pass through untouched and fail later with
+  // Figma's bare "Invalid command", far from the cause — now it is refused
+  // here, at the compile, with the path named.
+  let vectorPath: string | null = null;
   try {
-    const normalized = normalizeVectorPath(spec.path);
-    vectorPath = normalized.path;
+    vectorPath = normalizeVectorPath(spec.path).path;
   } catch {
     try {
       vectorPath = normalizePath(spec.path).path;
     } catch {
-      vectorPath = spec.path;
+      vectorPath = null;
     }
+  }
+  if (vectorPath === null) {
+    violations.push({
+      rule: "vector",
+      message: `Vector '${spec.id}' path data is not parseable as SVG path geometry (hint: ${String(spec.path).slice(0, 80)}). The vector was dropped instead of shipping data Figma would refuse.`,
+    });
+    return;
   }
   operations.push(
     op({

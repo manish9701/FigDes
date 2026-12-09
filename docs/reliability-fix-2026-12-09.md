@@ -1,0 +1,57 @@
+# Reliability fix pass · 2026-12-09
+
+What was fixed from `figdes Reliability Fix Doc.md` (audit of commit `d5df0a9`),
+and what is still open. Status is per item, not per paragraph: "Fixed" means the
+named defect has code and a regression test; "Partial" means one leg landed and
+the other is named below; "Open" means nothing changed.
+
+## Part 1 · Reliability
+
+| # | Item | Status | Where |
+| --- | --- | --- | --- |
+| 1 | Job ledger does not survive | Fixed | `mcp-server/src/index.ts` defaults `DESIGN_AGENT_JOB_DIR` to `./.figdes`; `plan/registry.ts` resolves it lazily so the plan registry persists too; `README.md`/`.env.example` document it. An external store is not implemented — point the variable at a persistent disk on hosted deploys. |
+| 2 | Retries cannot be idempotent | Fixed | `figdes_use_figma` accepts `transactionId`; a terminal success/partial result is returned verbatim, in-flight and timed-out ids are refused, and every run is recorded in the job ledger (`native/use-figma.ts`, `tools.ts`). |
+| 3 | Session identity fragile | Fixed (file key excepted) | `Session.stableKey` (file+page), lineage matching on it, `JobLedger.rebindSession` on reconnect, and `resume_job` now resolves the live session by transaction and refuses a cross-file retarget (`sessions.ts`, `tools.ts`). `fileKey` stays null for local files: Figma only exposes it to private plugins. |
+| 4 | Stale/mismatched plugin build | Fixed (warning) | Register-time warning in `index.ts` (including a `-dirty` stamp, which `buildCompatibility` deliberately treats as the same commit), plus dirty-build warnings in both build scripts. Builds are still produced from a dirty tree; the warning says to commit and rebuild. |
+| Metrics | `toolCalls` reads 0, no timings | Fixed | Every MCP tool call records milliseconds and bytes at the one choke point (`mcp.ts`), counters gained `toolBytes`, and the activity feed carries `ms`/`bytes` per call (`clients/registry.ts`). Native builds also write ledger rows now. |
+| 5 | `inspect_file` stale geometry | Fixed | TEXT nodes report their live layout box (ink bounds were the 66.96×9), every walk is stamped `capturedAt`, and `documentchange` clears the page/style caches (`inspector.ts`, `code.ts`, `cache.ts`). |
+| 6 | Output size not bounded | Fixed | Character ledger (`maxChars`), vector path data opt-in, `omittedChildren`, and a resumable `nextCursor`; `inspect_file` splits one ceiling between its two walks (`inspector.ts`, `code.ts`, schemas). |
+| 7 | `inspect_design_system` wrong system | Fixed | File scope scans the current page first and gives every page its own budget; `pageCoverage` says which page truncated (`design-system.ts`). |
+| 8 | Variable alpha dropped | Fixed | Alpha-preserving hex (`#RRGGBBAA`), value on each variable entry, and 8-digit parsing in the shared contrast helper (`design-system.ts`, `protocol.ts`, `contrast.ts`). |
+| 9 | New frames land on top of old | Fixed | The native builder packs unpositioned roots into free canvas space (right, below, then walk right) and every successful build reports `placementOverlaps` for root frames that still intersect (`builder.ts`, `script.ts`). Raw `figma.createFrame` scripts remain the caller's responsibility but are caught by the report. |
+| 10 | Primary builder bypasses guard | Fixed | A successful mutating native build now runs `design_guard` on its root and returns a compact `buildGuard`; every provenance waiver logs its reason (`tools.ts`). |
+| 11 | Unnamed/untokenized output | Partial | Builder names text from its content and accepts a `role` name, and creates/binds one local text style per font signature on first use (`builder.ts`). Automatic variable binding and component-instance reuse are not done. |
+| 12 | `seed_exo_system` project-specific | Fixed semantically | The seed resolves the active project: EXO profile → EXO pack, anything else → the neutral `core` pack (`tokens/exo.ts`, `tools.ts`). The tool name is kept for compatibility. |
+
+## Part 2 · Design quality
+
+| Item | Status | Note |
+| --- | --- | --- |
+| D1 render-first critics | Open | The live critic still infers roles from names. |
+| D2 one gate, two severities | Open | `design/quality/release-gate.ts` exists but no MCP tool returns it. |
+| D3 context-aware rules | Partial | Default layer names are detected by name or the measured flag; the file's own radius scale is adopted when it is a 4px multiple; labelled toggles are recognised; `score_design` uses the shared contrast function. Platform-aware tap targets are not done. |
+| D4 geometry-based roles | Partial | The builder can name by role; the live critic still reads names. |
+| D5 planner app shell | Open | |
+| D6 core pack always runs | Open | `design_guard` with no profile still returns INDETERMINATE. |
+| D7 thin vocabulary | Open | |
+| D8 outputs too large | Partial | `runtime_primitives` hoists shared arguments; `plan_screen` has no compact mode yet. |
+| D9 schema consistency | Open | |
+
+## Part 3 · Speed and tokens
+
+| Item | Status | Note |
+| --- | --- | --- |
+| E1 pretty-printed twice | Fixed | Compact JSON in the text channel at the MCP boundary and at the remaining hand-serialized content sites. |
+| E2 `runtime_primitives` largest payload | Partial | `names`/`kind` filters and `commonArgs` landed; moving the EXO primitives into a profile pack did not. |
+| E3 tool listing cost | Fixed | `FIGDES_TOOLSET=lite` registers the loop set. The shared operation schema is still repeated. |
+| E4 plan answer repeats itself | Open | |
+| E5 too many round trips | Partial | Server instructions now lead with `design_pipeline`; its response is not compacted. |
+| E6 reads scan whole pages | Fixed | Per-page count memo invalidated on `documentchange`, `findAllWithCriteria` for type searches. Target-frame scoping is not applied everywhere. |
+| E7 heavy renders | Partial | QA call sites now render JPG at 768 where the image is not decoded; the plugin's own defaults are unchanged. |
+| E8 no cost per call | Fixed | Milliseconds and bytes per call in metrics and the activity feed, with an 8 KB warning. Render counting still happens only in `render_design`. |
+
+## Verification
+
+`npm test` passes in full on the combined tree (see the run log), including the
+new `tests/issue-31-defect-fixes.test.mjs` and the existing reliability,
+review, runtime, plan, native, plugin and end-to-end suites.

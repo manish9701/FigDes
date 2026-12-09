@@ -12,8 +12,9 @@ import { ZodError } from "zod";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { TOOL_NAMES, PLUGIN_VERSION } from "../../shared/protocol";
 import { SessionRegistry } from "./sessions";
-import { TOOLS, BUILD_DEPENDENT_TOOLS, buildScopeWarning } from "./tools";
+import { TOOLS, BUILD_DEPENDENT_TOOLS, buildScopeWarning, LITE_TOOL_NAMES } from "./tools";
 import { clients, inferClientFromUserAgent } from "./clients/registry";
+import { recordToolCall } from "./metrics";
 import { randomUUID } from "node:crypto";
 import type { Session } from "./sessions";
 
@@ -28,13 +29,58 @@ export interface McpHandle {
 }
 
 const ALLOWED = new Set<string>(TOOL_NAMES);
+/**
+ * FIGDES_TOOLSET=lite registers only the loop tools (E3). Unset or any other
+ * value keeps the full listing. Read once at module load, like the rest of the
+ * server's startup configuration.
+ */
+const LITE_TOOLSET = (process.env.FIGDES_TOOLSET ?? "").trim().toLowerCase() === "lite";
+
+/**
+ * Accepts Claude/ChatGPT client spellings of tool names (defect fix).
+ *
+ * Some MCP clients prefix called names with their own server key —
+ * `mcp__figma-design-agent__render_design` — following the naming they see in
+ * *their* server configuration rather than the bare name the MCP SDK here
+ * registers. The SDK then rejects the call with "Unknown tool", which reads as
+ * the server being broken. When the suffix after the second `__` is exactly a
+ * registered tool name, the alias is unambiguous and the call is remapped in
+ * place before the SDK parses it. A suffix that matches nothing registered is
+ * left alone: mangling an unknown name would turn a genuine typo into a
+ * confusing "unknown tool" about the bare name instead of the mangled one.
+ *
+ * Exported so tests can pin the remapping directly on parsed JSON-RPC bodies.
+ */
+export function normalizeAliasedToolCall(parsed: unknown): void {
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return;
+  const p = parsed as Record<string, unknown>;
+  if (p["method"] !== "tools/call") return;
+  const params = p["params"];
+  if (params === null || typeof params !== "object" || Array.isArray(params)) return;
+  const name = (params as Record<string, unknown>)["name"];
+  if (typeof name !== "string" || !name.startsWith("mcp__")) return;
+  const parts = name.slice(5).split("__");
+  if (parts.length < 2) return;
+  const bare = parts.slice(1).join("__");
+  if (ALLOWED.has(bare)) {
+    (params as Record<string, unknown>)["name"] = bare;
+  }
+}
 
 const INSTRUCTIONS = [
   "You control a native Figma document through a Figma plugin running inside the user's open file.",
   "This server does NOT use Figma's own MCP server — every change is applied by the Figma Plugin API.",
   "",
+  "Tool naming: call tools by their bare names (figma_status, plan_screen, ...). Servers registered under",
+  "   prefixed keys may surface alias spellings like mcp__<server>__<name>; both are accepted — the server",
+  "   remaps a registered alias before dispatch, so a mismatched prefix never reads as 'Unknown tool'.",
+  "",
   "Working order:",
-  "0. For any new screen, call plan_screen FIRST with the user's primary decision. It classifies the",
+  "0. When the user has given a real brief (purpose, information, primary action, visual direction),",
+  "   call design_pipeline FIRST: it is the whole loop in one call (brief → plan → build → verify →",
+  "   repair → report), it refuses a contradictory brief before touching Figma, and it never reports",
+  "   a screen as verified when a check could not run. For a new screen with no brief yet, call",
+  "   plan_screen FIRST with the user's primary decision. It classifies the",
   "   decision, infers the composition, and returns a 2D composition model, an ordered region list where",
   "   every region says why it exists, and a five-pass build plan. It creates nothing, so a wrong",
   "   composition costs one message instead of an undo. Never open a screen with create_design.",
@@ -403,6 +449,7 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient): 
 
   for (const tool of TOOLS) {
     if (!ALLOWED.has(tool.name)) continue;
+    if (LITE_TOOLSET && !LITE_TOOL_NAMES.has(tool.name)) continue;
 
     server.registerTool(
       tool.name,
@@ -413,6 +460,7 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient): 
       },
       async (args: unknown) => {
         const callId = `c_${randomUUID()}`;
+        const startedAt = Date.now();
         const { name: clientName, version: clientVersion } = caller();
         const target = targetOf(args);
         const entry = clients.seen(clientName, clientVersion);
@@ -429,22 +477,57 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient): 
            * a workflow tool touched is not a same-commit pair, the result is
            * annotated so the mismatch is standing next to the verdict it
            * colours.
+           *
+           * Once per state, not once per call (defect fix): a real workflow is
+           * six to ten build-dependent calls, and the same two-line warning on
+           * every one of them trained callers to skim past it. The full note
+           * is stated on the first call and again whenever the value CHANGES
+           * (plugin rebuilt, panel reloaded); between those, results keep the
+           * compatibility value with a one-line reminder instead of silence —
+           * silent==same would be the worst possible encoding.
            */
           if (typeof tool?.name === "string" && BUILD_DEPENDENT_TOOLS.has(tool.name) && data && typeof data === "object") {
-            const warn = buildScopeWarning(sessionOf(args, registry));
-            if (warn) data = { ...(data as Record<string, unknown>), buildCompatibility: warn };
+            const session = sessionOf(args, registry);
+            const warn = buildScopeWarning(session);
+            if (warn) {
+              const alreadyNotified = session !== null && session !== undefined && session.buildCompatibilityNotified === warn.compatibility;
+              data = {
+                ...(data as Record<string, unknown>),
+                buildCompatibility: alreadyNotified
+                  ? {
+                      compatibility: warn.compatibility,
+                      note: `Repeat: ${warn.compatibility} (the full note was attached earlier in this workflow). ${warn.note.split(". ")[0]}.`,
+                    }
+                  : warn,
+              };
+              if (session !== undefined && session !== null) {
+                session.buildCompatibilityNotified = warn.compatibility;
+              }
+            }
           }
           const status =
             data && typeof data === "object" && "status" in data && "transactionId" in data
               ? ` -> ${String((data as { status: unknown }).status)}`
               : "";
           console.log(`${stamp()} OK   ${tool.name} [${entry.display}]${status}`);
-          clients.finish(callId, "ok", summarize(data));
+          // E8: every tool call is measured and billed to the activity feed.
+          // Before this, toolCalls read 0 despite a live session's traffic, so
+          // timeouts and slow tools were invisible in figma_status.
+          const elapsedMs = Date.now() - startedAt;
+          const bytes = resultBytes(data);
+          recordToolCall(tool.name, elapsedMs, { bytes, ...(opsCount(args) !== undefined ? { ops: opsCount(args) } : {}) });
+          const cost = `${elapsedMs}ms · ${(bytes / 1024).toFixed(1)}KB`;
+          if (bytes > 8 * 1024) {
+            console.log(
+              `${stamp()} COST ${tool.name} [${entry.display}] ${cost} exceeds the 8 KB payload guidance — narrow the request (depth/budget/filter) or use the lite output.`,
+            );
+          }
+          clients.finish(callId, "ok", summarize(data), bytes);
           // The panel is a status light: every completed tool call narrates
           // itself there in one line, so the user watches the work stream by
           // instead of wondering whether anything is happening. Prefixed with
           // who ran it, so concurrent agents are tellable apart on the glass.
-          announce(registry, entry.display, tool.name, summarize(data));
+          announce(registry, entry.display, tool.name, `${summarize(data)}${summarize(data) ? " · " : ""}${cost}`);
           // A handler that already built an MCP content array (render_design,
           // figdes_inspect_visual, compare_visuals) returns image blocks. Those
           // must pass through untouched: JSON-encoding them would replace the
@@ -458,8 +541,13 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient): 
               structuredContent: wrapStructured(data),
             } as unknown as CallToolResult;
           }
+          // E1: compact JSON on the text channel. Pretty-printing costs 31%
+          // more characters for zero information (measured: plan_screen 24,027
+          // -> 16,666), and clients that read both channels paid for it twice.
+          // structuredContent still carries the full object for clients that
+          // read structured output.
           return {
-            content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
+            content: [{ type: "text" as const, text: JSON.stringify(data) }],
             structuredContent: wrapStructured(data),
           };
         } catch (err) {
@@ -481,8 +569,11 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient): 
                 ? err.message
                 : String(err);
           console.log(`${stamp()} ERR  ${tool.name} [${entry.display}]: ${message.slice(0, 500)}`);
-          clients.finish(callId, "error", message.slice(0, 120));
-          announce(registry, entry.display, tool.name, `failed: ${message.slice(0, 120)}`);
+          const failedMs = Date.now() - startedAt;
+          const failedBytes = Buffer.byteLength(message, "utf8");
+          recordToolCall(tool.name, failedMs, { bytes: failedBytes });
+          clients.finish(callId, "error", message.slice(0, 120), failedBytes);
+          announce(registry, entry.display, tool.name, `failed: ${message.slice(0, 100)} · ${failedMs}ms · ${(failedBytes / 1024).toFixed(1)}KB`);
           return {
             isError: true,
             content: [{ type: "text" as const, text: message }],
@@ -502,6 +593,38 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient): 
 function wrapStructured(data: unknown): Record<string, unknown> {
   if (data && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
   return { result: data };
+}
+
+/**
+ * Bytes a tool result actually puts on the wire (E8).
+ *
+ * For JSON results this is the compact serialisation the text channel now
+ * sends; for content arrays it counts the text blocks plus the raw image
+ * payload (base64 characters ≈ bytes), which is where a render's cost lives.
+ * Never throws: a value that cannot serialise reports 0 rather than failing
+ * the tool call that produced it.
+ */
+function resultBytes(data: unknown): number {
+  try {
+    if (isContentResult(data)) {
+      let total = 0;
+      for (const block of data.content as Array<{ type?: string; text?: string; data?: string }>) {
+        if (typeof block.text === "string") total += Buffer.byteLength(block.text, "utf8");
+        if (typeof block.data === "string") total += block.data.length;
+      }
+      return total;
+    }
+    return Buffer.byteLength(JSON.stringify(data) ?? "", "utf8");
+  } catch {
+    return 0;
+  }
+}
+
+/** Operation count from a call's args, for the per-tool metric's ops column. */
+function opsCount(args: unknown): number | undefined {
+  if (!args || typeof args !== "object") return undefined;
+  const ops = (args as { operations?: unknown }).operations;
+  return Array.isArray(ops) ? ops.length : undefined;
 }
 
 /**
@@ -583,6 +706,7 @@ export function createMcpHandler(registry: SessionRegistry): McpHandle {
       // tools/call that follows arrives on a different server that never saw
       // it. The parsed body is passed through so the SDK never re-reads.
       const { parsed } = await readJsonBody(req);
+      normalizeAliasedToolCall(parsed);
       const requestClient = identifyRequestClient(req, parsed);
       if (!requestClient.name) {
         const fp = fingerprintFor(req);

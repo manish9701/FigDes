@@ -193,6 +193,7 @@ interface Tokens {
 function tokenize(d: string): Tokens {
   const commands: PathCommand[] = [];
   const numbers: number[] = [];
+  const expander = makeRunExpander(commands as unknown as string[], numbers);
 
   let i = 0;
   while (i < d.length) {
@@ -210,10 +211,10 @@ function tokenize(d: string): Tokens {
           `Relative path command '${ch}' is not supported. Use the absolute form '${upper}'.`,
         );
       }
-      if (!"MLHV CQAZ".includes(upper) && upper !== "Z") {
+      if (!"MLHV".includes(upper) && !"CQAZ".includes(upper)) {
         throw new Error(`Unsupported path command '${ch}'.`);
       }
-      commands.push(upper as PathCommand);
+      expander.letter(upper as string);
       i += 1;
       continue;
     }
@@ -227,9 +228,10 @@ function tokenize(d: string): Tokens {
     if (!match || match.index !== i) {
       throw new Error(`Unexpected character '${ch}' in path data at position ${i}.`);
     }
-    numbers.push(Number.parseFloat(match[0]));
+    expander.number(Number.parseFloat(match[0]));
     i = NUM.lastIndex;
   }
+  expander.finish();
 
   return { commands, numbers };
 }
@@ -628,9 +630,101 @@ interface VectorTokens {
   numbers: number[];
 }
 
+/**
+ * The SVG implicit-repetition grammar, applied at the letter-run boundary.
+ *
+ * A command letter may be followed by more coordinate blocks than one instance
+ * needs: `L 1 2 3 4` is two linetos, `m 5 5 10 0` is a moveto plus an implicit
+ * relative lineto, each `A` block is seven parameters. Both parsers in this file
+ * walk `commands` and `numbers` as parallel lists, so an unexpanded extra block
+ * pairs its numbers with the NEXT command letter: `M 0 0 L 10 0 20 20` used to
+ * read `20 20` as the L's own parameters and silently drop them instead of
+ * drawing the second line. Expansion happens while the token stream is still
+ * sequential, so every emitted command carries exactly one arity block.
+ *
+ * The special case is M/m: the SVG spec re-labels its repeats as linetos
+ * (L for M, l for m).
+ */
+const COMMAND_ARITY: Record<string, number> = {
+  M: 2,
+  L: 2,
+  H: 1,
+  V: 1,
+  C: 6,
+  S: 4,
+  Q: 4,
+  T: 2,
+  A: 7,
+  Z: 0,
+};
+
+/**
+ * Creates the run-time expander shared by both tokenizers.
+ *
+ * Tokens arrive sequentially, so the expansion is applied when a letter's number
+ * run closes: on the next letter, or at end of input. A trailing partial block
+ * stays attached to one last repeated letter, so the parser's own "Path ended
+ * early" message fires for malformed counts instead of coordinates silently
+ * shifting.
+ */
+function makeRunExpander(commands: string[], numbers: number[]) {
+  let currentCmd: string | null = null;
+  let runNumbers: number[] = [];
+
+  const closeRun = (): void => {
+    if (currentCmd === null) return;
+    const cmd = currentCmd;
+    const arity = COMMAND_ARITY[cmd.toUpperCase()] ?? 0;
+    if (arity <= 0 || runNumbers.length === 0) {
+      commands.push(cmd);
+      runNumbers = [];
+      currentCmd = null;
+      return;
+    }
+    const complete = Math.floor(runNumbers.length / arity);
+    if (complete === 0) {
+      // Malformed count: keep the letter owning its partial run so the parser
+      // fails on the missing numbers with its existing error, not a shift.
+      commands.push(cmd);
+      numbers.push(...runNumbers);
+      runNumbers = [];
+      currentCmd = null;
+      return;
+    }
+    for (let b = 0; b < complete; b++) {
+      // After a moveto, further pairs in the same run are linetos.
+      commands.push(b > 0 && cmd.toUpperCase() === "M" ? (cmd === "m" ? "l" : "L") : cmd);
+    }
+    numbers.push(...runNumbers);
+    runNumbers = [];
+    currentCmd = null;
+  };
+
+  return {
+    letter(ch: string): void {
+      closeRun();
+      currentCmd = ch;
+    },
+    number(v: number): void {
+      if (currentCmd === null) {
+        // Numbers with no owning letter can never parse; keep them in the
+        // stream so the parser reports "no drawable geometry" rather than
+        // shifting every later coordinate.
+        numbers.push(v);
+        return;
+      }
+      runNumbers.push(v);
+    },
+    finish(): void {
+      closeRun();
+    },
+  };
+}
+
 function tokenizeVector(d: string): VectorTokens {
   const commands: string[] = [];
   const numbers: number[] = [];
+  const expander = makeRunExpander(commands, numbers);
   let i = 0;
   while (i < d.length) {
     const ch = d[i]!;
@@ -639,16 +733,17 @@ function tokenizeVector(d: string): VectorTokens {
       continue;
     }
     if (/[MmLlHhVvCcSsQqTtAaZz]/.test(ch)) {
-      commands.push(ch);
+      expander.letter(ch);
       i += 1;
       continue;
     }
     NUM.lastIndex = i;
     const match = NUM.exec(d);
     if (!match || match.index !== i) throw new Error(`Unexpected character '${ch}' in path data at position ${i}.`);
-    numbers.push(Number.parseFloat(match[0]));
+    expander.number(Number.parseFloat(match[0]));
     i = NUM.lastIndex;
   }
+  expander.finish();
   return { commands, numbers };
 }
 
@@ -681,6 +776,79 @@ export function segmentsToPathData(segments: VectorSegment[]): string {
     }
   }
   return parts.join(" ");
+}
+
+/**
+ * Arc-to-cubic conversion, kept as true curves.
+ *
+ * Figma's VectorPath grammar is M/L/C/Q/Z — an `A` survives every checker in
+ * this repo and still fails at `vectorPaths` assignment with Figma's own
+ * "Invalid command". The legacy op pipeline refuses loudly and falls back to a
+ * polyline; the native builder has no such fallback, so it shipped raw arcs.
+ * This converts each A into the same 90-degree cubics `flattenArc` would
+ * produce as points, without losing the curve handles.
+ */
+export function flattenArcSegments(segments: VectorSegment[]): VectorSegment[] {
+  const out: VectorSegment[] = [];
+  let cx = 0;
+  let cy = 0;
+  for (const s of segments) {
+    if (s.cmd !== "A") {
+      if (s.cmd !== "Z") {
+        cx = s.x;
+        cy = s.y;
+      } else {
+        // Z closes to the subpath's own start, which the serialiser emits
+        // directly; the cursor tracking here only matters for arc endpoints.
+      }
+      out.push(s);
+      continue;
+    }
+    const to = { x: s.x, y: s.y };
+    const g = arcGeometry({ x: cx, y: cy }, s.rx, s.ry, s.rotation, s.largeArc, s.sweep, to);
+    if (!g) {
+      // Degenerate arc per the SVG spec: a straight line.
+      out.push({ cmd: "L", x: r3(to.x), y: r3(to.y) });
+      cx = to.x;
+      cy = to.y;
+      continue;
+    }
+    const segments90 = Math.max(1, Math.ceil(Math.abs(g.sweepAngle) / (Math.PI / 2)));
+    for (let i = 0; i < segments90; i++) {
+      const a1 = g.startAngle + (g.sweepAngle * i) / segments90;
+      const a2 = g.startAngle + (g.sweepAngle * (i + 1)) / segments90;
+      const p1 = arcPoint(g, a1);
+      const p2 = arcPoint(g, a2);
+      const d1 = arcTangent(g, a1);
+      const d2 = arcTangent(g, a2);
+      const alpha = (4 / 3) * Math.tan((a2 - a1) / 4);
+      out.push({
+        cmd: "C",
+        x1: r3(p1.x + alpha * d1.x),
+        y1: r3(p1.y + alpha * d1.y),
+        x2: r3(p2.x - alpha * d2.x),
+        y2: r3(p2.y - alpha * d2.y),
+        x: r3(p2.x),
+        y: r3(p2.y),
+      });
+    }
+    cx = to.x;
+    cy = to.y;
+  }
+  return out;
+}
+
+/**
+ * Canonical Figma-legal path data from any SVG spelling.
+ *
+ * Full normaliser: relative commands, H/V/S/T shorthands and implicit
+ * parameter repetition are all accepted, and arcs are converted to cubics, so
+ * the result assigns to `vectorPaths` without Figma's grammar check refusing
+ * it. Throws with a named-command error when the data is not a path at all —
+ * a clear repo-side failure beats Figma's bare "Invalid command".
+ */
+export function toFigmaPathData(d: string): string {
+  return segmentsToPathData(flattenArcSegments(parseVectorSegments(d)));
 }
 
 /**

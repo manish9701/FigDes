@@ -34,6 +34,13 @@ function buildStamp() {
 }
 
 const stamp = process.env.FIGDES_BUILD ?? buildStamp();
+if (stamp.endsWith("-dirty")) {
+  console.warn(
+    `[build] WARNING: the server bundle will advertise ${stamp}.\n` +
+      `[build] A "-dirty" stamp means this bundle was built from an uncommitted tree, so a live run cannot be tied to the repository.\n` +
+      `[build] Commit the work, then rebuild the server and plugin together.`,
+  );
+}
 
 await build({
   entryPoints: [resolve(root, "mcp-server/src/index.ts")],

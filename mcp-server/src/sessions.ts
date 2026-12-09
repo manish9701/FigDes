@@ -195,6 +195,19 @@ export class Session {
   /** Commit the loaded plugin bundle was built from. Lets a live run prove which code it measured. */
   build = "unknown";
   editorType = "figma";
+  /**
+   * The build-compatibility value ("different-commit" | "unverifiable") the
+   * last annotation warned about in full.
+   *
+   * The annotation used to ride EVERY build-dependent tool result, and a real
+   * workflow (inspect → build → render → review) re-read the same two-line
+   * warning five to ten times — noise a caller rightly learns to skip digits.
+   * The full note appears once per compatibility state; until the value
+   * changes (plugin rebuild → new stamp, or disconnect → fresh session), later
+   * results keep their `buildCompatibility.compatibility` value but drop the
+   * repeated note text.
+   */
+  buildCompatibilityNotified: "different-commit" | "unverifiable" | null = null;
 
   private readonly pending = new Map<string, Pending>();
   /**
@@ -221,6 +234,17 @@ export class Session {
 
   get alive(): boolean {
     return !this.closed && this.socket.readyState === this.socket.OPEN && Date.now() - this.lastSeen < STALE_AFTER_MS;
+  }
+
+  /**
+   * Identity that survives a plugin reopen (issue 3).
+   *
+   * The session id is minted per socket, so a reconnect is always a new
+   * session; the file plus page is what actually stayed the same. Local files
+   * report fileKey null, so the file name is the fallback identity there.
+   */
+  get stableKey(): string {
+    return `${this.fileKey ?? this.fileName}::${this.pageId || this.pageName || "page"}`;
   }
 
   /**
@@ -277,8 +301,12 @@ export class Session {
     this.pluginVersion = msg.pluginVersion;
     // The panel reports which commit it was built from. Recorded so a live
     // measurement can be tied to code that exists, rather than to whatever
-    // bundle happened to be open.
-    if (typeof msg.build === "string" && msg.build.length > 0) this.build = msg.build;
+    // bundle happened to be open. A changed stamp is a changed plugin: clear
+    // the notified-compatibility memo so the annotation can warn once again.
+    if (typeof msg.build === "string" && msg.build.length > 0) {
+      if (msg.build !== this.build) this.buildCompatibilityNotified = null;
+      this.build = msg.build;
+    }
     this.lastSeen = Date.now();
   }
 
@@ -287,7 +315,10 @@ export class Session {
     this.pageName = msg.pageName;
     this.selection = msg.selection ?? [];
     this.editorType = msg.editorType;
-    if (typeof msg.build === "string" && msg.build.length > 0) this.build = msg.build;
+    if (typeof msg.build === "string" && msg.build.length > 0) {
+      if (msg.build !== this.build) this.buildCompatibilityNotified = null;
+      this.build = msg.build;
+    }
     this.lastSeen = msg.at ?? Date.now();
   }
 
@@ -568,6 +599,7 @@ export class Session {
       fileKey: this.fileKey,
       pageId: this.pageId,
       pageName: this.pageName,
+      stableKey: this.stableKey,
       selectionCount: this.selection.length,
       pluginVersion: this.pluginVersion,
       build: this.build,
@@ -920,6 +952,26 @@ export class JobLedger {
     return [...this.jobs.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, limit);
   }
 
+  /**
+   * Rebinds ledger rows from a dead session id to its replacement (issue 3).
+   *
+   * The lineage map already tells a caller which session replaced which, but
+   * the job rows kept the old id, so `resume_job` defaulted to a session that
+   * no longer exists. Rebind at reconnect time, where the replacement is
+   * known. Returns how many rows moved.
+   */
+  rebindSession(oldId: string, newId: string): number {
+    let moved = 0;
+    for (const rec of this.jobs.values()) {
+      if (rec.sessionId !== oldId) continue;
+      rec.sessionId = newId;
+      rec.updatedAt = Date.now();
+      moved += 1;
+    }
+    if (moved > 0) this.flush();
+    return moved;
+  }
+
   forSession(sessionId: string, limit = 20): JobRecord[] {
     return [...this.jobs.values()]
       .filter((j) => j.sessionId === sessionId)
@@ -932,10 +984,19 @@ export class SessionRegistry {
   private readonly sessions = new Map<string, Session>();
   private readonly wsToSession = new WeakMap<WebSocket, Session>();
   /** Stable job identity across reconnects. */
-  readonly jobs = new JobLedger();
+  readonly jobs: JobLedger;
   /** old session id -> replacement, so stale ids recover with a hint. */
   private readonly lineage = new Map<string, { to: string; fileKey: string | null; fileName: string; at: number }>();
-  private readonly recentDisconnects: Array<{ sessionId: string; fileKey: string | null; fileName: string; at: number }> = [];
+  private readonly recentDisconnects: Array<{ sessionId: string; fileKey: string | null; fileName: string; stableKey: string; at: number }> = [];
+
+  /**
+   * `jobs` lets the production entrypoint hand in a persisted ledger while
+   * tests keep the in-memory default (a test suite sharing one durable file
+   * would leak idempotency records between runs).
+   */
+  constructor(jobs?: JobLedger) {
+    this.jobs = jobs ?? new JobLedger();
+  }
 
   add(socket: WebSocket): Session {
     const session = new Session(socket);
@@ -947,7 +1008,7 @@ export class SessionRegistry {
 
     socket.on("close", () => {
       recordDisconnect();
-      this.recentDisconnects.push({ sessionId: session.id, fileKey: session.fileKey, fileName: session.fileName, at: Date.now() });
+      this.recentDisconnects.push({ sessionId: session.id, fileKey: session.fileKey, fileName: session.fileName, stableKey: session.stableKey, at: Date.now() });
       if (this.recentDisconnects.length > 20) this.recentDisconnects.splice(0, this.recentDisconnects.length - 20);
       session.dispose("The Figma plugin closed the connection.");
       this.sessions.delete(session.id);
@@ -972,9 +1033,15 @@ export class SessionRegistry {
    * blind duplicate.
    */
   linkGeneration(session: Session): { reboundFrom?: string; readyMs?: number } {
-    const match = [...this.recentDisconnects]
-      .reverse()
-      .find(
+    const reversed = [...this.recentDisconnects].reverse();
+    // "Unknown file" carries no identity: two unregistered-ish sessions must
+    // never be linked just because both are unknown.
+    const hasRealIdentity = session.fileKey !== null || session.fileName !== "Unknown file";
+    const match =
+      // Exact same file+page first: a reopened plugin on the same screen is
+      // unambiguously the successor, whatever the socket id changed to.
+      (hasRealIdentity ? reversed.find((d) => d.stableKey === session.stableKey) : undefined) ??
+      reversed.find(
         (d) =>
           (d.fileKey !== null && d.fileKey === session.fileKey) ||
           (d.fileKey === null &&
@@ -984,6 +1051,9 @@ export class SessionRegistry {
       );
     if (!match) return {};
     this.lineage.set(match.sessionId, { to: session.id, fileKey: session.fileKey, fileName: session.fileName, at: Date.now() });
+    // The replacement is known here, so the ledger stops pointing at a socket
+    // that no longer exists: resume_job can then be called without a sessionId.
+    this.jobs.rebindSession(match.sessionId, session.id);
     if (this.lineage.size > 20) {
       const oldest = [...this.lineage.entries()].sort((a, b) => a[1].at - b[1].at)[0];
       if (oldest) this.lineage.delete(oldest[0]);

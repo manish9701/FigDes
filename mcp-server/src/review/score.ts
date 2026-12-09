@@ -21,6 +21,7 @@
  */
 import type { PlacedBox } from "../../../shared/ir";
 import { parseColor, type Operation } from "../../../shared/protocol";
+import { evaluateTextContrast, round2 } from "./contrast";
 
 export interface DimensionScore {
   dimension: string;
@@ -141,15 +142,20 @@ function buildContext(input: {
 
   // Real contrast where both sides are measurable: text colour against the
   // parent frame's fill. Unmeasurable pairs are simply absent, never guessed.
+  // One shared function with review_design (D3): the private copy here used a
+  // flat 4.5 threshold while the rule engine used the size-aware AA ratio, so
+  // the two critics could disagree about the same text.
   const measuredContrast: Ctx["measuredContrast"] = [];
   for (const t of texts) {
     if (t.color === undefined || t.background === undefined) continue;
-    try {
-      const ratio = contrastRatio(parseColor(t.color), parseColor(t.background));
-      measuredContrast.push({ ratio: Math.round(ratio * 100) / 100, passes: ratio >= 4.5 });
-    } catch {
-      /* non-literal on either side: unmeasurable, skip */
-    }
+    const result = evaluateTextContrast({
+      color: t.color,
+      background: t.background,
+      fontSize: t.fontSize,
+      bold: false,
+    });
+    if ("unmeasurable" in result) continue;
+    measuredContrast.push({ ratio: round2(result.ratio), passes: result.passes });
   }
 
   // Salience: saturated, bright colours shout. One or two are accents; five is
@@ -180,17 +186,6 @@ function buildContext(input: {
     strokeWeightTotal: Math.round(strokeWeightTotal * 10) / 10,
     nodeCount,
   };
-}
-
-/** WCAG relative luminance ratio between two parsed colours. */
-function contrastRatio(a: { r: number; g: number; b: number }, b: { r: number; g: number; b: number }): number {
-  const luminance = (c: { r: number; g: number; b: number }): number => {
-    const channel = (v: number): number => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-    return 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
-  };
-  const l1 = luminance(a);
-  const l2 = luminance(b);
-  return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 }
 
 /* -------------------------------------------------------------------------- */

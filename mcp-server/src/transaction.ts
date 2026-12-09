@@ -32,11 +32,11 @@ import {
 import { validateTransaction, preflightCheckTag, splitPreflightIssues, preflightApprovalWaived } from "./preflight";
 import type { PreflightContext } from "./preflight-blocking";
 import { withDocumentLock, DocumentLockBusyError } from "./native/lock";
+import { notePlanBuild } from "./plan/registry";
 import {
   recordDuplicateRetry,
   recordPreflightCatch,
   recordRollback,
-  recordToolCall,
   recordTransaction,
 } from "./metrics";
 
@@ -276,7 +276,6 @@ export async function dispatchTransaction(
       // Recorded as a clean searchable failure; the error names the holder
       // session and document verbatim.
       registry.jobs.complete(transactionId, "failed", { error: err.message, label: "blocked: another session is writing this document" });
-      recordToolCall(tool, Date.now() - t0, { ops: ops.length });
       throw err;
     }
     const unknownOutcome =
@@ -286,7 +285,6 @@ export async function dispatchTransaction(
     if (unknownOutcome) {
       const msg = err instanceof Error ? err.message : String(err);
       registry.jobs.complete(transactionId, "timed-out", { error: msg, label: "awaiting late-result reconciliation" });
-      recordToolCall(tool, Date.now() - t0, { ops: ops.length });
       // The cancel was already sent best-effort by the session; surface the
       // reconcile-first path, not a plain "failed".
       throw new Error(
@@ -296,17 +294,25 @@ export async function dispatchTransaction(
       );
     }
     registry.jobs.complete(transactionId, "failed", { error: err instanceof Error ? err.message : String(err) });
-    recordToolCall(tool, Date.now() - t0, { ops: ops.length });
     throw err;
   }
   const ms = Date.now() - t0;
-  recordToolCall(tool, ms, { ops: ops.length, nodes: result.status === "success" ? result.createdNodes.length + (result.modifiedNodes?.length ?? 0) : 0 });
 
   if (result.status === "success") {
     recordTransaction(
       result.timings
         ? { apply: result.timings.apply, total: result.timings.total, operationCount: ops.length, nodeCount: result.createdNodes.length + (result.modifiedNodes?.length ?? 0) }
         : { total: ms, operationCount: ops.length },
+    );
+    // A plan-bound build that commits binds the plan to the frame it produced
+    // (registry.plan.notePlanBuild). The note records the build — a plan is
+    // deliberately NOT invalidated by using it, so a later rebuild of the same
+    // screen re-resolves the same planId instead of being forced through an
+    // approval bypass that only ever existed because the registry forgot its
+    // plans on restart.
+    notePlanBuild(
+      typeof payload.planId === "string" ? payload.planId : null,
+      result.createdNodes[0]?.figmaNodeId ?? null,
     );
     registry.jobs.complete(
       transactionId,

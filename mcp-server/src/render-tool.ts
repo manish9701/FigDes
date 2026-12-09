@@ -94,6 +94,17 @@ function describe(r: RenderResult): string {
     );
   }
 
+  if (r.capped && r.capped.length > 0) {
+    const reasons: string[] = [];
+    if (r.capped.includes("height")) reasons.push("the 2048px height cap");
+    if (r.capped.includes("byte")) reasons.push("the ~3MB payload cap");
+    if (r.capped.includes("width") && reasons.length === 0) reasons.push("the 2048px width cap");
+    lines.push(
+      `Note: this render was scaled down to fit ${reasons.join(" and ")}, and it was requested at ${r.scale}x native.` +
+        ` If a specific region is unreadable, render that region's own frame instead of fighting the cap.`,
+    );
+  }
+
   if (r.budget.overSoftLimit) {
     lines.push(
       `Warning: the render budget is over its soft limit. Prefer review_design for structural checks, ` +

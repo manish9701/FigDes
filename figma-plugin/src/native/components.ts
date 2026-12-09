@@ -75,7 +75,15 @@ export async function handleComponents(
       await allPages();
       const out: Array<Record<string, unknown>> = [];
       for (const page of figma.root.children) {
-        for (const node of page.findAll((n) => n.type === "COMPONENT" || n.type === "COMPONENT_SET")) {
+        // Type search, not a predicate over every node: findAllWithCriteria
+        // lets Figma skip non-matching subtrees (E6). Older hosts fall back.
+        const found =
+          typeof (page as unknown as { findAllWithCriteria?: unknown }).findAllWithCriteria === "function"
+            ? (page as unknown as { findAllWithCriteria: (q: { types: string[] }) => SceneNode[] }).findAllWithCriteria({
+                types: ["COMPONENT", "COMPONENT_SET"],
+              })
+            : page.findAll((n) => n.type === "COMPONENT" || n.type === "COMPONENT_SET");
+        for (const node of found) {
           const n = node as ComponentNode | ComponentSetNode;
           out.push({
             id: n.id,

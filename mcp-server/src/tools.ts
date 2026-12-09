@@ -32,11 +32,12 @@ import { DesignGuardArgs, ProjectMemoryArgs, designGuardTool, projectMemoryTool 
 import { PlanScreenArgs, planScreenTool } from "./plan/tools";
 import { DesignBriefArgs, designBriefTool } from "./plan/brief";
 import { DesignPipelineArgs, designPipelineTool } from "./pipeline/tools";
-import { projectKey } from "./memory/store";
+import { projectKey, loadMemory } from "./memory/store";
+import { resolveProfile } from "./memory/profiles";
 import { saveSnapshot, listSnapshots, getSnapshot } from "./snapshots/store";
 import { guardMutation, resolveExistingResources } from "./plan/gate";
 import { isPlanShaped, isRecord, resolvePlan } from "./plan/registry";
-import { exoSeedOperations, exoSeedCounts } from "./tokens/exo";
+import { seedOperations, seedCounts } from "./tokens/exo";
 import { ScoreArgs, CritiqueArgs, RefineArgs, DiffArgs, FinalQaArgs, scoreDesignTool, critiqueVisualTool, refineScreenTool, diffDesignTool, finalQaTool } from "./review/workflow";
 import { clients } from "./clients/registry";
 import { exportCode } from "./code/export";
@@ -51,7 +52,6 @@ import {
   recordPreflightCatch,
   recordProvenanceWaiver,
   recordRollback,
-  recordToolCall,
   recordTransaction,
   snapshot as metricsSnapshot,
 } from "./metrics";
@@ -150,6 +150,9 @@ const InspectArgs = z
     depth: z.number().int().min(0).max(8).optional().describe("Levels of children to include. Default 4."),
     includeText: z.boolean().optional().describe("Include text content for TEXT nodes. Default true."),
     budget: z.number().int().min(1).max(2000).optional().describe("Max nodes to serialize. Default 400."),
+    maxChars: z.number().int().min(1000).max(1000000).optional().describe("Character ceiling for the result. Default 120000."),
+    includeVectorData: z.boolean().optional().describe("Include raw vector path data. Default false: structure counts only, which is what keeps one frame from flooding the result."),
+    cursor: z.array(z.number().int().min(0)).max(32).optional().describe("Resume cursor: pass nextCursor from a truncated result to continue instead of re-sending its prefix."),
   })
   .strict();
 
@@ -159,6 +162,9 @@ const FileArgs = z
     depth: z.number().int().min(0).max(6).optional().describe("Depth used for top-level frames. Default 1."),
     includeText: z.boolean().optional(),
     budget: z.number().int().min(1).max(2000).optional().describe("Max nodes to serialize. Default 250."),
+    maxChars: z.number().int().min(1000).max(1000000).optional().describe("Character ceiling, split between the two walks. Default 120000."),
+    includeVectorData: z.boolean().optional().describe("Include raw vector path data. Default false."),
+    cursor: z.array(z.number().int().min(0)).max(32).optional().describe("Resume cursor from a truncated result."),
   })
   .strict();
 
@@ -313,6 +319,13 @@ const SeedExoArgs = z
     reason: z.string().max(400).optional(),
     transactionId: z.string().max(200).optional(),
     themes: z.array(z.string().max(40)).max(8).optional().describe("Extra modes, e.g. ['dark']."),
+    /**
+     * Which project's pack to seed (issue 12). Omitted = resolve from project
+     * memory: an EXO-profile project gets the EXO set, anything else the
+     * neutral core set. The tool kept its old name for compatibility, but the
+     * pack is no longer hardcoded to one product.
+     */
+    project: z.string().max(80).optional().describe("Product profile id (e.g. 'exo'). Omitted = resolve from project memory; no profile = the neutral core pack."),
   })
   .strict();
 
@@ -596,6 +609,48 @@ async function reviewSession(
   minConfidence: "high" | "medium" | "low",
   limit: number,
 ): Promise<ReviewReport> {
+  /**
+   * A verdict is a measurement claim, so it can be refused on scope (defect
+   * fix: the reviewer used to rule over build-mismatch evidence silently).
+   *
+   * On a different-commit plugin pair the rules would run over measurements
+   * taken by another build: the report would name this repository's rule set
+   * while its geometry, contrast and text-fit evidence came from code that is
+   * not this one. When the pair cannot be tied to the same commit, the review
+   * refuses INDETERMINATE with the reason instead of issuing findings it
+   * cannot stand behind — and `unverifiable` still reviews, because nothing
+   * measured contradicts the rules there and the standing annotation plus the
+   * report's own buildAccountability carry the doubt.
+   */
+  const scopeWarn = buildScopeWarning(session);
+  if (scopeWarn?.compatibility === "different-commit") {
+    const refusedTarget = typeof collectArgs.target === "string" ? collectArgs.target : null;
+    return {
+      scope: "no scan was run: the review was refused at the build-compatibility gate",
+      target: refusedTarget,
+      targetName: refusedTarget,
+      reviewedNodes: 0,
+      truncated: false,
+      summary: { total: 0, high: 0, medium: 0, low: 0, critical: 0, byRule: {} },
+      autoFixable: 0,
+      findings: [],
+      scan: { pageLoads: 0, pagesCached: false },
+      verdict: "INDETERMINATE",
+      evidence: {
+        nodesExamined: 0,
+        rulesEvaluated: evaluatedRuleCount(ruleset),
+        rulesEvaluatedNames: evaluatedRuleNames(ruleset),
+        rulesSkipped: 0,
+        truncated: false,
+        scopeIsScreen: false,
+        scopeIsNamedTarget: refusedTarget !== null,
+        reason: "Refused, not failed: " + scopeWarn.note,
+      },
+      howToProceed:
+        "This is not a pass and nothing was examined. Rebuild the plugin from the same commit as the server and reload the panel, then re-run this review against the rebuilt pair.",
+    };
+  }
+
   const raw = (await session.request("collect_metrics", collectArgs)) as MetricsReport;
 
   if (!raw || typeof raw !== "object") {
@@ -817,6 +872,62 @@ export function planProvenanceRefusal(operationCount: number): Record<string, un
   };
 }
 
+export function pickResolvedPlanId(raw: unknown, fileKey?: string | null): string | null {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  const file = fileKey ?? null;
+  const ref = typeof r["planId"] === "string" ? r["planId"] : typeof r["planRef"] === "string" ? r["planRef"] : null;
+  if (ref !== null) return resolvePlan(ref, file) !== null ? ref : null;
+  const inline = r["plan"];
+  if (isRecord(inline)) {
+    const inlineId = inline["planId"];
+    if (typeof inlineId === "string" && inlineId.length > 0 && resolvePlan(inlineId, file) !== null) return inlineId;
+  }
+  const program = r["program"];
+  if (isRecord(program)) {
+    const programId = program["planId"];
+    if (typeof programId === "string" && programId.length > 0 && resolvePlan(programId, file) !== null) return programId;
+  }
+  return null;
+}
+
+/** Root node a native build result named, for the post-build guard (issue 10). */
+function nativeBuildRoot(record: Record<string, unknown>): string | undefined {
+  const firstString = (list: unknown): string | undefined => {
+    if (!Array.isArray(list)) return undefined;
+    for (const item of list) {
+      if (typeof item === "string") return item;
+      if (isRecord(item) && typeof item["id"] === "string") return item["id"];
+    }
+    return undefined;
+  };
+  const nested = record["result"];
+  if (isRecord(nested)) {
+    if (typeof nested["rootId"] === "string") return nested["rootId"];
+    const created = firstString(nested["createdNodeIds"]);
+    if (created !== undefined) return created;
+  }
+  return firstString(record["createdNodeIds"]);
+}
+
+/** Only the guard findings worth reading, so a build result stays small. */
+function compactGuard(guard: unknown): Record<string, unknown> {
+  const g = isRecord(guard) ? guard : {};
+  const findings = Array.isArray(g["findings"]) ? (g["findings"] as Array<Record<string, unknown>>) : [];
+  const notable = findings.filter((f) => f["verdict"] === "FAIL" || f["verdict"] === "WARNING");
+  return {
+    verdict: g["verdict"] ?? "UNKNOWN",
+    stats: g["stats"],
+    findings: notable.slice(0, 8).map((f) => ({
+      rule: f["rule"],
+      verdict: f["verdict"],
+      message: f["message"],
+      ...(typeof f["nextStep"] === "string" ? { nextStep: f["nextStep"] } : {}),
+    })),
+    ...(notable.length > 8 ? { findingsTruncated: notable.length - 8 } : {}),
+  };
+}
+
 /**
  * Enforces the plan-provenance gate for raw mutating calls.
  *
@@ -834,6 +945,9 @@ export function requirePlanProvenance(
   if (hasPlanProvenance(rawArgs, { ...(opts.fileKey !== undefined ? { fileKey: opts.fileKey } : {}) })) return null;
   if (opts.approved === true && typeof opts.reason === "string" && opts.reason.trim().length > 0) {
     recordProvenanceWaiver();
+    // Issue 10: every bypass leaves a reason in the log as well as a counter.
+    // A waiver count alone cannot answer "why was this built unplanned".
+    console.warn(`[provenance] bypass waived: ${opts.reason.trim().slice(0, 300)}`);
     return null;
   }
   const count = Array.isArray(opts.operations) ? opts.operations.length : 0;
@@ -937,8 +1051,50 @@ export const CompareVisualsArgs = z.object({
     .describe("Finding ids reported on the after state. Both sides are needed: without a fresh report, nothing can be verified as resolved."),
 });
 
-export const TOOLS: ToolDefinition[] = [
-  {
+export const RuntimePrimitivesArgs = z
+  .object({
+    category: z.string().max(40).optional().describe("Deprecated alias of kind, kept because its description always promised primitive names: it matches a kind OR a primitive name (e.g. 'text', 'metric', 'statusPill')."),
+    kind: z.enum(["canvas", "region", "content"]).optional().describe("Only primitives of this kind: canvas, region or content."),
+    names: z.array(z.string().max(40)).max(80).optional().describe("Only these primitive names, e.g. ['button','text']. The narrowest filter: use it when you know what you need."),
+    limit: z.number().int().min(1).max(80).optional().describe("Entries per page."),
+    offset: z.number().int().min(0).optional().default(0),
+  })
+  .strict();
+
+/**
+ * The lite tool set (E3), selected with FIGDES_TOOLSET=lite.
+ *
+ * The full listing costs about 25,000 tokens before any work happens. This set
+ * keeps one tool per job in the loop (status, inspect, design system, plan,
+ * build, render, review, edit, guard) plus the ledger check a retry needs, so a
+ * small-context client can still complete the documented workflow. It is a
+ * registration filter only: every tool still exists server-side, and a client
+ * that knows a name can call it once the filter is off.
+ */
+export const LITE_TOOL_NAMES: ReadonlySet<string> = new Set([
+  "figma_status",
+  "inspect_selection",
+  "inspect_file",
+  "inspect_design_system",
+  "figdes_read_context",
+  "plan_screen",
+  "design_brief",
+  "design_pipeline",
+  "design_runtime",
+  "figdes_use_figma",
+  "render_design",
+  "review_design",
+  "audit_design",
+  "critique_visual",
+  "score_design",
+  "final_qa",
+  "modify_design",
+  "edit_screen",
+  "design_guard",
+  "get_job_status",
+]);
+
+export const TOOLS: ToolDefinition[] = [  {
     name: "figma_status",
     title: "Figma connection status",
     description:
@@ -1216,9 +1372,7 @@ export const TOOLS: ToolDefinition[] = [
               : "";
           throw new Error(`Preflight rejected the component edit before contacting Figma: ${first.message} Fix: ${first.fix}${hint}`);
         }
-        const t0 = Date.now();
         const out = (await viaPlugin(session, "update_component", rest)) as Record<string, unknown>;
-        recordToolCall("update_component", Date.now() - t0, { ops: ((rest.operations ?? []) as unknown[]).length });
         // The waived findings stay visible: they ride the result as warnings
         // exactly how the dispatcher surfaces a waived dispatch.
         return {
@@ -1227,10 +1381,7 @@ export const TOOLS: ToolDefinition[] = [
           preflightWarnings: soft.map((i) => `[preflight-waived] ${i.message}`),
         };
       }
-      const t0 = Date.now();
-      const out = await viaPlugin(session, "update_component", rest);
-      recordToolCall("update_component", Date.now() - t0, { ops: ((rest.operations ?? []) as unknown[]).length });
-      return out;
+      return await viaPlugin(session, "update_component", rest);
     },
   },
 
@@ -1250,15 +1401,19 @@ export const TOOLS: ToolDefinition[] = [
 
   {
     name: "seed_exo_system",
-    title: "Create the canonical EXO token set",
+    title: "Create the project's canonical token set",
     description:
-      "Create the exo variable collection and text styles in one idempotent transaction: warm-neutral canvas/surface/text/muted/border, yellow action, green health, warning/error, dark runtime surfaces, the 4px spacing scale, small radii, and the display-to-technical type ramp. Pass themes:['dark'] for a Dark mode that inverts surfaces while intent colours hold. Re-running updates values in place instead of duplicating names. Run once per file before building screens, then reference tokens by name (exo/surface) instead of hardcoding hex - fills and strokes written as token names are bound automatically.",
+      "Create the active project's design tokens in one idempotent transaction. An EXO-profile project gets the exo collection and type ramp (warm-neutral surfaces, yellow action, green health, dark runtime, 4px spacing, small radii). Any other project gets the neutral core pack instead (semantic color/* tokens, a 4px spacing scale, 4/8/12/16 radii, a core type ramp) - the seed is not tied to one product. Pass project to choose explicitly, or themes:['dark'] for a Dark mode that inverts surfaces while intent colours hold. Re-running updates values in place instead of duplicating names. Run once per file before building screens, then reference tokens by name instead of hardcoding hex - fills and strokes written as token names are bound automatically.",
     inputSchema: SeedExoArgs,
     handler: async (args, registry) => {
       const parsed = SeedExoArgs.parse(args ?? {});
       const session = registry.resolve(parsed.sessionId);
-      const operations = exoSeedOperations({ ...(parsed.themes !== undefined ? { themes: parsed.themes } : {}) });
-      const counts = exoSeedCounts();
+      // Which pack: the explicit project, else what this file's memory records.
+      const { memory } = loadMemory(projectKey(session.fileKey, session.fileName));
+      const profile = resolveProfile({ memory, explicit: parsed.project });
+      const packId = profile.product ?? "core";
+      const operations = seedOperations(packId, { ...(parsed.themes !== undefined ? { themes: parsed.themes } : {}) });
+      const counts = seedCounts(packId);
 
       // Seeding redefines values file-wide when the names already exist, so it
       // goes through the same gate as any other global change.
@@ -1356,12 +1511,40 @@ export const TOOLS: ToolDefinition[] = [
     name: "runtime_primitives",
     title: "List the design runtime primitives",
     description:
-      "List every primitive design_runtime accepts: its kind, description, the exact arguments it takes (name, type, accepted values) and a worked example call. Call this before writing a program rather than guessing argument names — an unrecognised argument is rejected, and this is where the accepted set is defined.",
-    inputSchema: z.object({}).strict(),
-    handler: async () => ({
-      note: "These are the complete vocabulary, and each entry carries the exact arguments it accepts. There is no eval path; nothing is executed as code.",
-      primitives: runtimeCatalogue(),
-    }),
+      "List the primitives design_runtime accepts: kind, description, the exact arguments each takes (name, type, accepted values) and a worked example call. Call this before writing a program rather than guessing argument names — an unrecognised argument is rejected, and this is where the accepted set is defined. Whole-catalogue responses are large, so pass names (exact primitives, e.g. ['button','text']), kind (canvas/region/content) and/or limit+offset to page: the response carries total and next.offset so every entry stays reachable, and repeated argument blocks are hoisted into commonArgs and referenced as args:{ref,count}.",
+    inputSchema: z
+      .object({
+        category: z.string().max(40).optional().describe("Deprecated alias of kind; also matches a primitive name."),
+        kind: z.enum(["canvas", "region", "content"]).optional().describe("Only primitives of this kind."),
+        names: z.array(z.string().max(40)).max(80).optional().describe("Only these primitive names, e.g. ['button','text']."),
+        limit: z.number().int().min(1).max(80).optional().describe("Entries per page. Omit for the full list."),
+        offset: z.number().int().min(0).optional().default(0).describe("Entries to skip. Read next.offset from the response to turn the page."),
+      })
+      .strict(),
+    handler: async (args) => {
+      const parsed = RuntimePrimitivesArgs.parse(args ?? {});
+      // offset defaults to 0 so the paged-object form is always taken here,
+      // even on a bare call; the array form is reserved for direct callers.
+      const page = runtimeCatalogue({
+        ...(parsed.category !== undefined ? { category: parsed.category } : {}),
+        ...(parsed.kind !== undefined ? { kind: parsed.kind } : {}),
+        ...(parsed.names !== undefined ? { names: parsed.names } : {}),
+        ...(parsed.limit !== undefined ? { limit: parsed.limit } : {}),
+        offset: parsed.offset ?? 0,
+      }) as { primitives: unknown[]; total: number; next: { offset: number } | null; commonArgs?: Record<string, unknown[]> };
+      return {
+        note: "These are the complete vocabulary, and each entry carries the exact arguments it accepts. There is no eval path; nothing is executed as code.",
+        primitives: page.primitives,
+        total: page.total,
+        next: page.next,
+        ...(page.commonArgs !== undefined
+          ? { commonArgs: page.commonArgs, commonArgsNote: "An entry whose args is {ref, count} shares the argument list stored under commonArgs[ref]." }
+          : {}),
+        ...(parsed.category !== undefined || parsed.kind !== undefined || parsed.names !== undefined || parsed.limit !== undefined
+          ? { hint: "Omit every filter and limit for the full catalogue in one response." }
+          : {}),
+      };
+    },
   },
 
   {
@@ -1747,7 +1930,7 @@ inputSchema: CompileArgs,
     name: "figdes_use_figma",
     title: "Native Composition Execution",
     description:
-      "Execute JavaScript directly in the Figma Plugin API context. This is the primary builder for composition-led screens, and it bypasses design intelligence entirely (no decision classification, no composition hints, no build-time product guard) — for new screens, plan first with plan_screen or design_pipeline and run design_guard(inspect:true) on the built frame afterwards. The script receives the real figma API plus a high-level figdes builder (stack/frame/text/rect/ellipse/vector/connect/instance) that handles font loading, auto-layout ordering, sizing and native geometry. Prefer figdes for construction and raw figma for advanced API work. Return rootId/createdNodeIds/mutatedNodeIds. Optional renderAfter='first-created' or 'explicit' turns the same call into a build + visual evidence checkpoint. Native writes are transactional and serialized per session; timeout is an execution watchdog that waits for an in-flight script to settle before rollback, preventing late mutations.",
+      "Execute JavaScript directly in the Figma Plugin API context. This is the primary builder for composition-led screens, and it bypasses design intelligence entirely (no decision classification, no composition hints, no build-time product guard) — for new screens, plan first with plan_screen or design_pipeline and run design_guard(inspect:true) on the built frame afterwards. The script receives the real figma API plus a high-level figdes builder: construction helpers stack/frame/text/rect/ellipse/line/vector/component/instance/connect already answer Figma's pushing-order footguns; the composition helpers label/button/titledFrame/icon/dotGrid give the same treatment to common parts (figdes.icon name is a built-in 16x16 filled-path registry: dot, check, close, plus, minus, arrowRight, arrowLeft, arrowUp, arrowDown, caretUp, caretDown, caretLeft, caretRight, warning). figdes.issues() reports every repair the builder made (sizing fallbacks, unusable vector data) instead of swallowing them, layout sizing (widthSizing/heightSizing FILL/HUG) is context-checked, and vector paths are normalised (relative commands, shorthands, arcs) before Figma sees them. Prefer figdes for construction and raw figma for advanced API work. Return rootId/createdNodeIds/mutatedNodeIds. Mutating scripts default to renderAfter='auto' — the built node is rendered and returned with the result; pass 'none' to defer, or 'explicit' with renderNodeId. Failing scripts roll back unless partialCommit:true keeps the completed prefix as transaction-partial work with exact created ids. Native writes are transactional and serialized per session; timeout is an execution watchdog that waits for an in-flight script to settle before rollback, preventing late mutations.",
     inputSchema: UseFigmaArgs,
     handler: async (args, registry) => {
       // Issue #26: the provenance markers (and the explicit approved+reason
@@ -1775,7 +1958,37 @@ inputSchema: CompileArgs,
         operations: [{ type: "native-script" }],
       });
       if (provenanceGate) return provenanceGate;
-      return figdesUseFigmaHandler(session, parsed);
+      // The wire planId is stripped by the strict script parse above, so the
+      // runner receives it explicitly — a committed native build binds its
+      // plan (registry.plan.notePlanBuild) the same way the semantic path does.
+      const out = await figdesUseFigmaHandler(session, parsed, pickResolvedPlanId(raw, session.fileKey), registry.jobs);
+
+      /**
+       * Issue 10: this is the primary builder, and it bypasses the planner and
+       * the build-time product guard. Rather than leaving the guard as advice
+       * the caller can skip, run it on the frame the build just made and carry
+       * a compact verdict with the result. Inspect-only and dry runs change
+       * nothing, so they are skipped.
+       */
+      if (parsed.readonly === true || parsed.dryRun === true || !out || typeof out !== "object" || Array.isArray(out)) return out;
+      const record = out as Record<string, unknown>;
+      if (record["status"] !== "success") return out;
+      const root = nativeBuildRoot(record);
+      if (root === undefined) return out;
+      let buildGuard: Record<string, unknown>;
+      try {
+        buildGuard = compactGuard(await designGuardTool(session, { inspect: true, target: root }));
+      } catch (err) {
+        buildGuard = { verdict: "NOT RUN", error: err instanceof Error ? err.message : String(err) };
+      }
+      if (Array.isArray(record["content"])) {
+        return {
+          ...record,
+          content: [...(record["content"] as unknown[]), { type: "text", text: `BUILD GUARD: ${JSON.stringify(buildGuard)}` }],
+          buildGuard,
+        };
+      }
+      return { ...record, buildGuard };
     }
   },
 
@@ -1820,16 +2033,20 @@ inputSchema: CompileArgs,
         }
       };
 
-      const render = async (nodeId: string): Promise<{ ok: boolean; data?: string; error?: string; width?: number; height?: number; estimatedTokens?: number }> => {
+      const render = async (nodeId: string): Promise<{ ok: boolean; data?: string; error?: string; width?: number; height?: number; estimatedTokens?: number; format?: string }> => {
         try {
-          const res = (await session.request("render_node", { nodeId, maxWidth: 1024, detail: "low" })) as {
+          // QA renders are latency-bound, not context-bound: JPG at 768px is
+          // the default because the same screen reads at a third of the wire
+          // size (E7). Explicit higher fidelity is still available per call.
+          const res = (await session.request("render_node", { nodeId, maxWidth: 768, detail: "low", format: "jpg" })) as {
             data?: string;
             width?: number;
             height?: number;
             estimatedTokens?: number;
+            format?: string;
           };
           if (!res?.data) return { ok: false, error: "Render returned no image data." };
-          return { ok: true, data: res.data, width: res.width, height: res.height, estimatedTokens: res.estimatedTokens };
+          return { ok: true, data: res.data, width: res.width, height: res.height, estimatedTokens: res.estimatedTokens, format: res.format };
         } catch (err) {
           return { ok: false, error: err instanceof Error ? err.message : String(err) };
         }
@@ -1963,19 +2180,17 @@ inputSchema: CompileArgs,
                 "Measured deltas are evidence, not a verdict. The tool intentionally does not fabricate improved=true; judge the two images yourself.",
               focalOnly: parsed.focalOnly ?? false,
             },
-            null,
-            2,
           ),
         },
       ];
 
       if (beforeRender.ok && beforeRender.data) {
         content.push({ type: "text", text: "BEFORE screenshot" });
-        content.push({ type: "image", data: beforeRender.data, mimeType: "image/png" });
+        content.push({ type: "image", data: beforeRender.data, mimeType: beforeRender.format === "jpg" ? "image/jpeg" : "image/png" });
       }
       if (afterRender.ok && afterRender.data) {
         content.push({ type: "text", text: "AFTER screenshot" });
-        content.push({ type: "image", data: afterRender.data, mimeType: "image/png" });
+        content.push({ type: "image", data: afterRender.data, mimeType: afterRender.format === "jpg" ? "image/jpeg" : "image/png" });
       }
 
       return { content };
@@ -2315,6 +2530,27 @@ inputSchema: ModifyArgs,
           howToProceed: "No ledger record. Pass operations with this transactionId once to dispatch it idempotently.",
         };
       }
+      /**
+       * Resolve the live session for a resume, never the job's recorded id
+       * (issue 3): after a plugin reopen that id is a dead socket. The default
+       * resolution is safe here because the ledger is the source of truth for
+       * what ran, and the file check below refuses a cross-file retarget.
+       */
+      const resumeSession = (): Session => {
+        const session = registry.resolve(parsed.sessionId);
+        const sameFile =
+          job.fileKey !== null && session.fileKey !== null
+            ? job.fileKey === session.fileKey
+            : job.fileKey === null && session.fileKey === null
+              ? job.fileName === "Unknown file" || session.fileName === job.fileName
+              : false;
+        if (!sameFile) {
+          throw new Error(
+            `Transaction ${job.transactionId} ran in "${job.fileName}" (${job.fileKey ?? "local file"}), but the resolved session is "${session.fileName}" (${session.fileKey ?? "local file"}). Pass the sessionId of the file the job ran in; a job is never resumed against a different file.`,
+          );
+        }
+        return session;
+      };
       if (job.state === "committed") {
         const prior = registry.jobs.priorResult(parsed.transactionId);
         return { status: "already-committed", job, result: prior ?? null, howToProceed: "Do not retry: the work already landed. Inspect the created ids from the ledger." };
@@ -2329,7 +2565,7 @@ inputSchema: ModifyArgs,
               "Outcome unknown: call get_job_status again (a late result reconciles automatically), inspect the target subtree for partial work, then pass operations with the SAME transactionId to retry only once you have confirmed what landed. The plugin dedupes by transactionId, so a same-id retry never duplicates a late commit.",
           };
         }
-        const session = registry.resolve(parsed.sessionId ?? job.sessionId);
+        const session = resumeSession();
         // Issue #30 (phase-3 close-out): the retry re-threads the evidence the
         // ledger already holds. When the job carries a planId, the same plan
         // evidence the original dispatch ran under is derived from it; without
@@ -2350,7 +2586,7 @@ inputSchema: ModifyArgs,
         if (!parsed.operations) {
           return { status: "needs-retry-payload", job, howToProceed: "Pass operations with the SAME transactionId to retry safely; preflight runs before Figma is contacted." };
         }
-        const session = registry.resolve(parsed.sessionId ?? job.sessionId);
+        const session = resumeSession();
         // Issue #30 (phase-3 close-out): same evidence as the timed-out branch —
         // stored planId when the original dispatch recorded one, containment-only
         // otherwise + the approval passthrough.

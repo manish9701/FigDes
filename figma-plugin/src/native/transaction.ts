@@ -89,6 +89,32 @@ export function commitNativeTransaction(transactionId?: string): TransactionStat
 }
 
 /**
+ * Commit a transaction whose script FAILED, keeping the work it completed.
+ *
+ * Opt-in (`partialCommit: true`): the default contract on failure is rollback,
+ * because a half-built screen is usually worse than no screen. But some builds
+ * are genuinely resumable — the error is in step 40 of 120 — and an explicit
+ * request to keep the good prefix must be honoured and *labelled*: the status
+ * is "transaction-partial", never "transaction-committed", so a client cannot
+ * mistake a failed script for a verified success. The returned status carries
+ * the mutations that landed, and the caller attaches the error beside it.
+ */
+export function commitPartialNativeTransaction(transactionId?: string): TransactionStatus {
+  const settled = (() => {
+    try {
+      return commitNativeTransaction(transactionId);
+    } catch (err) {
+      // A transaction that never opened (or already closed) has nothing to
+      // keep; surface why instead of silently returning a fabricated success.
+      throw new Error(
+        `Partial commit refused: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  })();
+  return { ...settled, status: "transaction-partial" };
+}
+
+/**
  * Roll back the open transaction, and only the open transaction.
  *
  * A rollback for an unopened, already-committed, or mismatched transaction

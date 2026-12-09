@@ -9,16 +9,61 @@
  *
  * It is intentionally NOT a template library. Composition remains model-led.
  */
+import { toFigmaPathData } from "../../../shared/path";
+
 type AnyNode = any;
 type AnyFigma = any;
 
+/** One recorded builder shortfall, surfaced verbatim by `figdes.issues()`. */
+export interface FigdesIssue {
+  /** Short rule name, e.g. "sizing" or "vector". */
+  rule: string;
+  /** What was attempted, what was done instead, and why. */
+  message: string;
+  /** Node the issue refers to, when it already existed. */
+  nodeId?: string;
+}
+
+/**
+ * Hooks the script runner passes in so every node the builder creates counts
+ * toward the open native transaction's ledger.
+ *
+ * `noteMutation` reads the transaction state itself (see transaction.ts), so a
+ * builder used outside a transaction is simply not counted twice; the hook only
+ * runs while the ledger is open.
+ */
+export interface BuilderHooks {
+  /** Called for every node the builder creates, with the node's id when it is
+   * already known. The runner records created ids as partial-progress
+   * evidence; the transaction ledger counts only while it is open. */
+  noteMutation?: (nodeId?: string) => void;
+}
+
 export interface BuilderOptions {
   name?: string;
+  /**
+   * Semantic role, used as the layer name when no explicit name is given.
+   * Naming nodes from their role is what makes a later review read structure
+   * instead of "Rectangle 214" (issue 11).
+   */
+  role?: string;
   parent?: AnyNode;
   x?: number;
   y?: number;
   width?: number;
   height?: number;
+  /**
+   * How the node sizes along each axis.
+   *
+   * "FILL" grows to the auto-layout parent's free axis and "HUG" shrinks to
+   * the content. Both are only meaningful under an auto-layout — Figma's API
+   * throws outside one. The builder translates: under a plain frame, FILL
+   * adopts the parent's extent (what filling would have resolved to) and
+   * HUG keeps the node's own size, and the repair is recorded as an issue
+   * (see `figdes.issues()`) instead of being swallowed.
+   */
+  widthSizing?: "FIXED" | "HUG" | "FILL";
+  heightSizing?: "FIXED" | "HUG" | "FILL";
   fill?: string | null;
   stroke?: string | null;
   strokeWeight?: number;
@@ -35,8 +80,6 @@ export interface StackOptions extends BuilderOptions {
   padding?: number | { top?: number; right?: number; bottom?: number; left?: number };
   align?: "MIN" | "CENTER" | "MAX" | "SPACE_BETWEEN";
   crossAlign?: "MIN" | "CENTER" | "MAX" | "BASELINE";
-  widthSizing?: "FIXED" | "HUG" | "FILL";
-  heightSizing?: "FIXED" | "HUG" | "FILL";
 }
 
 export interface TextOptions extends BuilderOptions {
@@ -69,23 +112,14 @@ function paint(input: string | null | undefined): any[] {
 
 function setCommon(node: AnyNode, opts: BuilderOptions, figmaApi?: AnyFigma): AnyNode {
   if (opts.name !== undefined) node.name = opts.name;
+  else if (opts.role !== undefined) node.name = opts.role;
 
-  // Top-level Figma nodes default to (0,0). Automatically place an unpositioned
-  // root to the right of existing page content so a new screen never silently
-  // lands underneath the previous screen. Explicit x/y always win.
-  if (figmaApi && !opts.parent && opts.x === undefined && opts.y === undefined) {
-    const page = figmaApi.currentPage;
-    let maxX = 0;
-    for (const child of page.children ?? []) {
-      if (child.id === node.id) continue;
-      maxX = Math.max(maxX, Number(child.x || 0) + Number(child.width || 0));
-    }
-    node.x = maxX + 120;
-    node.y = 0;
-  } else {
-    if (opts.x !== undefined) node.x = opts.x;
-    if (opts.y !== undefined) node.y = opts.y;
-  }
+  // Explicit coordinates always win. An unpositioned root is packed into free
+  // canvas space BELOW, after its final size is known: the old maxX+120
+  // heuristic ignored the vertical axis, so a tall existing frame and a new
+  // one could overlap while both looked "placed" (issue 9).
+  if (opts.x !== undefined) node.x = opts.x;
+  if (opts.y !== undefined) node.y = opts.y;
   if (opts.width !== undefined || opts.height !== undefined) {
     const w = opts.width ?? node.width ?? 1;
     const h = opts.height ?? node.height ?? 1;
@@ -99,8 +133,54 @@ function setCommon(node: AnyNode, opts: BuilderOptions, figmaApi?: AnyFigma): An
   if (opts.visible !== undefined) node.visible = opts.visible;
   if (opts.rotation !== undefined) node.rotation = opts.rotation;
   if (opts.clipsContent !== undefined && "clipsContent" in node) node.clipsContent = opts.clipsContent;
+  if (figmaApi && !opts.parent && opts.x === undefined && opts.y === undefined) {
+    const spot = findFreeSpot(figmaApi.currentPage, node);
+    node.x = spot.x;
+    node.y = spot.y;
+  }
   if (opts.parent) opts.parent.appendChild(node);
   return node;
+}
+
+/**
+ * Free-space finder for an unpositioned root node (issue 9).
+ *
+ * Same packing discipline the semantic runtime uses (right of the content,
+ * then a new row below, then walk right until clear), applied to what is
+ * actually on the page. Pure geometry against page children; explicit x/y
+ * always bypasses it.
+ */
+function findFreeSpot(page: AnyNode, node: AnyNode, gap = 120): { x: number; y: number; reason: string } {
+  const w = Math.max(1, Number(node.width) || 100);
+  const h = Math.max(1, Number(node.height) || 100);
+  const intersects = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): boolean =>
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const rects = ((page.children ?? []) as AnyNode[])
+    .filter((c) => c.id !== node.id && c.visible !== false)
+    .map((c) => ({ x: Number(c.x) || 0, y: Number(c.y) || 0, w: Number(c.width) || 0, h: Number(c.height) || 0 }))
+    .filter((r) => r.w > 0 && r.h > 0);
+  if (rects.length === 0) return { x: 0, y: 0, reason: "empty page" };
+
+  const right = Math.max(...rects.map((r) => r.x + r.w));
+  const bottom = Math.max(...rects.map((r) => r.y + r.h));
+  const candidates = [
+    { x: right + gap, y: 0 },
+    { x: 0, y: bottom + gap },
+  ];
+  for (const c of candidates) {
+    if (!rects.some((r) => intersects({ ...c, w, h }, r))) return { ...c, reason: "free canvas beside existing content" };
+  }
+
+  // Crowded: walk right on the new row until the rectangle is clear. Bounded
+  // so a pathological page cannot loop forever.
+  let x = 0;
+  const y = bottom + gap;
+  for (let guard = 0; guard < 1000; guard++) {
+    const blockers = rects.filter((r) => intersects({ x, y, w, h }, r));
+    if (blockers.length === 0) break;
+    x = Math.max(...blockers.map((r) => r.x + r.w)) + gap;
+  }
+  return { x, y, reason: "walked right to clear existing frames" };
 }
 
 function padding(node: AnyNode, value: StackOptions["padding"]): void {
@@ -112,10 +192,99 @@ function padding(node: AnyNode, value: StackOptions["padding"]): void {
   if (p.left !== undefined) node.paddingLeft = p.left;
 }
 
-function applySizing(node: AnyNode, axis: "horizontal" | "vertical", value: string | undefined): void {
+type SizingIssue = (rule: string, message: string, nodeId?: string) => void;
+
+/**
+ * Applies one axis sizing mode with parent context, instead of blindly setting
+ * `layoutSizingHorizontal`/`layoutSizingVertical`.
+ *
+ * Figma's API throws "only supported on auto-layout" when FILL/HUG lands on a
+ * child of a plain frame — the most common way a hand-written screen script
+ * dies halfway through with several frames already placed. This function:
+ *
+ *   1. validates the value itself (an unknown string would corrupt or throw),
+ *   2. sets FIXED directly (always legal),
+ *   3. sets FILL/HUG directly when the node is inside a real auto-layout parent
+ *      (and is not absolutely positioned, which disables layout sizing),
+ *   4. otherwise applies what the sizing mode *resolves to* instead:
+ *      FILL adopts the parent's inner extent (its size), HUG keeps the node's
+ *      own size — and records a note in `figdes.issues()` so the repair is
+ *      visible evidence, never a silent swallow.
+ */
+function applySizing(
+  node: AnyNode,
+  axis: "horizontal" | "vertical",
+  value: string | undefined,
+  report: SizingIssue,
+): void {
   if (!value) return;
   const prop = axis === "horizontal" ? "layoutSizingHorizontal" : "layoutSizingVertical";
-  try { node[prop] = value; } catch { /* FILL/HUG is legal only in the right parent context. */ }
+  const extentFor = (parent: AnyNode): number => {
+    const extent = axis === "horizontal" ? parent.width : parent.height;
+    return extent === undefined ? NaN : extent;
+  };
+
+  if (value !== "FIXED" && value !== "HUG" && value !== "FILL") {
+    report("sizing", `${prop}: unknown sizing value '${String(value)}'. Use FIXED, HUG or FILL; the assignment was skipped.`);
+    return;
+  }
+
+  const parent = node.parent;
+  const inAutoLayout = parent !== null && parent !== undefined
+    && (parent.type === "PAGE" ? false : parent.layoutMode !== undefined && parent.layoutMode !== "NONE");
+
+  if (value === "FIXED") {
+    try { node[prop] = value; } catch { /* FIXED is always legal; ignore. */ }
+    return;
+  }
+
+  if (inAutoLayout && node.layoutPositioning !== "ABSOLUTE") {
+    // The parent context is real, so the direct assignment is legal. If some
+    // other Figma edge still refuses it (locked node, deleted parent), fall
+    // through to the repair path rather than letting the script die here.
+    try {
+      node[prop] = value;
+      return;
+    } catch {
+      /* fall through to the outside-auto-layout repair below */
+    }
+  }
+
+  if (value === "FILL") {
+    if (parent !== null && parent !== undefined) {
+      const w = extentFor(parent);
+      if (Number.isFinite(w)) {
+        const width = axis === "horizontal" ? Math.max(1, w) : node.width;
+        const height = axis === "vertical" ? Math.max(1, w) : node.height;
+        node.resize(width, height);
+        report(
+          "sizing",
+          `${prop} = FILL on '${node.name}' but its parent '${parent.name ?? parent.type}' is not an auto-layout frame` +
+          ` (Figma only allows FILL/HUG under auto-layout). Applied what filling resolves to instead: the node was` +
+          ` resized to the parent's ${axis === "horizontal" ? "width" : "height"} (${Math.round(Math.max(1, w))}px).`,
+          node.id,
+        );
+        return;
+      }
+    }
+    report(
+      "sizing",
+      `${prop} = FILL on '${node.name}' but the node has no parent yet, so there is nothing to fill.` +
+      " The node kept its current size; append it (or build through figdes helpers) before applying FILL.",
+      node.id,
+    );
+    return;
+  }
+
+  // HUG outside auto-layout: "shrink to content" has no meaning outside a
+  // size-container relationship, so the node keeps its own size and the note
+  // explains why, instead of a throw killing the rest of the script.
+  report(
+    "sizing",
+    `${prop} = HUG on '${node.name}' but ${parent ? `'${parent.name ?? parent.type}' is not an auto-layout frame` : "the node has no parent yet"}.` +
+    " The node kept its own size.",
+    node.id,
+  );
 }
 
 function setAutoLayout(node: AnyNode, opts: StackOptions): void {
@@ -134,8 +303,10 @@ function setAutoLayout(node: AnyNode, opts: StackOptions): void {
   if (opts.align !== undefined) node.primaryAxisAlignItems = opts.align;
   if (opts.crossAlign !== undefined) node.counterAxisAlignItems = opts.crossAlign;
   padding(node, opts.padding);
-  applySizing(node, "horizontal", opts.widthSizing);
-  applySizing(node, "vertical", opts.heightSizing);
+  // widthSizing/heightSizing are NOT applied here. Sizing is a parent-context
+  // call, so every factory applies it after the node has been appended (see
+  // applyOptsSizing in createFigdesBuilder) — and records a note when the
+  // context does not support FILL/HUG instead of letting Figma throw.
 }
 
 function fontStyleForWeight(weight: number | undefined, fallback: string): string {
@@ -187,7 +358,113 @@ function nodeSummary(node: AnyNode): Record<string, unknown> {
   return { id: node.id, type: node.type, name: node.name, x: node.x, y: node.y, width: node.width, height: node.height };
 }
 
-export function createFigdesBuilder(figmaApi: AnyFigma) {
+/**
+ * Built-in 16x16 single-path filled icons (defect: scripts kept inventing
+ * ad-hoc geometry for the same handful of glyphs). Geometry is hand-settled
+ * with straight edges and cubic circles only, because Figma's `vectorPaths`
+ * grammar accepts M/L/C/Q/Z only — no arcs, no lowercase shorthand, no
+ * implicit parameter repetition. `windingRule` allows EVENODD for icons whose
+ * shape carries a cut-out (e.g. the warning triangle's exclamation).
+ */
+const ICON_PATHS: Record<string, { d: string; winding?: "NONZERO" | "EVENODD"; label: string }> = {
+  dot: { label: "filled circle", d: "M8 1C11.866 1 15 4.134 15 8C15 11.866 11.866 15 8 15C4.134 15 1 11.866 1 8C1 4.134 4.134 1 8 1Z" },
+  check: { label: "tick", d: "M3.06 7.94L7.06 11.94L14.06 4.94L11.94 7.06L4.94 14.06L0.94 10.06Z" },
+  close: {
+    label: "cross",
+    d: "M11.94 1.94L14.06 4.06L4.06 14.06L1.94 11.94ZM4.06 1.94L14.06 11.94L11.94 14.06L1.94 4.06Z",
+  },
+  plus: { label: "plus", d: "M3 6.5L13 6.5L13 9.5L3 9.5ZM6.5 3L9.5 3L9.5 13L6.5 13Z" },
+  minus: { label: "minus", d: "M3 6.5L13 6.5L13 9.5L3 9.5Z" },
+  arrowRight: { label: "arrow pointing right", d: "M2 6.5L9.5 6.5L9.5 3L14 8L9.5 13L9.5 9.5L2 9.5Z" },
+  arrowLeft: { label: "arrow pointing left", d: "M14 6.5L6.5 6.5L6.5 3L2 8L6.5 13L6.5 9.5L14 9.5Z" },
+  arrowUp: { label: "arrow pointing up", d: "M6.5 14L6.5 6.5L3 6.5L8 2L13 6.5L9.5 6.5L9.5 14Z" },
+  arrowDown: { label: "arrow pointing down", d: "M6.5 2L9.5 2L9.5 9.5L13 9.5L8 14L3 9.5L6.5 9.5Z" },
+  caretUp: { label: "triangle pointing up", d: "M4 10L12 10L8 5Z" },
+  caretDown: { label: "triangle pointing down", d: "M4 6L12 6L8 11Z" },
+  caretLeft: { label: "triangle pointing left", d: "M10 4L10 12L5 8Z" },
+  caretRight: { label: "triangle pointing right", d: "M6 4L6 12L11 8Z" },
+  warning: {
+    label: "triangle with exclamation",
+    winding: "EVENODD",
+    d: "M8 2L14.5 13.5L1.5 13.5ZM7.4 6.5L8.6 6.5L9 11L7 11ZM7.2 11.8L8.8 11.8L8.8 13.2L7.2 13.2Z",
+  },
+};
+
+export interface ButtonOptions extends StackOptions {
+  text: string;
+  /** Text colour. */
+  textColor?: string;
+  /** Text size. */
+  textSize?: number;
+  /** Text weight (500 Medium default). */
+  weight?: number;
+  /** Optional font family (Inter default). */
+  family?: string;
+  /** Optional named font style (derived from weight by default). */
+  style?: string;
+  lineHeight?: TextOptions["lineHeight"];
+  letterSpacing?: number;
+}
+
+export interface TitledFrameOptions extends StackOptions {
+  /** Header string rendered above the body. */
+  title: string;
+  /** Direction of the body stack (VERTICAL default). */
+  bodyDirection?: "HORIZONTAL" | "VERTICAL";
+  /** Gap inside the body stack. */
+  bodyGap?: number;
+  /** Padding inside the body stack. */
+  bodyPadding?: StackOptions["padding"];
+  /** Title font size. */
+  titleSize?: number;
+}
+
+export interface IconOptions extends BuilderOptions {
+  /** Edge length in px (16 default — the registry's native size). */
+  size?: number;
+}
+
+export interface DotGridOptions extends BuilderOptions {
+  columns?: number;
+  rows?: number;
+  /** Dot diameter in px. */
+  dot?: number;
+  /** Distance between dots in px. */
+  gap?: number;
+  /** Dot colour. */
+  dotColor?: string;
+}
+
+/** Hard ceiling for dot grids: past it the frame is real work to open, render
+ * and inspect, and a guide grid does not need it. The cap trims the grid and
+ * reports the clamp in `figdes.issues()`. */
+const MAX_DOTS = 2500;
+
+export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
+  const figdesIssues: FigdesIssue[] = [];
+  const report = (rule: string, message: string, nodeId?: string): void => {
+    figdesIssues.push(nodeId ? { rule, message, nodeId } : { rule, message });
+  };
+  // Count every node the builder itself creates while a native transaction is
+  // open. The documentchange observer in script.ts only catches raw figma.*
+  // writes and is batched asynchronously; these hooks give the ledger exact,
+  // synchronous counts for builder-driven builds, so a screen script that
+  // creates 25 frames can never report mutations: 0 (defect: a plain
+  // "mutations: 0" next to status success read as "did nothing", and made the
+  // rollback gate trust an empty ledger).
+  const note = (nodeId?: string): void => {
+    if (!hooks?.noteMutation) return;
+    try { hooks.noteMutation(nodeId); } catch { /* counting must never break a build */ }
+  };
+
+  /** Applies the caller's widthSizing/heightSizing after the node is fully in
+   * the tree: Figma refuses FILL/HUG until the node has a real parent, and the
+   * parent context decides whether FILL can be honoured or must be repaired. */
+  const applyOptsSizing = (node: AnyNode, opts: BuilderOptions): void => {
+    if (opts.widthSizing !== undefined) applySizing(node, "horizontal", opts.widthSizing, report);
+    if (opts.heightSizing !== undefined) applySizing(node, "vertical", opts.heightSizing, report);
+  };
+
   const create = (kind: string, opts: BuilderOptions = {}): AnyNode => {
     const node =
       kind === "frame" ? figmaApi.createFrame()
@@ -197,12 +474,14 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
       : kind === "line" ? figmaApi.createLine()
       : kind === "vector" ? figmaApi.createVector()
       : (() => { throw new Error("Unknown FigDes primitive: " + kind); })();
+    note(node.id);
     return setCommon(node, opts, figmaApi);
   };
 
   const frame = (opts: StackOptions = {}): AnyNode => {
     const node = create("frame", opts);
     if (opts.direction) setAutoLayout(node, opts);
+    applyOptsSizing(node, opts);
     return node;
   };
 
@@ -210,9 +489,47 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
     const node = typeof figmaApi.createAutoLayout === "function"
       ? figmaApi.createAutoLayout(opts.direction ?? "VERTICAL")
       : figmaApi.createFrame();
-    setCommon(node, opts);
+    note(node.id);
+    // figmaApi is required here so unpositioned stacks participate in the
+    // automatic rightward root placement, exactly like every other creation.
+    setCommon(node, opts, figmaApi);
     setAutoLayout(node, opts);
+    applyOptsSizing(node, opts);
     return node;
+  };
+
+  /**
+   * One local text style per font signature, created on first use.
+   *
+   * A file with 490 text nodes and zero styles cannot be restyled globally,
+   * which is the drift issue 11 measured. Styles are created only when the
+   * host exposes the API (feature-detected, so the test harness and older
+   * hosts are unaffected), reused by name afterwards, and cached per file
+   * because `getLocalTextStylesAsync` is a document scan.
+   */
+  const textStyleCache = new Map<string, AnyNode | null>();
+  const ensureTextStyle = async (family: string, style: string, size: number, lineHeight: TextOptions["lineHeight"]): Promise<AnyNode | null> => {
+    if (typeof figmaApi.getLocalTextStylesAsync !== "function" || typeof figmaApi.createTextStyle !== "function") return null;
+    const key = `${family}|${style}|${size}|${JSON.stringify(lineHeight ?? null)}`;
+    if (textStyleCache.has(key)) return textStyleCache.get(key) ?? null;
+    const name = `FigDes/${family}/${style}/${size}`;
+    try {
+      const existing = (await figmaApi.getLocalTextStylesAsync()) as AnyNode[];
+      let found = existing.find((s) => s.name === name);
+      if (!found) {
+        found = figmaApi.createTextStyle();
+        found.name = name;
+        found.fontName = { family, style };
+        found.fontSize = size;
+        if (lineHeight !== undefined) found.lineHeight = safeLineHeight(lineHeight);
+      }
+      textStyleCache.set(key, found);
+      return found;
+    } catch {
+      // Binding a style is an improvement, never a build failure.
+      textStyleCache.set(key, null);
+      return null;
+    }
   };
 
   const text = async (opts: TextOptions): Promise<AnyNode> => {
@@ -220,6 +537,7 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
     const style = opts.style ?? fontStyleForWeight(opts.weight, "Regular");
     await ensureFont(figmaApi, family, style);
     const node = figmaApi.createText();
+    note(node.id);
     if (opts.parent) opts.parent.appendChild(node);
     node.fontName = { family, style };
     node.fontSize = opts.size ?? 16;
@@ -230,17 +548,56 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
     if (opts.autoResize !== undefined) node.textAutoResize = opts.autoResize;
     if (opts.width !== undefined) node.resize(opts.width, Math.max(1, node.height));
     node.characters = opts.text;
+    // A text layer's own words are its role: "Sign out", not "Text 14".
+    if (opts.name === undefined && opts.role === undefined) node.name = opts.text.trim().slice(0, 48) || "Text";
+    const textStyle = await ensureTextStyle(family, style, node.fontSize as number, opts.lineHeight);
+    if (textStyle) {
+      try {
+        if (typeof node.setTextStyleIdAsync === "function") await node.setTextStyleIdAsync(textStyle.id);
+        else node.textStyleId = textStyle.id;
+      } catch {
+        /* keep the raw font settings */
+      }
+    }
     setCommon(node, { ...opts, width: undefined, height: undefined, parent: undefined }, figmaApi);
+    applyOptsSizing(node, opts);
     return node;
   };
 
-  const rect = (opts: BuilderOptions = {}) => create("rect", opts);
-  const ellipse = (opts: BuilderOptions = {}) => create("ellipse", opts);
-  const line = (opts: BuilderOptions = {}) => create("line", opts);
+  const rect = (opts: BuilderOptions = {}) => { const node = create("rect", opts); applyOptsSizing(node, opts); return node; };
+  const ellipse = (opts: BuilderOptions = {}) => { const node = create("ellipse", opts); applyOptsSizing(node, opts); return node; };
+  const line = (opts: BuilderOptions = {}) => { const node = create("line", opts); applyOptsSizing(node, opts); return node; };
 
   const vector = (pathData: string, opts: BuilderOptions = {}) => {
     const node = create("vector", opts);
-    node.vectorPaths = [{ windingRule: "NONZERO", data: pathData }];
+    let data: string;
+    try {
+      // Normalise before assigning: Figma's vectorPaths grammar accepts only
+      // absolute M/L/C/Q/Z, while scripts legitimately arrive with relative
+      // commands, H/V/S/T shorthand, implicit repeats or arcs. Flattening here
+      // turns those into Figma-legal cubics instead of Figma's bare
+      // "Invalid command" failure after the node was already created.
+      data = toFigmaPathData(pathData);
+    } catch (err) {
+      // The path never reached Figma. The (empty) vector node is valid, the
+      // rest of the script keeps its frames, and the shortfall is visible
+      // evidence in figdes.issues() rather than a half-crashed build.
+      const detail = err instanceof Error ? err.message : String(err);
+      report("vector", `Vector '${opts.name ?? node.name}': path data could not be normalised (${detail}). The node was created without geometry.`);
+      return node;
+    }
+    try {
+      node.vectorPaths = [{ windingRule: "NONZERO", data }];
+    } catch (err) {
+      // Figma can still refuse well-formed state (e.g. coordinates outside its
+      // accepted range). Same contract: keep the build, name the refusal.
+      const detail = err instanceof Error ? err.message : String(err);
+      report("vector", `Vector '${opts.name ?? node.name}': Figma refused the path data (${detail}). The node was created without geometry.`);
+      return node;
+    }
+    // Applied after the paths land: assigning vectorPaths rescales the node to
+    // the path's bounds, which would silently undo any earlier sizing.
+    applyOptsSizing(node, opts);
     return node;
   };
 
@@ -250,8 +607,8 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
     sizing?: { horizontal?: "FIXED" | "HUG" | "FILL"; vertical?: "FIXED" | "HUG" | "FILL" },
   ) => {
     parent.appendChild(child);
-    if (sizing?.horizontal) applySizing(child, "horizontal", sizing.horizontal);
-    if (sizing?.vertical) applySizing(child, "vertical", sizing.vertical);
+    if (sizing?.horizontal) applySizing(child, "horizontal", sizing.horizontal, report);
+    if (sizing?.vertical) applySizing(child, "vertical", sizing.vertical, report);
     return child;
   };
 
@@ -259,14 +616,16 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
   const fill = (node: AnyNode, value: string | null) => { node.fills = paint(value); return node; };
   const stroke = (node: AnyNode, value: string | null, weight = 1) => { node.strokes = paint(value); node.strokeWeight = weight; return node; };
   const radius = (node: AnyNode, value: number) => { if ("cornerRadius" in node) node.cornerRadius = value; return node; };
-  const component = (opts: BuilderOptions = {}) => create("component", opts);
+  const component = (opts: BuilderOptions = {}) => { const node = create("component", opts); applyOptsSizing(node, opts); return node; };
 
   const instance = async (componentId: string, opts: BuilderOptions = {}) => {
     const componentNode = await figmaApi.getNodeByIdAsync(componentId);
     if (!componentNode || componentNode.type !== "COMPONENT") {
       throw new Error("FigDes instance: " + componentId + " is not a local COMPONENT. Resolve the component first.");
     }
-    return setCommon(componentNode.createInstance(), opts, figmaApi);
+    const node = componentNode.createInstance();
+    note(node.id);
+    return setCommon(node, opts, figmaApi);
   };
 
   const connect = (
@@ -283,6 +642,7 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
     const y2 = b.y + b.height / 2;
     const parent = opts.parent ?? figmaApi.currentPage;
     const lineNode = figmaApi.createLine();
+    note(lineNode.id);
     // Append FIRST, then position in parent-local coordinates. Setting x/y
     // before append leaves absolute values reinterpreted as parent-local,
     // which parks every connector far outside its field (live defect: four
@@ -307,9 +667,146 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
       if (key === "fill") node.fills = paint(value as string | null);
       else if (key === "stroke") node.strokes = paint(value as string | null);
       else if (key === "radius" && "cornerRadius" in node) node.cornerRadius = value;
+      // Sizing modes are parent-context calls, not raw assignments: routing
+      // them through applySizing repairs (and notes) the common throw that
+      // Figma raises when FILL/HUG lands outside an auto-layout parent.
+      else if (key === "layoutSizingHorizontal") applySizing(node, "horizontal", String(value), report);
+      else if (key === "layoutSizingVertical") applySizing(node, "vertical", String(value), report);
       else (node as any)[key] = value;
     }
     return node;
+  };
+
+  /** Small muted supporting copy: size 13, weight 500, calm grey — all
+   * overridable. A convenience preset, not a theme. */
+  const label = (opts: Partial<TextOptions> & { text: string }) =>
+    text({ size: 13, weight: 500, fill: "#6F716A", ...opts });
+
+  /** Composed button: auto-layout pill with centred text. Dark surface and
+   * white label by default, matching the repo's primary component language.
+   * Returns the button frame; the text is its child. */
+  const button = async (opts: ButtonOptions) => {
+    const node = stack({
+      ...opts,
+      name: opts.name ?? "Button",
+      direction: opts.direction ?? "HORIZONTAL",
+      gap: opts.gap ?? 8,
+      padding: opts.padding ?? { top: 10, right: 18, bottom: 10, left: 18 },
+      align: opts.align ?? "CENTER",
+      crossAlign: opts.crossAlign ?? "CENTER",
+      radius: opts.radius ?? 8,
+      fill: opts.fill ?? "#242521",
+    });
+    const textNode = await text({
+      text: opts.text,
+      parent: node,
+      size: opts.textSize ?? 14,
+      weight: opts.weight ?? 500,
+      family: opts.family,
+      style: opts.style,
+      lineHeight: opts.lineHeight,
+      letterSpacing: opts.letterSpacing,
+      fill: opts.textColor ?? "#FFFFFF",
+    });
+    textNode.name = "Label";
+    return node;
+  };
+
+  /** Card with a header: outer auto-layout, title text, body stack for the
+   * caller's content. Returns the parts; append into `body`. */
+  const titledFrame = async (opts: TitledFrameOptions) => {
+    const frame = stack({
+      ...opts,
+      name: opts.name ?? opts.title,
+      direction: opts.direction ?? "VERTICAL",
+      gap: opts.gap ?? 12,
+      padding: opts.padding ?? 0,
+      radius: opts.radius ?? 12,
+      fill: opts.fill ?? "#FFFFFF",
+      stroke: opts.stroke ?? "#D9D8D0",
+      strokeWeight: opts.strokeWeight ?? 1,
+    });
+    const title = await text({
+      text: opts.title,
+      parent: frame,
+      size: opts.titleSize ?? 14,
+      weight: 600,
+      fill: "#242521",
+    });
+    title.name = "Title";
+    const body = stack({
+      name: "Body",
+      parent: frame,
+      direction: opts.bodyDirection ?? "VERTICAL",
+      gap: opts.bodyGap ?? 8,
+      padding: opts.bodyPadding,
+      fill: null,
+    });
+    return { frame, title, body };
+  };
+
+  /** Built-in registered icon as a filled vector (16x16 by default). Unknown
+   * names throw with the full list, because a silently blank icon is worse
+   * than a loud one. */
+  const icon = (name: string, opts: IconOptions = {}) => {
+    const def = ICON_PATHS[name];
+    if (!def) {
+      throw new Error("Unknown FigDes icon '" + name + "'. Known icons: " + Object.keys(ICON_PATHS).join(", ") + ".");
+    }
+    const node = create("vector", { ...opts, fill: opts.fill ?? "#242521" });
+    const size = Math.max(1, opts.size ?? 16);
+    const width = Math.max(1, opts.width ?? size);
+    const height = Math.max(1, opts.height ?? size);
+    node.vectorPaths = [{ windingRule: def.winding ?? "NONZERO", data: def.d }];
+    // Resizing after assignment scales the path to the requested box; the
+    // registry geometry stays 16x16 so every size renders proportionally.
+    node.resize(width, height);
+    node.name = name;
+    return node;
+  };
+
+  /** Dot grid backed by real ellipse children (so exports, hit-testing and
+   * review geometry all see it), capped at MAX_DOTS. */
+  const dotGrid = (opts: DotGridOptions = {}) => {
+    const askedColumns = Math.max(1, Math.floor(opts.columns ?? 12));
+    const askedRows = Math.max(1, Math.floor(opts.rows ?? 8));
+    let columns = askedColumns;
+    let rows = askedRows;
+    if (columns * rows > MAX_DOTS) {
+      columns = Math.min(columns, MAX_DOTS);
+      rows = Math.max(1, Math.min(rows, Math.floor(MAX_DOTS / columns)));
+      report(
+        "dot-grid",
+        `Dot grid requested ${askedColumns}x${askedRows} (${askedColumns * askedRows} dots) but the builder caps a grid at ${MAX_DOTS} dots. Built ${columns}x${rows} (${columns * rows} dots) instead.`,
+      );
+    }
+    const dot = Math.max(1, opts.dot ?? 3);
+    const gap = Math.max(0, opts.gap ?? 12);
+    const grid = create("frame", {
+      name: opts.name ?? "Dot grid",
+      parent: opts.parent,
+      x: opts.x,
+      y: opts.y,
+      width: columns * dot + (columns - 1) * gap,
+      height: rows * dot + (rows - 1) * gap,
+      fill: opts.fill ?? null,
+      clipsContent: false,
+    });
+    const dotFill = opts.dotColor ?? "#B7B7B1";
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < columns; col++) {
+        create("ellipse", {
+          name: "Dot",
+          parent: grid,
+          x: col * (dot + gap),
+          y: row * (dot + gap),
+          width: dot,
+          height: dot,
+          fill: dotFill,
+        });
+      }
+    }
+    return grid;
   };
 
   /** Warm the styles screen scripts almost always use, in the background. */
@@ -332,6 +829,11 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
     vector,
     component,
     instance,
+    label,
+    button,
+    titledFrame,
+    icon,
+    dotGrid,
     append,
     place,
     fill,
@@ -344,6 +846,10 @@ export function createFigdesBuilder(figmaApi: AnyFigma) {
     paint,
     fontStyleForWeight,
     preloadFonts,
+    /** Notes collected during this build: sizing repairs, vector refusals,
+     * dot-grid caps. Never empty-object nonsense — an empty array means the
+     * build genuinely had nothing to report. */
+    issues: () => figdesIssues.slice(),
     summary: nodeSummary,
   };
 }

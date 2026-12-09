@@ -200,7 +200,7 @@ export class ClientRegistry {
     entry.seq = ++this.seq;
   }
 
-  finish(callId: string, status: "ok" | "error", detail = ""): void {
+  finish(callId: string, status: "ok" | "error", detail = "", bytes?: number): void {
     for (const entry of this.entries.values()) {
       const call = entry.active.get(callId);
       if (!call) continue;
@@ -213,7 +213,19 @@ export class ClientRegistry {
       entry.lastStatus = status;
       if (status === "error") entry.errors += 1;
       this.calls += 1;
-      this.log.push({ at: Date.now(), client: entry.display, tool: call.tool, target: call.target, status, ...(detail ? { detail } : {}) });
+      // Cost travels with the activity entry (E8), so the feed answers "what
+      // did that call take" instead of only "what was called".
+      const ms = Date.now() - call.startedAt;
+      this.log.push({
+        at: Date.now(),
+        client: entry.display,
+        tool: call.tool,
+        target: call.target,
+        status,
+        ms,
+        ...(bytes !== undefined ? { bytes } : {}),
+        ...(detail ? { detail } : {}),
+      });
       while (this.log.length > MAX_ACTIVITY) this.log.shift();
       return;
     }

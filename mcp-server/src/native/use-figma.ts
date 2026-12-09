@@ -21,8 +21,10 @@
  */
 import { z } from "zod";
 import { randomUUID } from "node:crypto";
-import { type Session } from "../sessions";
+import { type Session, type JobLedger } from "../sessions";
 import { withSessionLock, withDocumentLock } from "./lock";
+import { notePlanBuild } from "../plan/registry";
+import { recordDuplicateRetry } from "../metrics";
 
 const MAX_SCRIPT_SIZE = 160_000;
 /** Native builds can legitimately take minutes when fonts, components and many nodes are involved. */
@@ -55,10 +57,24 @@ export const UseFigmaArgs = z
      */
     readonly: z.boolean().optional().describe("Inspection only: skip the lock and transaction so reads run concurrently. Mutations are refused."),
     timeoutMs: z.number().int().min(5000).max(300000).optional().describe("Execution watchdog in milliseconds. Default 300000. The plugin waits for an in-flight script to settle before rollback, so timeout never causes a late mutation after rollback."),
-    renderAfter: z.enum(["none", "first-created", "explicit"]).optional().default("none").describe("Render one result after a successful mutating script. Use first-created when the script returns createdNodeIds/rootId; use explicit with renderNodeId."),
-    renderNodeId: z.string().max(200).optional().describe("Node id to render when renderAfter=explicit."),
+    renderAfter: z.enum(["none", "first-created", "explicit", "auto"]).optional().default("none").describe("Render one result after a mutating script. 'auto' (the default for mutating scripts when omitted) renders the node the script named in rootId/createdNodeIds, falling back through created ids if the first candidate cannot be rendered directly. 'first-created' and 'explicit' behave as before; 'none' skips the render entirely."),
+    renderNodeId: z.string().max(200).optional().describe("Node id to render when renderAfter=explicit. A page or document id is refused by the renderer; with fallback on, created ids are tried instead of leaving the build blind."),
     renderMaxWidth: z.number().int().min(256).max(2048).optional().default(1024),
     renderDetail: z.enum(["low", "high"]).optional().default("low"),
+    /**
+     * Opt-in: a FAILING mutating script can keep its completed prefix as
+     * committed work instead of rolling it back. The result is labelled
+     * "transaction-partial" (never "committed") and reports the failure, the
+     * created node ids and the issues, so a fix-loop can resume from evidence.
+     */
+    partialCommit: z.boolean().optional().describe("When the script fails, keep the completed prefix (status transaction-partial, exact created ids reported) instead of rolling everything back. Default is full rollback."),
+    /**
+     * Idempotency key (issue 2): the primary builder used to mint its own id,
+     * so a client told to "retry with the SAME transactionId" had no way to do
+     * it. Re-sending a terminal transaction returns the original result
+     * instead of creating the same nodes twice.
+     */
+    transactionId: z.string().max(200).optional().describe("Idempotency key for this build. Re-sending after a timeout or disconnect returns the recorded outcome instead of duplicating nodes. Reuse the id the server reported; never mint a new one for a retry."),
     /**
      * Issue #26 channels, declared so strict clients stop stripping them
      * before the provenance gate can read them. The handlers still read the
@@ -153,13 +169,17 @@ function candidateRenderNode(result: FigmaScriptResult): string | undefined {
 }
 
 /** Execute model-authored JavaScript against the real Figma Plugin API in the plugin main thread. */
-async function runNativeScript(session: Session, script: string, opts: { readonly?: boolean; timeoutMs?: number } = {}): Promise<FigmaScriptResult> {
+async function runNativeScript(session: Session, script: string, opts: { readonly?: boolean; timeoutMs?: number; partialCommit?: boolean; transactionId?: string } = {}): Promise<FigmaScriptResult> {
   const readonlyMode = opts.readonly === true;
-  const transactionId = "ntx_" + randomUUID();
+  const transactionId = opts.transactionId ?? "ntx_" + randomUUID();
   const startedAt = Date.now();
   const budgetMs = opts.timeoutMs ?? scriptTimeoutMs();
   try {
-    const result = await session.request("execute_figma_script", { script, transactionId, readonly: readonlyMode, timeoutMs: budgetMs }, budgetMs + 5_000);
+    const result = await session.request(
+      "execute_figma_script",
+      { script, transactionId, readonly: readonlyMode, timeoutMs: budgetMs, ...(opts.partialCommit === true ? { partialCommit: true } : {}) },
+      budgetMs + 5_000,
+    );
     if (result && typeof result === "object") return { ...(result as Record<string, unknown>), transactionId, durationMs: Date.now() - startedAt };
     return { status: "success", transactionId, result, durationMs: Date.now() - startedAt };
   } catch (err) {
@@ -167,35 +187,125 @@ async function runNativeScript(session: Session, script: string, opts: { readonl
   }
 }
 
+/**
+ * Ordered render candidates for a script result (defect fix: an explicit
+ * renderNodeId of 0:0 — the page — used to end the render attempt with
+ * "A page cannot be rendered directly", leaving even a successful build with
+ * no visual evidence).
+ *
+ * Candidates are tried in order; a target the renderer refuses as
+ * page/document/unrenderable falls through to the next one, and build-returned
+ * created ids back up whatever the caller passed.
+ */
+function renderCandidates(result: FigmaScriptResult, mode: string, explicitNodeId: string | undefined): string[] {
+  const ids: string[] = [];
+  const push = (v?: string): void => {
+    if (typeof v === "string" && v.length > 0 && !ids.includes(v)) ids.push(v);
+  };
+  if (mode === "explicit") push(explicitNodeId);
+  push(candidateRenderNode(result));
+  const nested = result.result;
+  if (nested && typeof nested === "object") {
+    for (const key of ["createdNodeIds", "affectedNodeIds", "mutatedNodeIds"]) {
+      const list = (nested as Record<string, unknown>)[key];
+      if (!Array.isArray(list)) continue;
+      for (const item of list) {
+        if (typeof item === "string") push(item);
+        else if (item && typeof item === "object") push((item as Record<string, unknown>).id as string);
+      }
+    }
+  }
+  for (const key of ["createdNodeIds", "createdNodes"]) {
+    const list = (result as Record<string, unknown>)[key];
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
+      if (typeof item === "string") push(item);
+      else if (item && typeof item === "object") push((item as Record<string, unknown>).id as string);
+    }
+  }
+  return ids;
+}
+
 async function renderNativeResult(
   session: Session,
   result: FigmaScriptResult,
-  mode: "none" | "first-created" | "explicit",
+  mode: "none" | "first-created" | "explicit" | "auto",
   explicitNodeId: string | undefined,
   maxWidth: number,
   detail: "low" | "high",
 ): Promise<unknown> {
   if (mode === "none") return result;
-  const nodeId = mode === "explicit" ? explicitNodeId : candidateRenderNode(result);
-  if (!nodeId) return { ...result, renderStatus: "not-rendered", renderError: "No render target returned. Return rootId or createdNodeIds, or pass renderNodeId." };
-  try {
-    const render = (await session.request("render_node", { nodeId, maxWidth, detail }, 120_000)) as { data?: string; width?: number; height?: number; estimatedTokens?: number };
-    if (!render?.data) return { ...result, renderStatus: "failed", renderError: "render_node returned no image data.", renderTarget: nodeId };
-    return {
-      content: [
-        { type: "text", text: JSON.stringify({ ...result, renderStatus: "ok", renderTarget: nodeId, imageSize: { width: render.width, height: render.height }, estimatedImageTokens: render.estimatedTokens }, null, 2) },
-        { type: "image", data: render.data, mimeType: "image/png" },
-      ],
-    };
-  } catch (err) {
-    return { ...result, renderStatus: "failed", renderError: message(err), renderTarget: nodeId };
+  const candidates = renderCandidates(result, mode, explicitNodeId);
+  if (candidates.length === 0) {
+    return { ...result, renderStatus: "not-rendered", renderError: "No render target returned. Return rootId or createdNodeIds, or pass renderNodeId." };
   }
+  let lastNodeId = candidates[0]!;
+  let lastError = "";
+  for (const nodeId of candidates) {
+    lastNodeId = nodeId;
+    try {
+      const render = (await session.request("render_node", { nodeId, maxWidth, detail, format: "jpg" }, 120_000)) as { data?: string; width?: number; height?: number; estimatedTokens?: number };
+      if (render?.data) {
+        return {
+          content: [
+            { type: "text", text: JSON.stringify({ ...result, renderStatus: "ok", renderTarget: nodeId, imageSize: { width: render.width, height: render.height }, estimatedImageTokens: render.estimatedTokens }) },
+            { type: "image", data: render.data, mimeType: "image/jpeg" },
+          ],
+        };
+      }
+      lastError = "render_node returned no image data.";
+    } catch (err) {
+      lastError = message(err);
+      // The renderer's own rejections ("A page cannot be rendered directly",
+      // "does not support rendering", "Node not found") mean one target is
+      // unusable, not that the build failed — try the next candidate.
+      if (!/cannot be rendered|does not support rendering|Node not found/i.test(lastError)) break;
+    }
+  }
+  return { ...result, renderStatus: "failed", renderError: lastError, renderTarget: lastNodeId };
 }
 
-export async function figdesUseFigmaHandler(session: Session, args: unknown): Promise<unknown> {
+export async function figdesUseFigmaHandler(session: Session, args: unknown, planIdWire?: string | null, jobs?: JobLedger): Promise<unknown> {
   const parsed = UseFigmaArgs.parse(args ?? {});
   const timeoutMs = parsed.timeoutMs ?? scriptTimeoutMs();
   if (parsed.readonly === true) return runNativeScript(session, parsed.script, { readonly: true, timeoutMs });
+
+  /**
+   * Idempotent retry (issue 2).
+   *
+   * The server's own timeout text tells callers to retry with the SAME
+   * transactionId, but this tool had no transactionId input, so it minted a
+   * fresh id every call and a retry could only ever duplicate the build. With
+   * a caller-supplied id, a terminal success (or a kept partial prefix) is
+   * returned verbatim; an in-flight or unreconciled id is refused exactly the
+   * way the semantic dispatcher refuses it.
+   */
+  const transactionId = parsed.transactionId ?? "ntx_" + randomUUID();
+  const ledgered = jobs !== undefined && parsed.transactionId !== undefined;
+  if (ledgered) {
+    const prior = jobs.priorResult(transactionId) as Record<string, unknown> | undefined;
+    const priorStatus = typeof prior?.status === "string" ? prior.status : undefined;
+    if (priorStatus === "success" || priorStatus === "transaction-partial") {
+      recordDuplicateRetry();
+      return {
+        ...prior,
+        duplicateRetry: true,
+        note: `transactionId ${transactionId} already completed; its recorded result is returned unchanged instead of rebuilding (idempotent retry).`,
+      };
+    }
+    const existing = jobs.get(transactionId);
+    if (existing && (existing.state === "queued" || existing.state === "preflight" || existing.state === "applying" || existing.state === "verifying")) {
+      throw new Error(
+        `Transaction ${transactionId} is already ${existing.state}. Do not dispatch a duplicate: wait for progress, then call get_job_status with this transactionId.`,
+      );
+    }
+    if (existing && existing.state === "timed-out") {
+      throw new Error(
+        `Transaction ${transactionId} timed out with an unknown outcome and has not reconciled yet. Do NOT retry blindly: call get_job_status with this transactionId first, inspect the target subtree, and retry with the SAME id only once the ledger settles.`,
+      );
+    }
+  }
+
   // A dry run executes mutation-protected: the plugin refuses writes, so
   // nothing is created and the provenance gate stays open for free. Real
   // writes still need a plan channel or an approved+reason justification.
@@ -207,13 +317,52 @@ export async function figdesUseFigmaHandler(session: Session, args: unknown): Pr
       note: "Dry run: the script ran mutation-protected, so nothing was created. Apply for real without dryRun — with a plan channel or approved:true plus a reason.",
     };
   }
+  if (ledgered) {
+    jobs.begin({ transactionId, tool: "native_design", session, operationCount: 1, ...(planIdWire ? { planId: planIdWire } : {}) });
+    jobs.update(transactionId, { state: "applying", label: "native script applying" });
+  }
   // Session lock serialises this session's own scripts (spec §36); the
   // document lock above it refuses a *different* session already mutating the
   // same Figma document, which the session lock cannot see (checklist #21).
   // Readonly scripts skipped both from the start and still do.
-  const result = await withSessionLock(session.id, () => withDocumentLock(session, () => runNativeScript(session, parsed.script, { timeoutMs })));
+  const result = await withSessionLock(session.id, () =>
+    withDocumentLock(session, () => runNativeScript(session, parsed.script, { timeoutMs, partialCommit: parsed.partialCommit === true, transactionId })),
+  );
+  if (ledgered) {
+    const status = typeof result.status === "string" ? result.status : "failed";
+    const errorMessage =
+      result.error && typeof result.error === "object" && typeof (result.error as { message?: unknown }).message === "string"
+        ? String((result.error as { message: string }).message)
+        : undefined;
+    const root = candidateRenderNode(result);
+    if (status === "success") {
+      jobs.complete(transactionId, "committed", { done: 1, label: "native script committed", ...(root ? { createdIds: [root] } : {}) }, result);
+    } else if (status === "transaction-partial") {
+      jobs.complete(transactionId, "partial-rollback", { label: "native script kept a partial prefix (partialCommit)", ...(root ? { createdIds: [root] } : {}) }, result);
+    } else if (/timeout|timed out/i.test(errorMessage ?? "")) {
+      jobs.complete(transactionId, "timed-out", { error: errorMessage, label: "awaiting late-result reconciliation" }, result);
+    } else {
+      jobs.complete(transactionId, "rolled-back", { error: errorMessage, label: "native script rolled back; safe to retry with the same id" }, result);
+    }
+  }
+  // A failed run stays failed. "transaction-partial" is a kept prefix, not a
+  // success: it flows to the render step so the caller can SEE what survived,
+  // while the status label carries the failure itself.
   if (result.status === "failed") return result;
-  return renderNativeResult(session, result, parsed.renderAfter ?? "none", parsed.renderNodeId, parsed.renderMaxWidth ?? 1024, parsed.renderDetail ?? "low");
+  // A plan-carrying native build that landed binds the plan (same channel as
+  // the semantic commit path) so later renders, repairs and rebuilds re-resolve
+  // it. Native scripts never record job-ledger rows, so the note here is the
+  // only place the native path marks provenance builds.
+  if (planIdWire) {
+    const root = candidateRenderNode(result) ?? (typeof parsed.renderNodeId === "string" ? parsed.renderNodeId : null);
+    if (root) notePlanBuild(planIdWire, root);
+  }
+  // Mutating scripts render their result by default ('auto'): a
+  // composition-led build that lands is not actually done until it has been
+  // seen, so the default follows the caller returning ids — 'none' is still
+  // honoured when the caller wants to defer the render.
+  const effectiveMode = parsed.renderAfter ?? "auto";
+  return renderNativeResult(session, result, effectiveMode, parsed.renderNodeId, parsed.renderMaxWidth ?? 768, parsed.renderDetail ?? "low");
 }
 /* -------------------------------------------------------------------------- */
 /* Visual inspection                                                           */
@@ -261,14 +410,14 @@ export async function figdesInspectVisualHandler(session: Session, args: unknown
 
   const render = async (nodeId: string): Promise<{ ok: boolean; image?: { data: string; mimeType: string }; error?: string; width?: number; height?: number; estimatedTokens?: number }> => {
     try {
-      const res = (await session.request("render_node", { nodeId, maxWidth: 1024, detail: "low" })) as {
+      const res = (await session.request("render_node", { nodeId, maxWidth: 768, detail: "low", format: "jpg" })) as {
         data?: string;
         width?: number;
         height?: number;
         estimatedTokens?: number;
       };
       if (!res?.data) return { ok: false, error: "Render returned no image data." };
-      return { ok: true, image: { data: res.data, mimeType: "image/png" }, width: res.width, height: res.height, estimatedTokens: res.estimatedTokens };
+      return { ok: true, image: { data: res.data, mimeType: "image/jpeg" }, width: res.width, height: res.height, estimatedTokens: res.estimatedTokens };
     } catch (err) {
       return { ok: false, error: message(err) };
     }
@@ -314,7 +463,7 @@ export async function figdesInspectVisualHandler(session: Session, args: unknown
       : "No screenshot available. Treat structural evidence as provisional and fix the render failure before judging visual quality.",
   };
 
-  const content: Array<Record<string, unknown>> = [{ type: "text", text: JSON.stringify(payload, null, 2) }];
+  const content: Array<Record<string, unknown>> = [{ type: "text", text: JSON.stringify(payload) }];
   if (renderResult.ok && renderResult.image) {
     content.push({ type: "text", text: "SCREENSHOT" });
     content.push({ type: "image", data: renderResult.image.data, mimeType: renderResult.image.mimeType });

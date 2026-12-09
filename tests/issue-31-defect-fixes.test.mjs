@@ -250,6 +250,16 @@ test("helper library: label, button, titledFrame, icon, dotGrid", async () => {
   assert.equal(icon.name, "warning");
   assert.match(icon.vectorPaths[0].data, /^M[\d .,\-]+Z?/);
 
+  // Phosphor bold library: relative/arc SVG data arrives normalised to
+  // Figma's absolute-cubic grammar, scaled to the requested box.
+  for (const name of ["search", "settings", "star", "home", "bell"]) {
+    const glyph = figdes.icon(name, { parent: root, x: 8, y: 8, size: 24 });
+    assert.equal(glyph.name, name);
+    assert.equal(glyph.width, 24);
+    const cmds = (glyph.vectorPaths[0].data.match(/[A-Za-z]/g) ?? []).join("");
+    assert.match(cmds, /^[MLCQZ]+$/, `${name}: only absolute M/L/C/Q/Z survive, got ${cmds.slice(0, 40)}`);
+  }
+
   const grid = figdes.dotGrid({ parent: root, x: 8, y: 200, columns: 4, rows: 3 });
   assert.equal(grid.children.length, 12);
 

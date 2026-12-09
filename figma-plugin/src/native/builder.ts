@@ -10,6 +10,7 @@
  * It is intentionally NOT a template library. Composition remains model-led.
  */
 import { toFigmaPathData } from "../../../shared/path";
+import { PHOSPHOR_ICONS } from "./icons";
 
 type AnyNode = any;
 type AnyFigma = any;
@@ -768,21 +769,27 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     return { frame, title, body };
   };
 
-  /** Built-in registered icon as a filled vector (16x16 by default). Unknown
+  /** Built-in registered icon as a filled vector (Phosphor bold set, 16px by
+   * default; legacy 16x16 glyphs where Phosphor has no equivalent). Unknown
    * names throw with the full list, because a silently blank icon is worse
    * than a loud one. */
   const icon = (name: string, opts: IconOptions = {}) => {
-    const def = ICON_PATHS[name];
-    if (!def) {
-      throw new Error("Unknown FigDes icon '" + name + "'. Known icons: " + Object.keys(ICON_PATHS).join(", ") + ".");
+    const phosphor = PHOSPHOR_ICONS[name];
+    const legacy = ICON_PATHS[name];
+    if (!phosphor && !legacy) {
+      const known = [...new Set([...Object.keys(PHOSPHOR_ICONS), ...Object.keys(ICON_PATHS)])].sort();
+      throw new Error("Unknown FigDes icon '" + name + "'. Known icons: " + known.join(", ") + ".");
     }
     const node = create("vector", { ...opts, fill: opts.fill ?? "#242521" });
     const size = Math.max(1, opts.size ?? 16);
     const width = Math.max(1, opts.width ?? size);
     const height = Math.max(1, opts.height ?? size);
-    node.vectorPaths = [{ windingRule: def.winding ?? "NONZERO", data: def.d }];
+    // Phosphor paths are SVG path data (relative commands, arcs, commas);
+    // normalise to Figma's absolute cubic grammar before assigning.
+    const data = phosphor ? toFigmaPathData(phosphor) : legacy!.d;
+    node.vectorPaths = [{ windingRule: phosphor ? "NONZERO" : (legacy!.winding ?? "NONZERO"), data }];
     // Resizing after assignment scales the path to the requested box; the
-    // registry geometry stays 16x16 so every size renders proportionally.
+    // registry geometry (256 for Phosphor, 16 for legacy) renders proportionally.
     node.resize(width, height);
     node.name = name;
     return node;

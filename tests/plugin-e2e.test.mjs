@@ -318,7 +318,7 @@ test("render_node produces an image through the real plugin", async () => {
 
   const image = data.content?.find((c) => c.type === "image");
   assert.ok(image, "the render came back as an MCP image block");
-  assert.equal(image.mimeType, "image/png");
+  assert.equal(image.mimeType, "image/jpeg");
   assert.ok(image.data.length > 0, "non-empty image data");
 });
 

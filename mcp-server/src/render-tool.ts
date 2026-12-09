@@ -33,11 +33,14 @@ const MIME = { png: "image/png", jpg: "image/jpeg" } as const;
 
 export async function renderDesign(session: Session, args: RenderArgs): Promise<RenderResponse> {
   const startedAt = Date.now();
+  // Cheaper by default (E7): QA renders are latency-bound, not context-bound,
+  // so low detail defaults to JPG at 768px unless the caller asks otherwise.
+  const detail = args.detail ?? "low";
   const result = (await session.request("render_node", {
     nodeId: args.nodeId,
-    maxWidth: args.maxWidth,
-    detail: args.detail,
-    format: args.format,
+    maxWidth: args.maxWidth ?? 768,
+    detail,
+    format: args.format ?? (detail === "high" ? "png" : "jpg"),
   })) as RenderResult;
 
   if (!result || typeof result.data !== "string" || result.data.length === 0) {

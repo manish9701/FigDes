@@ -680,7 +680,7 @@ await check("render_design returns an image block plus cost metadata", async () 
   // That distinction is the whole reason this is affordable.
   const image = data.content?.find((c) => c.type === "image");
   assert.ok(image, `expected an image content block, got: ${JSON.stringify(data.content?.map((c) => c.type))}`);
-  assert.equal(image.mimeType, "image/png");
+  assert.equal(image.mimeType, "image/jpeg");
   assert.ok(image.data.length > 0);
 
   const note = data.content.find((c) => c.type === "text");

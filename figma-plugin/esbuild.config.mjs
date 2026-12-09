@@ -42,7 +42,10 @@ function buildStamp() {
     const sha = execSync("git rev-parse --short=12 HEAD", { cwd: here, stdio: ["ignore", "pipe", "ignore"] })
       .toString()
       .trim();
-    const dirty = execSync("git status --porcelain", { cwd: here, stdio: ["ignore", "pipe", "ignore"] })
+    // Untracked files do not change the bundle, so they must not dirty the
+    // stamp: otherwise any scratch file in the tree makes every build
+    // "-dirty" forever and the connect-time warning cries wolf.
+    const dirty = execSync("git status --porcelain --untracked-files=no", { cwd: here, stdio: ["ignore", "pipe", "ignore"] })
       .toString()
       .trim();
     return dirty ? `${sha}-dirty` : sha;

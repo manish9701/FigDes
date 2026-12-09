@@ -26,7 +26,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 function buildStamp() {
   try {
     const sha = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
-    const dirty = execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).trim();
+    // Untracked files do not change the bundle, so they must not dirty the
+    // stamp (see figma-plugin/esbuild.config.mjs).
+    const dirty = execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], { cwd: root, encoding: "utf8" }).trim();
     return dirty ? `${sha}-dirty` : sha;
   } catch {
     return "unknown";

@@ -115,7 +115,7 @@ test("invisible nodes are skipped", () => {
 });
 
 test("the component name follows the frame", () => {
-  const result = exportCode([FRAME({ name: "exo home v2" })]);
-  assert.equal(result.componentName, "ExoHomeV2");
-  assert.match(result.tsx, /export function ExoHomeV2\(\)/);
+  const result = exportCode([FRAME({ name: "acme home v2" })]);
+  assert.equal(result.componentName, "AcmeHomeV2");
+  assert.match(result.tsx, /export function AcmeHomeV2\(\)/);
 });

@@ -10,10 +10,9 @@
  *      vocabulary, no inferred product archetypes, and a guard run that says
  *      INDETERMINATE with a finding naming the missing profile — never a PASS
  *      borrowed from another product.
- *   3. The product-specific checks still fire when their profile IS active:
- *      explicit `profile: "exo"` makes the EXO truth set veto what it has
- *      always vetoed (the three-card metric wall), and a recorded profile
- *      reaches the guard the same way via project memory.
+ *   3. The core checks fire with no profile at all (the three-card metric
+ *      wall), and a recorded project rule reaches the guard the same way via
+ *      project memory.
  *   4. Artefacts are product-agnostic first-class inputs: an editorial page
  *      plans a reading rhythm, a landing page plans a narrative — neither can
  *      fall back to an admin-console shell.
@@ -77,7 +76,7 @@ test("an unregistered profile record is refused and leaves other projects untouc
       projectMemoryTool(null, {
         project: PROJECT_B,
         action: "record",
-        profile: { product: "exo", domain: "a product pack that is not registered" },
+        profile: { product: "acme", domain: "a product pack that is not registered" },
       }),
     /no product profiles are registered|Unknown project profile/,
   );
@@ -113,7 +112,7 @@ test("core rules activate for every project, and a stored rule adds to them", as
 
   const aGuard = await designGuardTool(null, { project: PROJECT_A, program });
   assert.equal(aGuard.rulesSource.product, null, "A resolved no profile");
-  assert.ok(!aGuard.findings.some((f) => f.rule.startsWith("exo.")), "no product rule fired");
+  assert.ok(aGuard.findings.every((f) => f.rule.startsWith("core.") || f.rule === "illustrations.annotate-readings"), "only core rules and A's own recorded rule fired");
   assert.ok(
     aGuard.findings.some((f) => f.rule === "illustrations.annotate-readings"),
     "A's own recorded rule still runs beside the core set",
@@ -121,9 +120,9 @@ test("core rules activate for every project, and a stored rule adds to them", as
 });
 
 test("a project key seeds no product by default", async () => {
-  const exoKeyed = await read("exo-inventory");
-  assert.equal(exoKeyed.ruleCount, 0, "no profile is registered, so even an exo-named key seeds nothing");
-  assert.equal(exoKeyed.profile, null);
+  const keyed = await read("smoke-inventory");
+  assert.equal(keyed.ruleCount, 0, "no profile is registered, so a bare key seeds nothing");
+  assert.equal(keyed.profile, null);
   const unrelated = await read("inventory");
   assert.equal(unrelated.ruleCount, 0, "an unrelated key seeds nothing");
 });
@@ -168,8 +167,8 @@ test("a general plan takes no product states and no product archetype", () => {
 
   const out = buildPlan({ primaryDecision: "show network topology", availableInformation: ["nodes"] });
   assert.equal(out.designContext.product, "", "a general context carries no product identity");
-  assert.doesNotMatch(out.designContext.brief, /EXO/, "EXO's taste does not travel with a general project");
-  assert.doesNotMatch(out.designContext.brief, /exo\./, "no product anti-pattern ids either");
+  assert.doesNotMatch(out.designContext.brief, /acme/i, "another product's taste does not travel with a general project");
+  assert.ok(!(out.designContext.antiPatterns ?? []).some((a) => /^[a-z]+\./.test(a.id ?? "")), "no borrowed anti-pattern ids either");
 });
 
 test("a general deploy plan uses neutral placement vocabulary", () => {
@@ -182,7 +181,7 @@ test("a general deploy plan uses neutral placement vocabulary", () => {
 
   const placement = plan.regions.find((r) => r.id === "placement");
   assert.ok(placement, "the deploy structure survives — it is a decision shell, not product owned");
-  assert.doesNotMatch(placement.because, /shards?/i, "EXO fleet vocabulary does not enter a general project");
+  assert.doesNotMatch(placement.because, /shards?/i, "fleet vocabulary does not enter a general project");
   assert.match(placement.because, /what is required against what is available/, "the structural content is still stated");
   for (const principle of plan.artDirection?.compositionPrinciples ?? []) {
     assert.doesNotMatch(principle, /shards?/i, "composition principles are product-neutral under no profile");
@@ -214,9 +213,9 @@ test("archetype inference is undefined for a deploy decision with no profile", (
 
 /**
  * The planner and guard lanes isolate profiles (tests 1–5); this lane proves
- * the full pipeline does too. The same EXO brief runs twice: once WITH the
+ * the full pipeline does too. The same brief runs twice: once WITH the
  * explicit `profile` channel (the final guard must count product rules) and
- * once WITHOUT it (the display name "EXO Labs" is descriptive text now, so
+ * once WITHOUT it (the display name "Acme Labs" is descriptive text now, so
  * the run plans general and the final guard must honestly report zero rules).
  * Everything the stub session is not explicitly handed throws, so the lane
  * can never reach the check by accident.
@@ -256,7 +255,7 @@ test("the pipeline's final guard counts the core rules with no product profile",
 
   const briefLeg = (briefExtra) => ({
     brief: {
-      product: "EXO Labs",
+      product: "Acme Labs",
       screen: "Fleet Overview",
       purpose: "See the health of the fleet and decide where to intervene",
       primaryDecision: "monitor fleet health and decide where to intervene",
@@ -269,7 +268,7 @@ test("the pipeline's final guard counts the core rules with no product profile",
 
   const guardOf = (result) => result.trace?.checks?.find((c) => c.id === "product-guard-final");
 
-  // The display name "EXO Labs" is descriptive text: it no longer resolves a
+  // The display name "Acme Labs" is descriptive text: it no longer resolves a
   // product profile, yet the core rules still run at the final guard.
   const withoutProfile = await designPipelineTool(session, registry, briefLeg({}));
   const generalCheck = guardOf(withoutProfile);

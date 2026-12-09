@@ -40,7 +40,7 @@ const refusalCase = (overrides = {}) => ({
   caseId: NEGATIVE_CONTROL,
   status: "GUARD_BLOCKED",
   guardViolations: [
-    { rule: "product", message: "exo.no-generic-saas: contradicts: Avoid generic SaaS dashboard composition. [maxComponents=3]" },
+    { rule: "product", message: "core.no-generic-saas: contradicts: Avoid generic SaaS dashboard composition. [maxComponents=3]" },
   ],
   commit: HEAD_FULL,
   serverBuild: HEAD12,
@@ -213,8 +213,8 @@ test("issue-25 goldens: without a refusal golden the negative control is still u
 test("issue-25 goldens: goldens dry-run writes nothing; --approve writes the refusal golden and leaves PNG cases alone", async () => {
   const dir = await makeLiveDir({
     [`case-${NEGATIVE_CONTROL}.json`]: refusalCase(),
-    "case-exo-configuration.json": {
-      caseId: "exo-configuration",
+    "case-configuration.json": {
+      caseId: "configuration",
       // An absolute shot path keeps the fixture self-contained: the script
       // resolves screenshot references against the repository root.
       screenshotReference: null, // filled in below
@@ -224,22 +224,22 @@ test("issue-25 goldens: goldens dry-run writes nothing; --approve writes the ref
     },
   });
   try {
-    const shotPath = join(dir, "shots", "exo-configuration-r1.png");
+    const shotPath = join(dir, "shots", "configuration-r1.png");
     await mkdir(join(dir, "shots"), { recursive: true });
     await writeFile(shotPath, makePng(8, 8));
-    const pngCase = JSON.parse(await readFile(join(dir, "case-exo-configuration.json"), "utf8"));
+    const pngCase = JSON.parse(await readFile(join(dir, "case-configuration.json"), "utf8"));
     pngCase.screenshotReference = shotPath;
-    await writeFile(join(dir, "case-exo-configuration.json"), JSON.stringify(pngCase, null, 2), "utf8");
+    await writeFile(join(dir, "case-configuration.json"), JSON.stringify(pngCase, null, 2), "utf8");
 
     // A pre-existing reviewed PNG golden, so "the PNG cases are untouched" has
     // something concrete to be measured against.
     await mkdir(join(dir, "goldens"), { recursive: true });
     const goldenPng = makePng(8, 8);
-    const goldenPngPath = join(dir, "goldens", "exo-configuration.png");
-    const goldenMetaPath = join(dir, "goldens", "exo-configuration.json");
+    const goldenPngPath = join(dir, "goldens", "configuration.png");
+    const goldenMetaPath = join(dir, "goldens", "configuration.json");
     await writeFile(goldenPngPath, goldenPng);
     const goldenMeta = {
-      caseId: "exo-configuration",
+      caseId: "configuration",
       signature: { reviewedNodes: 13, findingCount: 0, regionNames: ["head", "form"] },
     };
     const goldenMetaText = `${JSON.stringify(goldenMeta, null, 2)}\n`;
@@ -252,7 +252,7 @@ test("issue-25 goldens: goldens dry-run writes nothing; --approve writes the ref
     assert.ok(!existsSync(refusalGoldenPath), "a dry run must not write the refusal golden");
     assert.deepEqual(
       (await readdir(join(dir, "goldens"))).sort(),
-      ["exo-configuration.json", "exo-configuration.png"],
+      ["configuration.json", "configuration.png"],
       "a dry run must not write the refusal golden",
     );
     assert.equal(Buffer.compare(await readFile(goldenPngPath), goldenPng), 0, "the PNG golden bytes are untouched by a dry run");

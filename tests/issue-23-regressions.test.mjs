@@ -1,5 +1,5 @@
 /**
- * Issue #23 — EXO regression fixtures + the truthful final gate.
+ * Issue #23 — regression fixtures + the truthful final gate.
  *
  * Three things are pinned here, offline and deterministically:
  *
@@ -33,16 +33,16 @@ import { join } from "node:path";
 import {
   OFFLINE_BRIEFS,
   OFFLINE_VIEWPORT,
-  EXO_REGRESSION_FAILURE_CLASSES,
-  EXO_REGRESSION_BRIEFS,
-  EXO_REGRESSION_FIXTURES,
-  EXO_REGRESSION_NEGATIVE_CONTROL_ID,
+  REGRESSION_FAILURE_CLASSES,
+  REGRESSION_BRIEFS,
+  REGRESSION_FIXTURES,
+  REGRESSION_NEGATIVE_CONTROL_ID,
 } from "../mcp-server/dist-test/design/benchmark/offline-briefs.js";
 import {
   BENCHMARKS,
   EXPANDED_BENCHMARKS,
-  EXO_REGRESSION_SUITE_VERSION,
-  EXO_REGRESSION_CASES,
+  REGRESSION_SUITE_VERSION,
+  REGRESSION_CASES,
 } from "../mcp-server/dist-test/design/benchmark/suite.js";
 import {
   evaluateFinalGate,
@@ -218,7 +218,7 @@ const DETECTORS = {
   "sub-wcag-aa-contrast": () => {
     assert.equal(CONTRAST_MIN_NORMAL, 4.5, "the AA normal-text threshold itself is pinned");
     const report = evaluateAccessibility({
-      revisionId: "issue23-exo-regression",
+      revisionId: "issue23-regression",
       texts: [
         { id: "dim-label", content: "Node pressure 84%", size: 12, contrastRatio: 2.9 },
         { id: "ok-label", content: "Node pressure 12%", size: 12, contrastRatio: 7.2 },
@@ -260,32 +260,32 @@ const DETECTORS = {
 
 test("issue 23 fixtures load as new versioned arrays with the frozen lists untouched", () => {
   // New fixture set: four new briefs plus the referenced negative control.
-  assert.equal(EXO_REGRESSION_FIXTURES.length, 5);
-  const ids = EXO_REGRESSION_FIXTURES.map((f) => f.caseId);
+  assert.equal(REGRESSION_FIXTURES.length, 5);
+  const ids = REGRESSION_FIXTURES.map((f) => f.caseId);
   assert.deepEqual(ids, [
-    "exo-regression-topology",
-    "exo-regression-model-selection",
-    "exo-regression-dense-table",
-    "exo-regression-empty-error",
-    EXO_REGRESSION_NEGATIVE_CONTROL_ID,
+    "regression-topology",
+    "regression-model-selection",
+    "regression-dense-table",
+    "regression-empty-error",
+    REGRESSION_NEGATIVE_CONTROL_ID,
   ]);
 
   // The negative control is the v1 OBJECT by reference — never duplicated.
-  const control = EXO_REGRESSION_FIXTURES.find((f) => f.caseId === EXO_REGRESSION_NEGATIVE_CONTROL_ID);
-  const v1Control = OFFLINE_BRIEFS.find((b) => b.caseId === EXO_REGRESSION_NEGATIVE_CONTROL_ID);
+  const control = REGRESSION_FIXTURES.find((f) => f.caseId === REGRESSION_NEGATIVE_CONTROL_ID);
+  const v1Control = OFFLINE_BRIEFS.find((b) => b.caseId === REGRESSION_NEGATIVE_CONTROL_ID);
   assert.ok(v1Control, "the v1 list still carries its negative control");
   assert.ok(control, "the fixture set references the v1 negative control");
   assert.equal(control.brief, v1Control.brief, "the control brief is the v1 brief object itself, not a copy");
   assert.deepEqual(control.failureTargets, []);
 
   // The four new briefs are genuinely NEW: no id reuse from the frozen v1 list.
-  assert.equal(EXO_REGRESSION_BRIEFS.length, 4);
-  for (const fixture of EXO_REGRESSION_BRIEFS) {
+  assert.equal(REGRESSION_BRIEFS.length, 4);
+  for (const fixture of REGRESSION_BRIEFS) {
     assert.ok(!OFFLINE_BRIEFS.some((b) => b.caseId === fixture.caseId), `${fixture.caseId}: must not collide with a v1 case id`);
   }
 
   // Every fixture brief is a full brief the pipeline can plan from.
-  for (const fixture of EXO_REGRESSION_FIXTURES) {
+  for (const fixture of REGRESSION_FIXTURES) {
     for (const field of ["product", "screen", "purpose", "primaryDecision", "primaryAction"]) {
       assert.ok(fixture.brief[field] && fixture.brief[field].length > 0, `${fixture.caseId}: brief.${field} is non-empty`);
     }
@@ -295,20 +295,20 @@ test("issue 23 fixtures load as new versioned arrays with the frozen lists untou
   }
 
   // Failure targets reference only canonical classes, at least one per fixture…
-  assert.equal(EXO_REGRESSION_FAILURE_CLASSES.length, 8);
-  assert.equal(new Set(EXO_REGRESSION_FAILURE_CLASSES).size, 8, "canonical class names are distinct");
-  for (const fixture of EXO_REGRESSION_FIXTURES) {
-    if (fixture.caseId === EXO_REGRESSION_NEGATIVE_CONTROL_ID) continue; // the control has none by design
+  assert.equal(REGRESSION_FAILURE_CLASSES.length, 8);
+  assert.equal(new Set(REGRESSION_FAILURE_CLASSES).size, 8, "canonical class names are distinct");
+  for (const fixture of REGRESSION_FIXTURES) {
+    if (fixture.caseId === REGRESSION_NEGATIVE_CONTROL_ID) continue; // the control has none by design
     assert.ok(fixture.failureTargets.length > 0, `${fixture.caseId}: regression targets declared`);
     for (const target of fixture.failureTargets) {
-      assert.ok(EXO_REGRESSION_FAILURE_CLASSES.includes(target), `${fixture.caseId}: target '${target}' is a canonical class`);
+      assert.ok(REGRESSION_FAILURE_CLASSES.includes(target), `${fixture.caseId}: target '${target}' is a canonical class`);
     }
   }
 
   // …and together the fixture set covers all eight classes.
-  const targeted = new Set(EXO_REGRESSION_FIXTURES.flatMap((f) => f.failureTargets));
+  const targeted = new Set(REGRESSION_FIXTURES.flatMap((f) => f.failureTargets));
   assert.deepEqual(
-    [...EXO_REGRESSION_FAILURE_CLASSES].sort(),
+    [...REGRESSION_FAILURE_CLASSES].sort(),
     [...targeted].sort(),
     "the fixture set must cover every canonical failure class",
   );
@@ -319,15 +319,15 @@ test("issue 23 fixtures load as new versioned arrays with the frozen lists untou
   assert.equal(EXPANDED_BENCHMARKS.length, 8);
 
   // The suite carries the regression cases under its own version, in fixture order.
-  assert.equal(EXO_REGRESSION_SUITE_VERSION, "benchmark-exo-regressions-v1");
-  assert.deepEqual(EXO_REGRESSION_CASES.map((c) => c.id), ids);
+  assert.equal(REGRESSION_SUITE_VERSION, "benchmark-regressions-v1");
+  assert.deepEqual(REGRESSION_CASES.map((c) => c.id), ids);
   assert.deepEqual(
-    EXO_REGRESSION_CASES.map((c) => [c.id, c.decisionKind, c.patternId]),
+    REGRESSION_CASES.map((c) => [c.id, c.decisionKind, c.patternId]),
     [
-      ["exo-regression-topology", "topology", "spatial-topology"],
-      ["exo-regression-model-selection", "configure", "configuration-workbench"],
-      ["exo-regression-dense-table", "explore", "exploration-surface"],
-      ["exo-regression-empty-error", "monitor", "monitoring-instrument"],
+      ["regression-topology", "topology", "spatial-topology"],
+      ["regression-model-selection", "configure", "configuration-workbench"],
+      ["regression-dense-table", "explore", "exploration-surface"],
+      ["regression-empty-error", "monitor", "monitoring-instrument"],
       ["generic-saas-dashboard", "monitor", "monitoring-instrument"],
     ],
   );
@@ -378,11 +378,11 @@ test("healthy type and accessibility evidence produces no findings of the regres
 test("every failure class a fixture targets is detected through the mechanism that reports it", () => {
   const detectors = new Set(Object.keys(DETECTORS));
   assert.deepEqual(
-    [...EXO_REGRESSION_FAILURE_CLASSES].sort(),
+    [...REGRESSION_FAILURE_CLASSES].sort(),
     [...detectors].sort(),
     "the detector set must match the canonical failure classes exactly",
   );
-  for (const fixture of EXO_REGRESSION_FIXTURES) {
+  for (const fixture of REGRESSION_FIXTURES) {
     for (const target of fixture.failureTargets) {
       DETECTORS[target](); // a regression throws with a class-bearing message
     }

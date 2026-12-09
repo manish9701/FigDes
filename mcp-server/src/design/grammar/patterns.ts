@@ -39,7 +39,7 @@ export const VISUAL_PATTERNS: VisualPattern[] = [
     allowedComponents: ["deviceNode", "topologyMap", "statusPill", "connector"],
     relationshipRules: ["Every edge labelled (latency, flow, assignment)", "unlabeled lines are decoration and must go"],
     antiPatterns: ["equal-sized cards", "card grid", "unlabeled connector spaghetti", "boxed node grid"],
-    examples: ["EXO compute topology", "fleet connectivity"],
+    examples: ["Compute topology", "fleet connectivity"],
   },
   {
     id: "monitoring-instrument",

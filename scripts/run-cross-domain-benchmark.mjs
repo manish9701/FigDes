@@ -2,13 +2,13 @@
 /**
  * Cross-domain benchmark runner (GitHub issue #27).
  *
- * Runs the twelve cross-domain fixtures against the real planner and guard
+ * Runs the eleven cross-domain fixtures against the real planner and guard
  * bundles: seven artefact-led domains (editorial, landing, mobile, dataviz,
  * diagram, identity, design-system), the content-led `product-ui` fixture,
  * the two general decision-led fixtures (the deploy flow and the dense ops
  * console) must plan their own compositions under NO product profile, the
- * EXO control must keep its product power inside its profile, and the guard
- * lane must refuse to lend EXO's truth set to a project that did not name it.
+ * A product control must keep its product power inside its profile, and the guard
+ * lane must refuse to lend that truth set to a project that did not name it.
  *
  * Output: artifacts/cross-domain/result.json (the versioned report)
  * Exit:   0 iff the benchmark verdict is PASS; 1 on FAIL; 2 when the

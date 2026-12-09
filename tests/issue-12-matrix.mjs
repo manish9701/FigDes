@@ -419,7 +419,7 @@ export const CASES = [
       });
       const frame = runGuard(rules, {
         source: "live", resolved: true,
-        scope: { id: "287:1173", name: "EXO_HOMEPAGE_V01", type: "FRAME", nodeCount: 86, textCount: 64, screenLevel: true },
+        scope: { id: "287:1173", name: "HOMEPAGE_V01", type: "FRAME", nodeCount: 86, textCount: 64, screenLevel: true },
         nodeNames: Array.from({ length: 86 }, (_, i) => `Layer ${i}`), texts: Array.from({ length: 64 }, (_, i) => `T${i}`),
         components: [{ type: "deviceNode", count: 3 }], composition: "spatial", metrics: { nodes: 86, textNodes: 64 },
       });
@@ -445,7 +445,7 @@ export const CASES = [
     group: "guardrails",
     requirement: "A serious defect outranks twelve minor ones, and twelve identical findings arrive as one grouped finding with its count.",
     run: () => {
-      // Reproduces the live audit of EXO_HARD_TEST_CLUSTER_ROUTING_V03: a file
+      // Reproduces the live audit of HARD_TEST_CLUSTER_ROUTING_V03: a file
       // carrying many repeated design-system notes, plus one genuine defect.
       // `default-layer-name` stands in for the repeated note: it is
       // high-confidence / minor-severity, one finding per node, exactly the
@@ -973,7 +973,7 @@ export const CASES = [
       // The reported layout: the Mac mini's "MEMORY TOO LOW" warning sits on the
       // topology's horizontal route, so it reads as route annotation.
       const nodes = [
-        node({ id: "frame", name: "EXO_HARD_TEST_CLUSTER_ROUTING_V03", type: "FRAME", depth: 0, x: 0, y: 0, w: 1280, h: 900 }),
+        node({ id: "frame", name: "HARD_TEST_CLUSTER_ROUTING_V03", type: "FRAME", depth: 0, x: 0, y: 0, w: 1280, h: 900 }),
         node({ id: "route", parentId: "frame", depth: 1, name: "Vector", type: "VECTOR", x: 120, y: 300, w: 900, h: 2 }),
         node({ id: "warn", parentId: "frame", depth: 1, name: "Memory Warning", type: "TEXT", x: 300, y: 294, w: 160, h: 16, text: { content: "MEMORY TOO LOW", color: "#111111", size: 11, style: "Regular", family: "Inter", styled: true, length: 14 } }),
         // A label that merely sits beside the route must not be reported.

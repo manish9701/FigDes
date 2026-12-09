@@ -40,8 +40,8 @@ import {
   persistDecisionRecordForFile,
 } from "../mcp-server/dist-test/design/decision-record.js";
 
-const TOPOLOGY_CASE = OFFLINE_BRIEFS.find((f) => f.caseId === "exo-compute-topology");
-const MODEL_DETAIL_CASE = OFFLINE_BRIEFS.find((f) => f.caseId === "exo-model-detail");
+const TOPOLOGY_CASE = OFFLINE_BRIEFS.find((f) => f.caseId === "compute-topology");
+const MODEL_DETAIL_CASE = OFFLINE_BRIEFS.find((f) => f.caseId === "model-detail");
 
 /** An offline session with a file identity. Plan mode only measures text, and a failed measure is recorded, never fatal. */
 function sessionFor(fileKey, fileName = "Issue 30.figma") {
@@ -223,12 +223,12 @@ describe("decision-record disk persistence (issue #30)", () => {
       const run = await designPipelineTool(sessionFor("Issue30CaseIdKeyC3"), null, {
         brief: TOPOLOGY_CASE.brief,
         mode: "plan",
-        caseId: "exo-compute-topology",
+        caseId: "compute-topology",
       });
       assert.equal(run.status, "planned");
 
       const stored = JSON.parse(await readFile(join(dir, "issue30caseidkeyc3.json"), "utf8"));
-      assert.equal(stored.caseId, "exo-compute-topology", "the named case identity rides the record");
+      assert.equal(stored.caseId, "compute-topology", "the named case identity rides the record");
     });
   });
 
@@ -250,7 +250,7 @@ describe("decision-record disk persistence (issue #30)", () => {
       await designPipelineTool(sessionFor("Issue30RoundTripCaseF6"), null, {
         brief: TOPOLOGY_CASE.brief,
         mode: "plan",
-        caseId: "exo-model-detail",
+        caseId: "model-detail",
       });
       // A restart: the same file identity reads the record back through the
       // frozen schema — the case identity must survive it.
@@ -259,7 +259,7 @@ describe("decision-record disk persistence (issue #30)", () => {
         mode: "plan",
       });
       assert.ok(second.decisionRecord, "the record is regained");
-      assert.equal(second.decisionRecord.caseId, "exo-model-detail", "the case identity survives the frozen schema");
+      assert.equal(second.decisionRecord.caseId, "model-detail", "the case identity survives the frozen schema");
     });
   });
 });

@@ -1109,7 +1109,7 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
     add(regionId, {
       text: item.text,
       kind: item.kind,
-      // EXO model-fit plans have purpose-built primitives for their two
+      // Model-fit plans have purpose-built primitives for their two
       // structural needs — the fit verdict is a verdict pill and the
       // requires-vs-available fit is a budget bar, not a labelled card. The
       // archetype is what makes this a deployment decision, so no other plan
@@ -1354,7 +1354,7 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
  * the region's real height is known.
  */
 /**
- * The EXO placement primitives a model-fit plan asks for by name.
+ * The placement primitives a model-fit plan asks for by name.
  *
  * The archetype's priority vocabulary ("fit verdict", "requires vs available")
  * is the plan's own words for these two structural needs, so the same phrases
@@ -1362,14 +1362,14 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
  * resource fit becomes a budget bar. Returns null for anything else, so every
  * non-model-fit plan and every unrecognised label is unchanged.
  */
-const EXO_PLACEMENT_PRIMITIVES: Array<[RegExp, string]> = [
+const PLACEMENT_PRIMITIVES: Array<[RegExp, string]> = [
   [/\bfit verdict\b/i, "fitGauge"],
   [/\brequir\w* vs available\b/i, "memoryBudget"],
 ];
 
 function placementPrimitiveFor(label: string, archetype: string | undefined): string | null {
   if (archetype !== "model-fit" && archetype !== "deployment") return null;
-  for (const [pattern, primitive] of EXO_PLACEMENT_PRIMITIVES) {
+  for (const [pattern, primitive] of PLACEMENT_PRIMITIVES) {
     if (pattern.test(label)) return primitive;
   }
   return null;

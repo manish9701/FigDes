@@ -14,7 +14,6 @@ import { VerdictSchema, ProjectProfileRefSchema, ProductRuleSchema, type Product
 import type { MetricsReport } from "../../../shared/protocol";
 import { inferComposition } from "../runtime/layout";
 import { runGuard, snapshotFromIR, decideGuardTarget, metricsFromLiveNodes, type GuardSnapshot } from "./guard";
-import { checkCapabilityTruth, EXO_CAPABILITY_SOURCE, type CapabilityTruthReport } from "./capability-truth";
 import { addNote, coreRules, effectiveRules, loadMemory, notesForPrompt, projectKey, removeNote, rulesForPrompt, saveMemory } from "./store";
 import { PRODUCT_PROFILE_IDS, profileForProduct, resolveProfile } from "./profiles";
 import { buildUnifiedGate, unifiedFromGuardFindings } from "../design/quality/gate-policy";
@@ -58,7 +57,7 @@ export const ProjectMemoryArgs = z
     /**
      * The project design profile (GitHub issue #27): what the product this
      * project designs is, in its own words. `product` must name a registered
-     * profile id (e.g. "exo") — product behaviour applies only through a
+     * profile id — product behaviour applies only through a
      * profile, never through global defaults.
      */
     profile: z.unknown().optional(),
@@ -362,32 +361,26 @@ export async function designGuardTool(session: Session | null, rawArgs: unknown)
 
   /**
    * The capability-truth stage: what the screen *claims*, checked separately
-   * from how it behaves (issue #20, workstream 8). A screen can pass every
-   * design rule and still present unconfirmed features as shipped.
-   *
-   * The stage is profile-scoped (issue #27): the claim registry is EXO's, so
-   * it runs only while the exo profile is active. For any other project the
-   * stage reports NOT EVALUATED with the reason — never silently skipped,
-   * never silently applied to a product whose claims it does not know.
-   * The fold is deliberate: a FAIL here fails the guard verdict, a
-   * WARNING/INDETERMINATE is reported and downgrades an otherwise clean PASS
-   * to WARNING-level truth, but never silently upgrades anything.
+   * from how it behaves. No capability-claim registry is configured in this
+   * build, so the stage always reports NOT EVALUATED with the reason —
+   * never silently skipped, and never silently applied from another
+   * product's claims. The fold below is retained for shape compatibility:
+   * a FAIL would fail the verdict and a WARNING/INDETERMINATE would
+   * downgrade an otherwise clean PASS, but with no registry configured
+   * neither can fire.
    */
-  const registryOwner = profile.spec?.capabilityRegistry ?? null;
-  const capability: CapabilityTruthReport =
-    registryOwner !== null && registryOwner === profile.spec?.id
-      ? checkCapabilityTruth({ texts: snapshot.texts ?? [], nodeNames: snapshot.nodeNames ?? [] })
-      : {
-          verdict: "NOT EVALUATED",
-          findings: [],
-          source: EXO_CAPABILITY_SOURCE,
-          reason:
-            registryOwner === null
-              ? profile.product === null
-                ? "No product profile is resolved for this project, and the capability-claim registry is product-specific; claim integrity was not checked here. Record the project's profile and capabilities to enable it."
-                : `The resolved profile ('${profile.product}') declares no capability-claim registry, so claim integrity was not checked here.`
-              : `The capability-claim registry is owned by the '${registryOwner}' profile and this project resolved to '${profile.product}', so claim integrity was not checked here.`,
-        };
+  const capability: {
+    verdict: "PASS" | "WARNING" | "FAIL" | "INDETERMINATE" | "NOT EVALUATED";
+    findings: Array<{ id: string; severity: string; message: string }>;
+    source: "none";
+    reason: string;
+  } = {
+    verdict: "NOT EVALUATED",
+    findings: [] as Array<{ id: string; severity: string; message: string }>,
+    source: "none" as const,
+    reason:
+      "No capability-claim registry is configured for this project, so claim integrity was not evaluated here. Record the project's own capability claims to enable this check.",
+  };
   let verdict = result.verdict;
   if (capability.verdict === "FAIL" && verdict !== "FAIL") verdict = "FAIL";
   if (

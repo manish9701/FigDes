@@ -84,7 +84,7 @@ test("a deck child past the right/bottom slide edge is a containment violation n
         { kind: "text", id: "t1", text: "Section one", role: "title" },
         // Explicit extents are the one content kind the offline layout cannot
         // shrink to fit: a 2400px-wide instance on a 1920px slide.
-        { kind: "instance", id: "wide", componentId: "EXO-chart", width: 2400, height: 1200 },
+        { kind: "instance", id: "wide", componentId: "Core-chart", width: 2400, height: 1200 },
       ],
     }),
   );
@@ -128,7 +128,7 @@ test("a canvas program with the equivalent out-of-bounds child behaves exactly a
   const compiled = compileIR({
     canvas: { name: "Screen", width: 1440, height: 900, grid: 8, deck: false },
     regions: [{ id: "body", role: "content", width: "fill", height: "fill", children: ["big"] }],
-    content: [{ kind: "instance", id: "big", componentId: "EXO-chart", width: 2400, height: 1200 }],
+    content: [{ kind: "instance", id: "big", componentId: "Core-chart", width: 2400, height: 1200 }],
     tokens: [],
     relations: [],
   });
@@ -175,7 +175,7 @@ test("the deck bounds violation carries the same shape the blocking gate reads",
   const compiled = compileIR(
     deckIR({
       regions: [{ id: "s1", role: "slide", width: "fill", height: "fill", children: ["wide"] }],
-      content: [{ kind: "instance", id: "wide", componentId: "EXO-chart", width: 2400, height: 1200 }],
+      content: [{ kind: "instance", id: "wide", componentId: "Core-chart", width: 2400, height: 1200 }],
     }),
   );
   const containment = compiled.violations.filter((v) => v.rule === "containment");
@@ -198,7 +198,7 @@ test("the render-time exemptions are preserved for decks", () => {
   const compiled = compileIR(
     deckIR({
       regions: [{ id: "s1", role: "slide", width: "fill", height: "fill", children: ["wide"] }],
-      content: [{ kind: "instance", id: "wide", componentId: "EXO-chart", width: 2400, height: 1200 }],
+      content: [{ kind: "instance", id: "wide", componentId: "Core-chart", width: 2400, height: 1200 }],
     }),
   );
 
@@ -229,7 +229,7 @@ test("a declared slide bleed is advisory, applicable, and surfaced as boundsAdvi
       ],
       content: [
         { kind: "text", id: "t1", text: "Section one", role: "title" },
-        { kind: "instance", id: "wide", componentId: "EXO-chart", width: 2400, height: 1200 },
+        { kind: "instance", id: "wide", componentId: "Core-chart", width: 2400, height: 1200 },
       ],
     }),
   );
@@ -256,7 +256,7 @@ test("an undeclared spill stays blocking and produces no boundsAdvisories", () =
   const compiled = compileIR(
     deckIR({
       regions: [{ id: "s1", role: "slide", width: "fill", height: "fill", children: ["wide"] }],
-      content: [{ kind: "instance", id: "wide", componentId: "EXO-chart", width: 2400, height: 1200 }],
+      content: [{ kind: "instance", id: "wide", componentId: "Core-chart", width: 2400, height: 1200 }],
     }),
   );
 
@@ -283,7 +283,7 @@ test("the gate holds end to end through the runtime interpreter", () => {
     regions: [{ fn: "frame", id: "s1", args: { width: "fill", height: "fill" } }],
     content: [
       { fn: "text", id: "t1", parent: "s1", args: { text: "Section one", role: "title" } },
-      { fn: "instance", id: "wide", parent: "s1", args: { componentId: "EXO-chart", width: 2400, height: 1200 } },
+      { fn: "instance", id: "wide", parent: "s1", args: { componentId: "Core-chart", width: 2400, height: 1200 } },
     ],
   });
 

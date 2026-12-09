@@ -6,7 +6,7 @@
   },
   "brief": {
     "id": "brief",
-    "product": "EXO Labs",
+    "product": "Acme Labs",
     "profile": null,
     "screen": "Model Detail",
     "purpose": "Compare a model against the cluster it has to fit",
@@ -512,7 +512,7 @@
         "id": "slot-heading-eyebrow",
         "regionId": "nav",
         "kind": "heading",
-        "label": "EXO Labs",
+        "label": "Acme Labs",
         "primitive": "text",
         "value": null,
         "order": -20,
@@ -622,7 +622,7 @@
       "type": "createText",
       "id": "slot-heading-eyebrow",
       "parent": "nav",
-      "name": "EXO Labs",
+      "name": "Acme Labs",
       "x": 0,
       "y": 0,
       "width": 240

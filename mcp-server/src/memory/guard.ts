@@ -17,7 +17,7 @@
  *   is a FAIL or a WARNING is a product judgement, recorded once when the rule is
  *   written.
  * - **Evidence is reported with every verdict.** "FAIL" alone is unactionable;
- *   "FAIL exo.auto-discovery: matched text 'Connect device'" tells you what to
+ *   "FAIL core.no-chat-as-primary: matched text 'Ask AI'" tells you what to
  *   delete.
  *
  * ## What it can see
@@ -479,7 +479,7 @@ export function runGuard(rules: ProductRule[], snapshot: GuardSnapshot): GuardRe
       // Nothing machine-checkable. Surface the question; do not pretend to pass.
       //
       // This used to push `verdict: "PASS"` and count the rule in `passed`. Five
-      // of the thirteen EXO product truths are manual-only — primary-action-
+      // of the built-in product truths are manual-only — primary-action-
       // dominant, selected-unambiguous, model-fit-context, technical-typography
       // and developer-apis — so a run over a real program returned a top-level
       // PASS on the strength of eight structural checks while having evaluated
@@ -519,7 +519,7 @@ export function runGuard(rules: ProductRule[], snapshot: GuardSnapshot): GuardRe
     // A rule with machine-checkable evidence that all held is still only PARTLY
     // checked when any of its own checks came back manual. Calling that PASS
     // makes the count of manual evaluations decorative — it is the reason the
-    // EXO guard could report a clean run while deferring five of thirteen
+    // guard could report a clean run while deferring several of its
     // truths. INDETERMINATE outranks PASS for the same reason FAIL outranks it.
     const verdict: Verdict =
       breaches.length > 0
@@ -864,7 +864,7 @@ function hueFamilyOf(h: number): string {
  * How many *distinct non-neutral hue families* the resolved style colours form.
  *
  * The monochrome discipline is the product truth the restrained-accent rule
- * states: an exo screen should stay within ~3 accent hue families so the
+ * states: a screen should stay within ~3 accent hue families so the
  * surface reads as one system, not a palette showcase. Counting, precisely:
  *
  *   - every colour the IR exposes through `COLOUR_PROP_KEYS` contributes
@@ -955,7 +955,7 @@ export function snapshotFromIR(ir: {
   /* ------------------------------------------------------------------ */
   //
   // These three exist because `primary-action-dominant`, `technical-typography`
-  // and `selected-unambiguous` were all manual-only, so five of the thirteen EXO
+  // and `selected-unambiguous` were all manual-only, so several built-in
   // truths were reported PASS without ever being evaluated. Each is decidable
   // from the program, so leaving them unevaluated was not caution — it was a gap
   // dressed up as one.
@@ -975,7 +975,7 @@ export function snapshotFromIR(ir: {
    * Strings the product truth names: identifiers, latencies, hashes, addresses.
    *
    * Kept to exactly the four the rule states. An earlier version also matched
-   * byte quantities, which is not what `exo.technical-typography` says — and a
+   * byte quantities, which is not what `core.technical-typography` says — and a
    * check that enforces more than the rule it claims to enforce is the same
    * drift the rule exists to prevent, just with better manners. It fired on the
    * project's own example dashboard (`value: "1.8 TB"`) and the placement map's
@@ -1064,7 +1064,7 @@ export function snapshotFromIR(ir: {
       machineDataInProportionalFace,
       ambiguousSelections,
       // Distinct non-neutral hue families across the resolved style colours
-      // the IR carries — the measure `exo.restrained-accent` states. Live
+      // the IR carries — the measure `core.restrained-accent` states. Live
       // snapshots cannot supply this (colour props do not survive the
       // measurement), so there the rule stays unevaluated rather than guessed.
       hueFamilies: hueFamiliesOf(ir.content),

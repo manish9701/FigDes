@@ -64,7 +64,7 @@ export function extendCritique(input: {
   const extra: ExtendedDimension[] = [
     relationshipClarity(input.links ?? []),
     typographyVoice(input.operations),
-    productCharacter(input.regions, input.composition, input.patternId, input.productName ?? "EXO"),
+    productCharacter(input.regions, input.composition, input.patternId, input.productName ?? "the product"),
     authorship(input.operations, input.regions, genericity.score),
   ];
   if (genericity.blocking) {

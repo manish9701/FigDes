@@ -50,7 +50,7 @@ export const OFFLINE_VIEWPORT: { width: number; height: number } = { width: 1440
 
 export const OFFLINE_BRIEFS: OfflineCaseBrief[] = [
   {
-    caseId: "exo-compute-topology",
+    caseId: "compute-topology",
     brief: {
       product: "fenek-clusters",
       screen: "Cluster routing",
@@ -73,7 +73,7 @@ export const OFFLINE_BRIEFS: OfflineCaseBrief[] = [
     },
   },
   {
-    caseId: "exo-model-detail",
+    caseId: "model-detail",
     brief: {
       product: "fenek-clusters",
       screen: "Model detail",
@@ -94,7 +94,7 @@ export const OFFLINE_BRIEFS: OfflineCaseBrief[] = [
     },
   },
   {
-    caseId: "exo-runtime-monitoring",
+    caseId: "runtime-monitoring",
     brief: {
       product: "fenek-clusters",
       screen: "Runtime monitor",
@@ -117,7 +117,7 @@ export const OFFLINE_BRIEFS: OfflineCaseBrief[] = [
     },
   },
   {
-    caseId: "exo-configuration",
+    caseId: "configuration",
     brief: {
       product: "fenek-clusters",
       screen: "Policy approval",
@@ -138,7 +138,7 @@ export const OFFLINE_BRIEFS: OfflineCaseBrief[] = [
     },
   },
   {
-    caseId: "exo-enterprise-workspace",
+    caseId: "enterprise-workspace",
     brief: {
       product: "fenek-fleet",
       screen: "Enterprise workspace",
@@ -250,12 +250,12 @@ export const OFFLINE_BRIEFS: OfflineCaseBrief[] = [
  * The deployment-fit regression brief, versioned apart like the issue #23
  * fixtures below. `OFFLINE_BRIEFS` and the suite's `BENCHMARKS` are frozen and
  * length-pinned by test (9 each), so this case lives in its own export; the
- * matching suite case is `EXO_DEPLOYMENT_CASES` in `benchmark/suite.ts`, and
+ * matching suite case is `DEPLOYMENT_CASES` in `benchmark/suite.ts`, and
  * the planner-deployment tests assert the two stay in sync.
  */
-export const EXO_DEPLOYMENT_BRIEFS: OfflineCaseBrief[] = [
+export const DEPLOYMENT_BRIEFS: OfflineCaseBrief[] = [
   {
-    caseId: "exo-deployment-fit",
+    caseId: "deployment-fit",
     brief: {
       product: "fenek-clusters",
       screen: "Deployment fit",
@@ -285,11 +285,11 @@ export const EXO_DEPLOYMENT_BRIEFS: OfflineCaseBrief[] = [
 ];
 
 /* -------------------------------------------------------------------------- */
-/* Issue #23 EXO regression fixtures — new versioned arrays; frozen lists stay */
+/* Issue #23 regression fixtures — new versioned arrays; frozen lists stay */
 /* -------------------------------------------------------------------------- */
 
 /**
- * The canonical failure classes the EXO regressions pin (issue #23). Fixture
+ * The canonical failure classes the regressions pin (issue #23). Fixture
  * `failureTargets` reference these by exact string, and the regression tests
  * prove each class is detectable through the mechanism that actually reports
  * it — the runtime's real violation rules ("identity", "containment",
@@ -298,7 +298,7 @@ export const EXO_DEPLOYMENT_BRIEFS: OfflineCaseBrief[] = [
  * records. The five fixtures together cover all eight; renaming a string here
  * means moving the tests with it.
  */
-export const EXO_REGRESSION_FAILURE_CLASSES = [
+export const REGRESSION_FAILURE_CLASSES = [
   "duplicate-content-or-component-ids",
   "node-assigned-to-two-parents",
   "child-outside-overflow-forbidden-region",
@@ -309,32 +309,32 @@ export const EXO_REGRESSION_FAILURE_CLASSES = [
   "repeated-illustrative-sample-disclosures",
 ] as const;
 
-export type ExoRegressionFailureClass = (typeof EXO_REGRESSION_FAILURE_CLASSES)[number];
+export type RegressionFailureClass = (typeof REGRESSION_FAILURE_CLASSES)[number];
 
 /**
- * An EXO regression fixture: the brief the pipeline plans from, plus the
+ * A regression fixture: the brief the pipeline plans from, plus the
  * failure classes the case exists to catch. This is benchmark data like
  * `OfflineCaseBrief`, but it lives in its own versioned arrays because
  * `OFFLINE_BRIEFS`, `BENCHMARKS` and `EXPANDED_BENCHMARKS` are frozen and
  * length-pinned by test — regression fixtures append here, never there.
  */
-export interface ExoRegressionFixture {
+export interface RegressionFixture {
   caseId: string;
   brief: OfflineBrief;
   /** The failure classes this fixture's programs are expected to surface. */
-  failureTargets: ExoRegressionFailureClass[];
+  failureTargets: RegressionFailureClass[];
 }
 
 /**
  * The v1 negative control is referenced by id and its brief reused by
  * reference — duplicating it would fork the anti-generic measurement.
  */
-export const EXO_REGRESSION_NEGATIVE_CONTROL_ID = "generic-saas-dashboard";
+export const REGRESSION_NEGATIVE_CONTROL_ID = "generic-saas-dashboard";
 
 /** The four new regression briefs (issue #23), one unioned partition each. */
-export const EXO_REGRESSION_BRIEFS: ExoRegressionFixture[] = [
+export const REGRESSION_BRIEFS: RegressionFixture[] = [
   {
-    caseId: "exo-regression-topology",
+    caseId: "regression-topology",
     brief: {
       product: "fenek-clusters",
       screen: "Compute operations",
@@ -362,7 +362,7 @@ export const EXO_REGRESSION_BRIEFS: ExoRegressionFixture[] = [
     ],
   },
   {
-    caseId: "exo-regression-model-selection",
+    caseId: "regression-model-selection",
     brief: {
       product: "fenek-clusters",
       screen: "Model selection and configuration",
@@ -384,7 +384,7 @@ export const EXO_REGRESSION_BRIEFS: ExoRegressionFixture[] = [
     failureTargets: ["node-assigned-to-two-parents", "sub-11px-technical-labels"],
   },
   {
-    caseId: "exo-regression-dense-table",
+    caseId: "regression-dense-table",
     brief: {
       product: "ops-ledger",
       screen: "Audit table",
@@ -406,7 +406,7 @@ export const EXO_REGRESSION_BRIEFS: ExoRegressionFixture[] = [
     failureTargets: ["text-emitted-width-vs-resolved-bounds", "duplicate-content-or-component-ids"],
   },
   {
-    caseId: "exo-regression-empty-error",
+    caseId: "regression-empty-error",
     brief: {
       product: "fenek-clusters",
       screen: "Telemetry recovery",
@@ -437,12 +437,12 @@ export const EXO_REGRESSION_BRIEFS: ExoRegressionFixture[] = [
  * Assembling the reference at module load fails loudly if the pinned v1 id
  * ever drifts out of `OFFLINE_BRIEFS`, rather than silently nulling it.
  */
-export const EXO_REGRESSION_FIXTURES: ExoRegressionFixture[] = (() => {
-  const control = OFFLINE_BRIEFS.find((entry) => entry.caseId === EXO_REGRESSION_NEGATIVE_CONTROL_ID);
+export const REGRESSION_FIXTURES: RegressionFixture[] = (() => {
+  const control = OFFLINE_BRIEFS.find((entry) => entry.caseId === REGRESSION_NEGATIVE_CONTROL_ID);
   if (!control) {
-    throw new Error(`EXO regression negative control '${EXO_REGRESSION_NEGATIVE_CONTROL_ID}' is missing from OFFLINE_BRIEFS — the fixture set cannot be assembled truthfully.`);
+    throw new Error(`Regression negative control '${REGRESSION_NEGATIVE_CONTROL_ID}' is missing from OFFLINE_BRIEFS — the fixture set cannot be assembled truthfully.`);
   }
-  return [...EXO_REGRESSION_BRIEFS, { caseId: control.caseId, brief: control.brief, failureTargets: [] }];
+  return [...REGRESSION_BRIEFS, { caseId: control.caseId, brief: control.brief, failureTargets: [] }];
 })();
 
 /**

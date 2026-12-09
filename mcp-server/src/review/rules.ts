@@ -317,7 +317,7 @@ function evidenceTypeFor(rule: string): Finding["evidenceType"] {
  * Ordering for the to-do list.
  *
  * **Severity first.** This was confidence-first, and it buried real defects.
- * The live audit of `EXO_HARD_TEST_CLUSTER_ROUTING_V03` (issue #12, B3) returned
+ * The live audit of a hard-test cluster-routing frame (issue #12, B3) returned
  * twelve `unstyled-text` findings and nothing else, because that rule is
  * `high` confidence / `minor` severity: twelve cosmetic notes about text styles
  * outranked any overlap, contrast or tap-target defect, whatever their severity.
@@ -1797,7 +1797,7 @@ function overlapArea(a: NodeMetrics, b: NodeMetrics): number {
  * A label sitting across a route line.
  *
  * This is the defect the live render kept showing and no rule could see: on
- * `EXO_HARD_TEST_CLUSTER_ROUTING_V03` the Mac mini's "MEMORY TOO LOW" warning
+ * a live cluster-routing test frame, the Mac mini's "MEMORY TOO LOW" warning
  * sat directly on the topology's horizontal route, so it read as route
  * annotation rather than as a warning about the machine. The reviewer returned
  * twelve text-style notes and nothing about it, because nothing was measuring
@@ -2120,7 +2120,7 @@ function siblingRegionOverlap(n: NodeMetrics, c: Ctx): Finding[] {
  * line ends *on* the boundary, the reading is unambiguous — it connects. If it
  * ends a few pixels inside, the diagram is asserting nothing: the reader cannot
  * tell whether the line terminates at the card, passes behind it, or merely
- * happens to overlap. Measured on `EXO_HARD_TEST_CLUSTER_ROUTING_V03`, three
+ * happens to overlap. Measured on a live cluster-routing test frame, three
  * routes run x=520 to x=880 while the runtime card spans x=878–1122, so all three
  * stop 2px inside it and none of them says which (issue #13).
  *

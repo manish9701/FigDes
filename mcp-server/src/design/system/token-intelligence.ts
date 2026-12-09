@@ -2,12 +2,12 @@
  * System 3 — Token & Design-System Intelligence, part 1: tokens (spec §9).
  *
  * Semantic knowledge of colour, spacing, radius and effects. Actual values come
- * from discovered product variables where available; the EXO seed is the
- * fallback, never the override.
+ * from discovered product variables where available; the neutral core seed
+ * is the fallback, never the override.
  *
  * Critical rule: never blindly hardcode a token when the file already contains
  * an equivalent native variable. `resolveToken` therefore prefers the
- * discovered variable name and only falls back to the canonical EXO value.
+ * discovered variable name and only falls back to the canonical core value.
  */
 
 export type TokenRole =
@@ -35,9 +35,9 @@ export interface TokenSystem {
 /**
  * Neutral fallbacks for roles the file does not define.
  *
- * These used to be EXO's palette and EXO's variable names, so a general project
- * that had no tokens was quietly planned against another product's system. The
- * values mirror the neutral core pack (`tokens/exo.ts`) and the names use its
+ * These used to be one product's palette and variable names, so a general
+ * project that had no tokens was quietly planned against another product's
+ * system. The values mirror the neutral core pack and the names use its
  * `color/*` namespace, so a fallback reference points at a variable the core
  * seed actually creates.
  */

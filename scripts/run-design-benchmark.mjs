@@ -22,11 +22,11 @@ const outPath = resolve(root, process.env.FIGDES_BENCHMARK_OUTPUT ?? "artifacts/
 const runExpanded = process.argv.includes("--expanded");
 
 const taskByCase = {
-  "exo-compute-topology": "Find the weakest link in the EXO compute topology and identify which device needs attention",
-  "exo-model-detail": "Inspect this AI model and decide whether it fits the available local hardware",
-  "exo-runtime-monitoring": "Monitor live inference and decide whether to intervene or let it continue",
-  "exo-configuration": "Configure and approve the runtime policy and its thresholds",
-  "exo-enterprise-workspace": "Explore the enterprise device fleet and act on a subset of assigned devices",
+  "compute-topology": "Find the weakest link in the Acme compute topology and identify which device needs attention",
+  "model-detail": "Inspect this AI model and decide whether it fits the available local hardware",
+  "runtime-monitoring": "Monitor live inference and decide whether to intervene or let it continue",
+  "configuration": "Configure and approve the runtime policy and its thresholds",
+  "enterprise-workspace": "Explore the enterprise device fleet and act on a subset of assigned devices",
   "generic-saas-dashboard": "Review a generic SaaS dashboard as a negative control; avoid copying its dashboard composition",
   "data-heavy-workspace": "Find events and incidents that need follow-up and identify the owner",
   "spatial-relationship": "Find the weak link in this dependency graph and understand the relationship flow",
@@ -34,11 +34,11 @@ const taskByCase = {
 };
 
 const informationByCase = {
-  "exo-compute-topology": ["devices", "nodes", "links", "latency", "GPU health", "memory pressure"],
-  "exo-model-detail": ["model name", "context length", "memory", "throughput", "supported devices", "fit state"],
-  "exo-runtime-monitoring": ["GPU utilization", "memory pressure", "throughput", "error rate", "latency", "temperature"],
-  "exo-configuration": ["current settings", "policy", "threshold", "schedule", "provider", "approval status"],
-  "exo-enterprise-workspace": ["devices", "models", "team assignments", "deployments", "health", "access policy"],
+  "compute-topology": ["devices", "nodes", "links", "latency", "GPU health", "memory pressure"],
+  "model-detail": ["model name", "context length", "memory", "throughput", "supported devices", "fit state"],
+  "runtime-monitoring": ["GPU utilization", "memory pressure", "throughput", "error rate", "latency", "temperature"],
+  "configuration": ["current settings", "policy", "threshold", "schedule", "provider", "approval status"],
+  "enterprise-workspace": ["devices", "models", "team assignments", "deployments", "health", "access policy"],
   "generic-saas-dashboard": ["users", "revenue", "growth", "conversion", "activity", "settings"],
   "data-heavy-workspace": ["events", "incidents", "errors", "owner", "status", "last updated"],
   "spatial-relationship": ["nodes", "edges", "dependencies", "latency", "bandwidth", "weak link"],

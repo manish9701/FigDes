@@ -67,7 +67,7 @@ class MockPlugin {
       JSON.stringify({
         type: "register",
         fileKey: "abc123",
-        fileName: "EXO Labs",
+        fileName: "Acme Labs",
         pageId: "0:1",
         pageName: "Dashboard",
         selection: [],
@@ -90,7 +90,7 @@ class MockPlugin {
       case "figma_status":
         return {
           connected: true,
-          fileName: "EXO Labs",
+          fileName: "Acme Labs",
           fileKey: "abc123",
           pageId: "0:1",
           pageName: "Dashboard",
@@ -111,7 +111,7 @@ class MockPlugin {
               width: 1440,
               height: 900,
               childCount: 1,
-              children: [{ id: "24:9", type: "TEXT", name: "Title", characters: "EXO Labs", childCount: 0 }],
+              children: [{ id: "24:9", type: "TEXT", name: "Title", characters: "Acme Labs", childCount: 0 }],
             },
           ],
           truncated: false,
@@ -119,7 +119,7 @@ class MockPlugin {
 
       case "inspect_file":
         return {
-          fileName: "EXO Labs",
+          fileName: "Acme Labs",
           fileKey: "abc123",
           currentPage: { id: "0:1", name: "Dashboard" },
           pages: [{ id: "0:1", name: "Dashboard", childCount: 1 }],
@@ -131,7 +131,7 @@ class MockPlugin {
 
       case "extract_design_system":
         return {
-          fileName: "EXO Labs",
+          fileName: "Acme Labs",
           scope: "page",
           pagesScanned: ["Dashboard"],
           nodesScanned: 42,
@@ -236,7 +236,7 @@ class MockPlugin {
 
       case "list_variables":
         return {
-          variables: [{ collection: "exo", name: "surface", type: "COLOR", value: "#FFFDF9", modes: 1 }],
+          variables: [{ collection: "color", name: "surface", type: "COLOR", value: "#F7F7F5", modes: 1 }],
         };
 
       case "create_component":
@@ -260,8 +260,8 @@ class MockPlugin {
             visible: true,
             defaultNamed: false,
             zIndex: 0,
-            // Deliberately hardcoded: migrate_to_tokens must match this to exo/surface.
-            fill: "#FFFDF9",
+            // Deliberately hardcoded: migrate_to_tokens must match this to color/surface.
+            fill: "#F7F7F5",
           },
           {
             id: "24:2",
@@ -467,7 +467,7 @@ async function main() {
     const body = await (await fetch(`${BASE}/health`)).json();
     assert.equal(body.ok, true);
     assert.equal(body.sessions.length, 1);
-    assert.equal(body.sessions[0].fileName, "EXO Labs");
+    assert.equal(body.sessions[0].fileName, "Acme Labs");
   });
 
   await check("server advertises the full tool surface", async () => {
@@ -535,7 +535,7 @@ async function main() {
   await check("figma_status reports the connected file", async () => {
     const { data } = await callTool("figma_status");
     assert.equal(data.connected, true);
-    assert.equal(data.fileName, "EXO Labs");
+    assert.equal(data.fileName, "Acme Labs");
     assert.equal(data.pageName, "Dashboard");
   });
 
@@ -709,7 +709,7 @@ await check("design_runtime dryRun compiles a program", async () => {
   const { data, isError } = await callTool("design_runtime", {
     dryRun: true,
     program: {
-      canvas: { name: "EXO Compute", width: 1440, height: 900, grid: 8 },
+      canvas: { name: "Acme Compute", width: 1440, height: 900, grid: 8 },
       regions: [
         { fn: "navigation", id: "nav", args: { width: 240 } },
         { fn: "hero", id: "hero", args: { grow: 2, padding: 32 } },
@@ -779,9 +779,9 @@ await check("a malformed runtime program fails with an actionable message", asyn
 console.log("\n  design memory and the drift guard");
 
 await check("a project key seeds nothing by default", async () => {
-  // No product profile is registered, so even an exo-named key stays general:
+  // No product profile is registered, so a bare key stays general:
   // the agent never assumes a product's identity from a file name.
-  const { data, isError } = await callTool("project_memory", { project: "exo-smoke-test" });
+  const { data, isError } = await callTool("project_memory", { project: "smoke-test" });
   assert.equal(isError, false);
   assert.equal(data.ruleCount, 0, "no product rules are seeded");
   assert.equal(data.profile, null, "no product profile is recorded");
@@ -828,7 +828,7 @@ await check("a forgotten note is gone", async () => {
 
 await check("design_guard passes a design that contradicts nothing", async () => {
   const { data, isError } = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Guard ok", width: 1440, height: 900, grid: 8 },
       regions: [
@@ -883,7 +883,7 @@ await check("a guard verdict cannot be PASS while any of its own checks are unev
 
 await check("design_guard fails chat-first copy with evidence", async () => {
   const { data } = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Guard fail", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -902,7 +902,7 @@ await check("design_guard fails chat-first copy with evidence", async () => {
 
 await check("design_guard fails a three-card SaaS metric wall", async () => {
   const { data } = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Card wall", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -946,7 +946,7 @@ await check("machine data set in a proportional face is caught, not asked about"
   // `value: "1.8 TB"` in a proportional face is not reported and this test uses
   // an address instead.
   const clean = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Mono", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -954,7 +954,7 @@ await check("machine data set in a proportional face is caught, not asked about"
     },
   });
   const dirty = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Proportional", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -970,7 +970,7 @@ await check("machine data set in a proportional face is caught, not asked about"
 
   // Byte quantities stay the author's call, which is what `valueStyle` is for.
   const quantity = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Quantity", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -983,7 +983,7 @@ await check("machine data set in a proportional face is caught, not asked about"
 
 await check("design_guard warns on unexplained topology relationships", async () => {
   const { data } = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Lonely pair", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "hero", id: "map", args: { width: "fill", height: "fill", composition: "topology" } }],
@@ -1000,7 +1000,7 @@ await check("design_guard warns on unexplained topology relationships", async ()
 
 await check("design_guard fails an anonymous control", async () => {
   const { data } = await callTool("design_guard", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Anon", width: 800, height: 600, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
@@ -1013,7 +1013,7 @@ await check("design_guard fails an anonymous control", async () => {
 });
 
 await check("design_guard without a target explains itself", async () => {
-  const { isError, text } = await callTool("design_guard", { project: "exo-smoke-test" });
+  const { isError, text } = await callTool("design_guard", { project: "smoke-test" });
   assert.equal(isError, true);
   assert.match(text, /inspect|program/i);
 });
@@ -1022,7 +1022,7 @@ console.log("\n  slides");
 
 await check("create_slide builds one titled slide in a single transaction", async () => {
   const { data, isError } = await callTool("create_slide", {
-    title: "EXO Launch",
+    title: "Acme Launch",
     body: "Compute, everywhere.",
     background: "#111111",
     notes: "Say the thing.",
@@ -1102,7 +1102,7 @@ await check("design_runtime compiles a deck without touching Figma", async () =>
     program: {
       canvas: { name: "Deck", width: 1440, height: 900, grid: 8, deck: true },
       regions: [{ fn: "frame", id: "title", args: {} }],
-      content: [{ fn: "text", id: "t1", parent: "title", args: { text: "EXO", role: "title" } }],
+      content: [{ fn: "text", id: "t1", parent: "title", args: { text: "Acme", role: "title" } }],
     },
   });
 
@@ -1210,12 +1210,12 @@ await check("export_code emits a React component with Tailwind classes", async (
 });
 
 await check("migrate_to_tokens dryRun reports exact matches", async () => {
-  // The mock Dashboard frame hardcodes #FFFDF9, which is exactly exo/surface.
+  // The mock Dashboard frame hardcodes #F7F7F5, which is exactly color/surface.
   const { data, isError } = await callTool("migrate_to_tokens", { dryRun: true });
   assert.equal(isError, false);
   assert.equal(data.dryRun, true);
   assert.equal(data.matches.length, 1);
-  assert.equal(data.matches[0].variable, "exo/surface");
+  assert.equal(data.matches[0].variable, "color/surface");
   assert.equal(data.matches[0].nodes, 1);
 });
 
@@ -1288,7 +1288,7 @@ await check("design_snapshot saves, lists and fetches versions", async () => {
 
 await check("final_qa gates a program with a checklist", async () => {
   const { data, isError } = await callTool("final_qa", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "QA", width: 1440, height: 900, grid: 8 },
       regions: [
@@ -1316,7 +1316,7 @@ await check("final_qa gates a program with a checklist", async () => {
 
 await check("final_qa fails a screen with no focal hierarchy", async () => {
   const { data } = await callTool("final_qa", {
-    project: "exo-smoke-test",
+    project: "smoke-test",
     program: {
       canvas: { name: "Flat", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],

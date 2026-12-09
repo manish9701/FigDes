@@ -4,9 +4,9 @@
  * These are the general layer the guard always runs, product-neutral on
  * purpose. A product profile (a client pack) adds its own rules on top; the
  * core set never assumes one product's vocabulary, capability claims or
- * screen archetypes. Before this split, EXO's rules were the engine's only
- * default, so a general project was either guarded by another product's
- * truths or (after #27) guarded by nothing at all.
+ * screen archetypes. Before this split, one product's rules were the
+ * engine's only default, so a general project was either guarded by
+ * another product's truths or (after #27) guarded by nothing at all.
  *
  * Every entry pairs the truth with the thing it forbids. Evidence kinds are
  * limited to what `guard.ts` can actually measure; anything requiring

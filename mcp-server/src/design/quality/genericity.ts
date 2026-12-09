@@ -32,7 +32,7 @@ interface Op { id?: unknown; type?: string; width?: number; height?: number; str
  * - `containers`: region ids whose members are layout containers, never peer
  *   cards (topology fields, inspectors), in addition to role-based exemption.
  * - `approvedTokens`: fills (hex or token names) never penalized for hue.
- *   An approved EXO semantic token is not "decorative violet" just because it
+ *   An approved semantic token is not "decorative violet" just because it
  *   is violet; unlisted accents still flag.
  */
 export interface GenericitySemantics {
@@ -168,7 +168,7 @@ export function evaluateGenericity(input: {
   }
 
   // 6. Generic AI aesthetic: gradients/glow/purple on neutral products.
-  // Token-aware: an approved EXO semantic token is never penalized for hue —
+  // Token-aware: an approved semantic token is never penalized for hue —
   // only unlisted decorative accents flag.
   const approved = new Set((input.semantics?.approvedTokens ?? []).map((t) => String(t).toLowerCase()));
   const fills = (input.fills ?? []).map((f) => String(f).toLowerCase());

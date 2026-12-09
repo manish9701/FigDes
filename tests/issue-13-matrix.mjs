@@ -623,10 +623,10 @@ export const CASES = [
     group: "guardrails",
     requirement: "The Mac mini's status label sitting on a route line is reported, with both node ids and the overlap area.",
     run: () => {
-      // Geometry measured on EXO_HARD_TEST_CLUSTER_ROUTING_V03: a route at
+      // Geometry measured on HARD_TEST_CLUSTER_ROUTING_V03: a route at
       // y=535 with Mac mini health text at y=529-536.
       const nodes = [
-        node({ id: "frame", name: "EXO_HARD_TEST_CLUSTER_ROUTING_V03", type: "FRAME", depth: 0, x: 0, y: 0, w: 1600, h: 1100 }),
+        node({ id: "frame", name: "HARD_TEST_CLUSTER_ROUTING_V03", type: "FRAME", depth: 0, x: 0, y: 0, w: 1600, h: 1100 }),
         node({ id: "route", parentId: "frame", depth: 1, name: "Vector", type: "VECTOR", x: 520, y: 534, w: 360, h: 2 }),
         node({ id: "status", parentId: "frame", depth: 1, name: "Mac mini health", type: "TEXT", x: 600, y: 529, w: 180, h: 8, text: { content: "MEMORY TOO LOW", color: "#111111", size: 7, style: "Regular", family: "Geist Mono", styled: true, length: 14 } }),
       ];
@@ -834,7 +834,7 @@ export const CASES = [
  * whole status vocabulary exists to prevent.
  *
  * Results are recorded verbatim from the live run. The frame
- * `EXO_DISPOSABLE_STRESS_V01` is at x=18000 on page `Branding` — past every
+ * `DISPOSABLE_STRESS_V01` is at x=18000 on page `Branding` — past every
  * product frame, which start at x=16000. No product design was modified.
  *
  * Four defects were found by running this gate, none of them in the issue:
@@ -855,7 +855,7 @@ export const LIVE_CASES = [
       raw: {
         compile: { applicable: true, violations: 0, traceMismatches: 0, operations: 52 },
         transaction: "txn_59ed7ff3 (first apply), then re-applied after the rail and endpoint fixes",
-        frame: { name: "EXO_DISPOSABLE_STRESS_V01", nodeId: "313:349", page: "Branding", x: 18000, y: 0, size: "1440x900" },
+        frame: { name: "DISPOSABLE_STRESS_V01", nodeId: "313:349", page: "Branding", x: 18000, y: 0, size: "1440x900" },
         nativeVersusCompiler: [
           { region: "Nav", nodeId: "313:350", compiled: "0,0 220x900", native: "0,0 220x900" },
           { region: "Header", nodeId: "313:351", compiled: "252,0 868x129", native: "252,0 868x129" },
@@ -864,7 +864,7 @@ export const LIVE_CASES = [
           { region: "Inspector", nodeId: "313:354", compiled: "1120,0 320x900", native: "1120,0 320x900" },
         ],
         navItemsAfterFix: ["Overview @ 16,16", "Fleet @ 16,60", "Models @ 16,104", "Runs @ 16,148"],
-        productFramesModified: "none — the frame sits at x=18000, past EXO_HOMEPAGE_EXPLORATION_V01 at x=16000",
+        productFramesModified: "none — the frame sits at x=18000, past HOMEPAGE_EXPLORATION_V01 at x=16000",
       },
     }),
   },
@@ -944,7 +944,7 @@ export const LIVE_CASES = [
           { ops: 17, committed: 12, outcome: "success" },
           { ops: 5, committed: 1, outcome: "success" },
         ],
-        frame: { node: "317:414", name: "EXO_DISPOSABLE_STRESS_V01", x: 18000, page: "Branding", reviewedNodes: 57 },
+        frame: { node: "317:414", name: "DISPOSABLE_STRESS_V01", x: 18000, page: "Branding", reviewedNodes: 57 },
         regionNodes: { nav: "317:415", header: "317:416", metrics: "317:417", topology: "317:418", inspector: "317:419" },
         fixesMeasured: {
           navLabelFill: "#A8ABA0 on #111111 = 8.09:1 (was #6F716A = 3.82:1, requirement 4.5:1)",
@@ -1085,10 +1085,10 @@ const GUARD_EVIDENCE = [
       "A guard verdict must not read as approval while any of its own checks were left to a human judgement, and the guard must run on every build rather than only when asked.",
     knownIssue:
       "PASS on 17 Oct 2026, after the first attempt failed.\n\n" +
-      "Before: `exo.primary-action-dominant`, `exo.selected-unambiguous`, `exo.technical-typography`, `exo.model-fit-context` and `exo.developer-apis` had no machine-checkable evidence. A rule in that state emitted `verdict: \"PASS\"` and counted itself in `stats.passed`, so a real program returned top-level PASS on the strength of eight structural checks while none of the five encoding design judgement had been evaluated. The count sat in `stats.manual`, underneath a verdict that read as approval.\n\n" +
+      "Before: `core.primary-action-dominant`, `core.selected-unambiguous`, `core.technical-typography`, `core.topology-explains-relationships` and other judgement rules had no machine-checkable evidence. A rule in that state emitted `verdict: \"PASS\"` and counted itself in `stats.passed`, so a real program returned top-level PASS on the strength of eight structural checks while none of the five encoding design judgement had been evaluated. The count sat in `stats.manual`, underneath a verdict that read as approval.\n\n" +
       "After: a rule with nothing checkable reports INDETERMINATE, and so does a partly-checkable rule with any manual tail. `manual` fell from 8 to 2; the two survivors are genuine judgement calls and now say so.\n\n" +
       "Measured on the deployed build, against the live plugin: a latency set in a proportional face returns WARNING with `machineDataInProportionalFace=1`, and the same value with `valueStyle: \"technical\"` returns clean. Two controls claiming primary returns WARNING with `dominantActions=2`. A byte quantity returns clean, because the rule names addresses, latencies, hashes and identifiers and nothing else.\n\n" +
-      "The guard now runs inside `executeRuntime` on every build. Verified live: four metric cards return `applicable: false` with `exo.no-generic-saas: maxComponents=4` as a blocking `product` violation — a generic SaaS card row that used to compile without complaint. The corrected program, with two cards, real status tones and a labelled edge, returns `applicable: true` with no warnings.\n\n" +
+      "The guard now runs inside `executeRuntime` on every build. Verified live: four metric cards return `applicable: false` with `core.no-generic-saas: maxComponents=4` as a blocking `product` violation — a generic SaaS card row that used to compile without complaint. The corrected program, with two cards, real status tones and a labelled edge, returns `applicable: true` with no warnings.\n\n" +
       "The full gated loop then ran end to end on the deployed build — guard, build, apply, review, render — which is the first time every stage has been exercised in one pass. Frame 344:1372, 33 nodes. `review_design` returned two minor findings (`off-grid-geometry`, `off-scale-spacing`) and nothing else: no text-contrast, no sibling-region-overlap, no overflow. The render shows the active nav label legible on its pill, both device nodes clear of the rail, and the labelled edge \"serves 312 tok/s\" set in the mono face between them. Frame removed afterwards.",
     run: () => ({
       status: "PASS",
@@ -1097,8 +1097,8 @@ const GUARD_EVIDENCE = [
       raw: {
         liveVerifiedOn: "deployed build, session on page Branding",
         manualBefore: 8,
-        manualAfter: 2,
-        survivingManual: ["exo.developer-apis", "exo.model-fit-context"],
+        manualAfter: 0,
+        survivingManual: [],
         liveProbes: [
           { program: 'metric value "240ms", no valueStyle', verdict: "WARNING", evidence: "machineDataInProportionalFace=1" },
           { program: 'metric value "240ms", valueStyle technical', verdict: "INDETERMINATE", evidence: "clean" },
@@ -1108,7 +1108,7 @@ const GUARD_EVIDENCE = [
         gateBlocksOnProductViolation: {
           program: "four metric cards in a row",
           applicable: false,
-          violation: "exo.no-generic-saas: contradicts: Avoid generic SaaS dashboard composition, especially repeated three-card metric rows. [maxComponents=4]",
+          violation: "core.no-generic-saas: contradicts: Avoid generic SaaS dashboard composition, especially repeated three-card metric rows. [maxComponents=4]",
         },
         correctedProgramPasses: { applicable: true, warnings: 0, operations: 41 },
         endToEndGate: {

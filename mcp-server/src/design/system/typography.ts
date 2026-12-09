@@ -220,6 +220,6 @@ export function bindRoleTextStyle(
   if (mapped) return { textStyleId: mapped, fallbackToRaw: false };
   return {
     fallbackToRaw: true,
-    warning: `No shared text style for role '${role}': using raw fill+size. Bind a discovered EXO/* style to adopt the file's type system.`,
+    warning: `No shared text style for role '${role}': using raw fill+size. Bind a discovered shared style to adopt the file's type system.`,
   };
 }

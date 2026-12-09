@@ -1,16 +1,16 @@
 /**
  * Cross-domain benchmark (GitHub issue #27) — does the planner guard design
- * for the domain the brief describes, or does everything still come out as an
- * EXO admin console?
+ * for the domain the brief describes, or does everything still come out as
+ * one product's admin console?
  *
  * Issue #27 made the planner and the product guard product-agnostic: product
  * behaviour lives only inside a typed Project Design Profile, and a project
  * with no profile plans and vets under general, domain-neutral defaults.
- * Before that boundary, EXO's vocabulary, archetype inference, runtime states
- * and rule vetos were engine defaults — every screen from an editorial page to
- * a landing narrative was planned with an EXO flavour it never asked for.
+ * Before that boundary, one product's vocabulary, archetype inference, runtime
+ * states and rule vetos were engine defaults — every screen from an editorial
+ * page to a landing narrative was planned with a flavour it never asked for.
  *
- * This suite pins the boundary from both sides with twelve frozen fixtures:
+ * This suite pins the boundary with eleven frozen fixtures:
  *
  *   - seven artefact-led fixtures (editorial, landing, mobile, dataviz,
  *     diagram, identity, design-system) whose expected composition traits are
@@ -21,7 +21,7 @@
  *     editable geometry, a design system its specimens;
  *   - two decision-led general fixtures (NO artefact and NO product): the
  *     deploy flow keeps its shell with neutral placement wording — no shard
- *     vocabulary, no product states, no inferred EXO archetype, and the tool
+ *     vocabulary, no product states, no inferred product archetype, and the tool
  *     layer (`buildPlan`) reports an empty product identity; the dense ops
  *     console's monitor decision keeps its six live signals carried by one
  *     instrument (a status rail and one primary signal surface, never a
@@ -32,13 +32,11 @@
  *     content-heavy review screen keeps every stated information item as
  *     required information, and the caller's declared states survive the
  *     merge into the plan's interaction states;
- *   - the EXO-led control (the single fixture naming a product) proving the
- *     product power still exists INSIDE its profile: model-fit inference,
- *     product runtime states, the profile's placement truth;
  *   - the guard-isolation lane: the SAME card-wall program guarded under a
- *     project with no profile and no stored rules resolves INDETERMINATE
- *     (never a PASS borrowed from another product), while the identical
- *     program under the EXO profile still fails what EXO vetoes.
+ *     project with no profile and no stored rules. The neutral core truth
+ *     set is the always-on baseline, so the core veto still fails the card
+ *     wall (`core.no-generic-saas`) — and no example pack's rules (`acme.*`)
+ *     fire. Core behaviour is shared; pack behaviour stays inside its pack.
  *
  * Honesty rules, strictly above convenience (the whole point of this suite is
  * to prevent a misleading PASS):
@@ -76,13 +74,14 @@
  * intent, and both ids and counts must move deliberately with tests.
  */
 
-export const CROSS_DOMAIN_VERSION = 2;
+export const CROSS_DOMAIN_VERSION = 3;
 
 /* -------------------------------------------------------------------------- */
 /* Fixture/plan data types (structural — no runtime dependency on the planner) */
 /* -------------------------------------------------------------------------- */
 
-export type CrossDomainProduct = "general" | "exo";
+/** "general" (no pack) or a named example pack ("acme") — a pack id, never a shipped default. */
+export type CrossDomainProduct = "general" | "acme";
 
 /** What one fixture turns: planScreen/buildPlan for the planner lane, designGuardTool for the guard lane. */
 export type CrossDomainLane = "planner" | "guard";
@@ -115,14 +114,12 @@ export interface CrossDomainGuardProgram {
 
 /**
  * The guard lane's argument: a project key with no profile and no stored
- * rules, plus the program to guard. When `profiledLane` is present, the
- * evaluator re-runs the SAME program under the named profile so the two
- * verdicts can be compared — the isolation proof.
+ * rules, plus the program to guard. The evaluator guards the SAME program
+ * with no profile: the core baseline must run, and no pack rule may fire.
  */
 export interface CrossDomainGuardIntent {
   project: string;
   program: CrossDomainGuardProgram;
-  profiledLane?: { project: string; profile: "exo" };
 }
 
 export type CrossDomainFixtureIntent = CrossDomainPlannerIntent | CrossDomainGuardIntent;
@@ -211,7 +208,7 @@ export interface CrossDomainExpectations {
   canvas?: { width: number; height: number };
   /** plan.intent.decisionKind (the classifier's verdict over the decision text). */
   decisionKind?: string;
-  /** The resolved profile identity — always asserted: "general" ⇒ product null (and no rules active), "exo" ⇒ "exo". */
+  /** The resolved profile identity — always asserted: "general" ⇒ product null (and no pack rules active), a named pack ⇒ that pack's id. */
   profileProduct: CrossDomainProduct;
   /** An archetype with exactly this name was inferred (only possible under a profile that declares inference). */
   archetype?: string;
@@ -235,23 +232,18 @@ export interface CrossDomainExpectations {
     /** States that must not multiply into the tool response's interaction states. */
     interactionStatesForbidden?: string[];
   };
-  /** Guard-lane traits (fixture `guard-isolation-lane`): the same program, two profile lanes. */
+  /** Guard-lane traits (fixture `guard-isolation-lane`): the same program, no profile. */
   guard?: {
     baseline: {
       status: string;
       verdict: string;
-      /** A finding whose rule is exactly this must exist (the guard names WHY nothing ran). */
-      profileFindingRule: string;
+      /** A finding whose rule is exactly this must exist (the core veto that fires with no profile). */
+      expectedFindingRule: string;
+      /** The verdict that finding must carry, when declared. */
+      expectedFindingVerdict?: string;
       rulesChecked: number;
-      /** No finding's rule id may start with these prefixes. */
+      /** No finding's rule id may start with these prefixes (an example pack's namespace). */
       rulePrefixesForbidden: string[];
-    };
-    profiled: {
-      verdict: string;
-      failingRule: string;
-      failingRuleVerdict: string;
-      rulesSourceProduct: string;
-      activeProfileSource: string;
     };
   };
 }
@@ -271,24 +263,25 @@ export interface CrossDomainFixture {
   /** Plain data: the planScreen argument (planner lane) or the designGuardTool argument (guard lane). */
   intent: CrossDomainFixtureIntent;
   /**
-   * The product profile this fixture plans under, when one is active. Only
-   * the EXO control names one ("exo") — the other eleven prove the
-   * product-free default actually applies.
+   * The named example pack this fixture plans under, when one is active
+   * ("acme"). No shipped fixture names one — every fixture proves the
+   * product-free default applies — but the field stays so a future pack
+   * fixture can declare itself honestly.
    */
-  product?: "exo";
+  product?: "acme";
   expect: CrossDomainExpectations;
 }
 
-/** The EXO product-rule prefixes the guard lane knows to forbid on a general project. */
-export const EXO_RULE_ID_PREFIX = "exo.";
+/** The example pack's rule-id prefix the guard lane forbids on a general project. */
+export const EXAMPLE_PACK_RULE_ID_PREFIX = "acme.";
 
 /**
- * The EXO runtime states a general project's deploy plan must never carry
+ * Profile runtime states a general project's deploy plan must never carry
  * (issue #27: lifecycle vocabulary travels with the profile, not with the
  * engine). `inference running`/`device connecting` belong to topology/monitor
  * kinds; they are listed anyway as defence in depth.
  */
-export const EXO_RUNTIME_STATE_WORDS = [
+export const PROFILE_RUNTIME_STATE_WORDS = [
   "model downloading",
   "model preparing",
   "model fitting",
@@ -300,9 +293,9 @@ export const EXO_RUNTIME_STATE_WORDS = [
 ] as const;
 
 /**
- * The card-wall program the guard isolation lane guards under both lanes —
- * the same program a recorded EXO profile always failed, so the fixture
- * echoes what the EXO veto has always vetoed (three repeated metric cards).
+ * The card-wall program the guard isolation lane guards with no profile —
+ * the same program the neutral core veto has always failed, so the fixture
+ * echoes what the core veto has always vetoed (three repeated metric cards).
  */
 export const GUARD_CARD_WALL_PROGRAM: CrossDomainGuardProgram = {
   canvas: { name: "Card wall", width: 1440, height: 900, grid: 8 },
@@ -315,15 +308,14 @@ export const GUARD_CARD_WALL_PROGRAM: CrossDomainGuardProgram = {
 };
 
 /**
- * Project keys for the guard lane. Neither may contain "exo" — the store
- * seeds a profile for a key that names a product, and the no-profile lane
+ * Project key for the guard lane. It may not name a registered pack — the
+ * store seeds a profile for a key that names one, and the no-profile lane
  * must resolve NO profile from its key, memory or rules.
  */
 export const GUARD_BASELINE_PROJECT = "cross-domain-import-baseline";
-export const GUARD_PROFILED_PROJECT = "cross-domain-profiled-lane";
 
 /**
- * The twelve cross-domain fixtures. Ids are stable; the runner's table and any
+ * The eleven cross-domain fixtures. Ids are stable; the runner's table and any
  * pinned count must agree with this array.
  */
 export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
@@ -345,7 +337,7 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       forbiddenRegions: ["nav"],
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
@@ -365,7 +357,7 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       requiredRegions: ["hero", "cta"],
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
@@ -387,7 +379,7 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       forbiddenRegions: ["sidebar"],
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
@@ -407,7 +399,7 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       requiredRegions: ["chart", "legend"],
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
@@ -428,7 +420,7 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       regionCompositions: { map: "topology" },
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
@@ -449,7 +441,7 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       regionCompositions: { marks: "canvas" },
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
@@ -469,7 +461,7 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       requiredRegions: ["tokens", "specimens"],
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
@@ -490,7 +482,7 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       regionCompositions: { rail: "instrument", "primary-visual": "instrument" },
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
@@ -511,14 +503,14 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       interactionStates: { required: ["empty", "error", "loading", "disabled"] },
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
     },
   },
   {
     id: "general-deploy-flow",
     domain: "deploy (general)",
     description:
-      "A deployment decision with no product profile keeps the deploy shell and says placement neutrally — no shard vocabulary, no product states, no inferred EXO archetype, and the tool layer echoes an empty product identity.",
+      "A deployment decision with no product profile keeps the deploy shell and says placement neutrally — no shard vocabulary, no product states, no inferred product archetype, and the tool layer echoes an empty product identity.",
     lane: "planner",
     intent: {
       primaryDecision: "roll out the pricing update",
@@ -533,64 +525,37 @@ export const CROSS_DOMAIN_FIXTURES: ReadonlyArray<CrossDomainFixture> = [
       },
       profileProduct: "general",
       archetypeAbsence: true,
-      ruleIdPrefixesForbidden: [EXO_RULE_ID_PREFIX],
-      interactionStates: { forbidden: [...EXO_RUNTIME_STATE_WORDS] },
+      ruleIdPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
+      interactionStates: { forbidden: [...PROFILE_RUNTIME_STATE_WORDS] },
       tool: {
         decisionKind: "deploy",
         designContextProduct: "",
-        briefForbidsPatterns: ["EXO", "exo\\."],
-        guardPreviewPrefixesForbidden: [EXO_RULE_ID_PREFIX],
-        interactionStatesForbidden: [...EXO_RUNTIME_STATE_WORDS],
+        briefForbidsPatterns: ["acme\\.", "\\bacme\\b"],
+        guardPreviewPrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
+        interactionStatesForbidden: [...PROFILE_RUNTIME_STATE_WORDS],
       },
-    },
-  },
-  {
-    id: "exo-deploy-under-profile",
-    domain: "deploy (exo)",
-    description:
-      "Under its own profile, the product's power still exists: model-fit inference, product runtime states, and the profile's placement truth — proving the isolation above is about the boundary, not about extinguishing the product.",
-    lane: "planner",
-    product: "exo",
-    intent: {
-      primaryDecision: "Choose a model deployment that fits the discovered compute cluster.",
-      availableInformation: ["candidate models", "cluster memory"],
-    },
-    expect: {
-      profileProduct: "exo",
-      archetype: "model-fit",
-      placementBecause: {
-        requirePattern: "automatic placement|placement is recommended automatically|dragging shards by hand",
-      },
-      interactionStates: { required: ["model fitting", "cluster degraded"] },
     },
   },
   {
     id: "guard-isolation-lane",
     domain: "guard",
     description:
-      "The EXO truth set is not a global default: the same card-wall program guarded with no profile resolves INDETERMINATE (nothing product-specific ran, and the guard says so), while the identical program under the EXO profile still fails the veto EXO has always carried.",
+      "The core truth set is the always-on baseline, not a pack default: the same card-wall program guarded with no profile still fails the core veto, and no example-pack rule fires on a project that did not name the pack.",
     lane: "guard",
     intent: {
       project: GUARD_BASELINE_PROJECT,
       program: GUARD_CARD_WALL_PROGRAM,
-      profiledLane: { project: GUARD_PROFILED_PROJECT, profile: "exo" },
     },
     expect: {
       profileProduct: "general",
       guard: {
         baseline: {
-          status: "indeterminate",
-          verdict: "INDETERMINATE",
-          profileFindingRule: "profile",
-          rulesChecked: 0,
-          rulePrefixesForbidden: [EXO_RULE_ID_PREFIX],
-        },
-        profiled: {
+          status: "ok",
           verdict: "FAIL",
-          failingRule: "exo.no-generic-saas",
-          failingRuleVerdict: "FAIL",
-          rulesSourceProduct: "exo",
-          activeProfileSource: "explicit",
+          expectedFindingRule: "core.no-generic-saas",
+          expectedFindingVerdict: "FAIL",
+          rulesChecked: 9,
+          rulePrefixesForbidden: [EXAMPLE_PACK_RULE_ID_PREFIX],
         },
       },
     },
@@ -710,9 +675,9 @@ function evaluatePlannerFixture(fixture: CrossDomainFixture, deps: CrossDomainDe
     const product = plan.profile?.product;
     traits.push(
       trait(
-        "profile-is-exo",
-        product === "exo",
-        `expected profile.product 'exo', observed ${observed(product)} — the EXO control only works while its profile is active.`,
+        `profile-is-${expect.profileProduct}`,
+        product === expect.profileProduct,
+        `expected profile.product '${expect.profileProduct}', observed ${observed(product)} — a named-pack control only works while its pack is active.`,
       ),
     );
   }
@@ -993,9 +958,9 @@ function evaluateToolLane(fixture: CrossDomainFixture, deps: CrossDomainDeps): C
 }
 
 /**
- * Evaluates the guard lane (fixture 10): the same program under two profile
- * lanes. The no-profile leg must be honestly unable to approve; the EXO leg
- * must still veto what EXO has always vetoed.
+ * Evaluates the guard lane: the same card-wall program guarded with no
+ * profile. The neutral core set is the always-on baseline, so it must still
+ * veto the card wall; no example-pack rule may fire.
  */
 async function evaluateGuardFixture(fixture: CrossDomainFixture, deps: CrossDomainDeps): Promise<CrossDomainFixtureResult> {
   const traits: CrossDomainTrait[] = [];
@@ -1016,46 +981,36 @@ async function evaluateGuardFixture(fixture: CrossDomainFixture, deps: CrossDoma
     return fixtureResult(fixture, traits);
   }
 
-  const profiledLane = intent.profiledLane;
-  let profiled: CrossDomainGuardResponse;
-  try {
-    profiled = await deps.designGuardTool(null, {
-      project: profiledLane?.project,
-      program: intent.program,
-      profile: profiledLane?.profile,
-    });
-  } catch (error) {
-    traits.push(
-      trait("guard-profiled-run", false, `designGuardTool threw for the profiled lane: ${(error as Error)?.message ?? String(error)}`),
-    );
-    return fixtureResult(fixture, traits);
-  }
-
-  /* --- the no-profile leg: honestly unable to approve ------------------------ */
+  /* --- the no-profile leg: the core baseline still runs and vetoes ----------- */
   const base = guardExpect.baseline;
   traits.push(
     trait(
       `guard-baseline-status/${base.status}`,
       baseline.status === base.status,
-      `expected status '${base.status}', observed ${observed(baseline.status)} — nothing product-specific ran, so the run is not a success status.`,
+      `expected status '${base.status}', observed ${observed(baseline.status)} — a guard verdict was reached, so the run reports its real status.`,
     ),
   );
   traits.push(
     trait(
       `guard-baseline-verdict/${base.verdict}`,
       baseline.verdict === base.verdict,
-      `expected verdict '${base.verdict}', observed ${observed(baseline.verdict)} — zero rules may never read as approval.`,
+      `expected verdict '${base.verdict}', observed ${observed(baseline.verdict)} — the core veto must survive with no profile.`,
     ),
   );
   const baselineFindings = baseline.findings ?? [];
-  const profileFinding = baselineFindings.find((f) => f.rule === base.profileFindingRule);
+  const expectedFinding = baselineFindings.find((f) => f.rule === base.expectedFindingRule);
+  const expectedFindingOk =
+    expectedFinding !== undefined &&
+    (base.expectedFindingVerdict === undefined || expectedFinding.verdict === base.expectedFindingVerdict);
   traits.push(
     trait(
-      `guard-baseline-finding/${base.profileFindingRule}`,
-      profileFinding !== undefined,
-      profileFinding !== undefined
-        ? `finding '${base.profileFindingRule}' present, as expected`
-        : `expected a finding with rule '${base.profileFindingRule}' naming why nothing checked; observed rules: [${baselineFindings.map((f) => f.rule ?? "").join(", ") || "none"}]`,
+      `guard-baseline-finding/${base.expectedFindingRule}`,
+      expectedFindingOk,
+      expectedFinding === undefined
+        ? `expected a finding with rule '${base.expectedFindingRule}'; observed rules: [${baselineFindings.map((f) => f.rule ?? "").join(", ") || "none"}]`
+        : !expectedFindingOk
+          ? `expected verdict ${observed(base.expectedFindingVerdict)} for '${base.expectedFindingRule}', observed ${observed(expectedFinding.verdict)}`
+          : `finding '${base.expectedFindingRule}' present with the expected verdict, as expected`,
     ),
   );
   const rulesChecked = baseline.stats?.rulesChecked;
@@ -1066,60 +1021,25 @@ async function evaluateGuardFixture(fixture: CrossDomainFixture, deps: CrossDoma
       `expected stats.rulesChecked === ${base.rulesChecked}, observed ${observed(rulesChecked)}.`,
     ),
   );
-  const baselineLeak = baselineFindings.filter(
-    (f) => (f.rule ?? "").startsWith(EXO_RULE_ID_PREFIX),
+  const baselineLeak = baselineFindings.filter((f) =>
+    base.rulePrefixesForbidden.some((prefix) => (f.rule ?? "").startsWith(prefix)),
   );
   traits.push(
     trait(
       "guard-baseline-no-product-findings",
       baselineLeak.length === 0,
       baselineLeak.length === 0
-        ? `no finding rule id starts with '${EXO_RULE_ID_PREFIX}' on the no-profile lane`
-        : `finding(s) ${baselineLeak.map((f) => f.rule).join(", ")} fired — EXO's truth set reached a project that did not name it.`,
+        ? `no finding rule id starts with '${base.rulePrefixesForbidden.join("|")}' on the no-profile lane`
+        : `finding(s) ${baselineLeak.map((f) => f.rule).join(", ")} fired — an example pack's truth set reached a project that did not name it.`,
     ),
   );
 
-  /* --- the EXO leg: the same program still vetoes under its profile ----------- */
-  const prof = guardExpect.profiled;
-  const profiledFindings = profiled.findings ?? [];
-  const failing = profiledFindings.find((f) => f.rule === prof.failingRule);
-  traits.push(
-    trait(
-      `guard-profiled-verdict/${prof.verdict}`,
-      profiled.verdict === prof.verdict,
-      `expected verdict '${prof.verdict}', observed ${observed(profiled.verdict)} — the veto must survive inside its profile.`,
-    ),
-  );
-  traits.push(
-    trait(
-      `guard-profiled-failing-rule/${prof.failingRule}`,
-      failing !== undefined && failing.verdict === prof.failingRuleVerdict,
-      failing === undefined
-        ? `expected a finding with rule '${prof.failingRule}'; observed rules: [${profiledFindings.map((f) => f.rule ?? "").join(", ") || "none"}]`
-        : `expected verdict ${observed(prof.failingRuleVerdict)} for '${prof.failingRule}', observed ${observed(failing.verdict)}`,
-    ),
-  );
-  traits.push(
-    trait(
-      `guard-profiled-rules-source/${prof.rulesSourceProduct}`,
-      profiled.rulesSource?.product === prof.rulesSourceProduct,
-      `expected rulesSource.product '${prof.rulesSourceProduct}', observed ${observed(profiled.rulesSource?.product)}.`,
-    ),
-  );
-  traits.push(
-    trait(
-      `guard-profiled-source/${prof.activeProfileSource}`,
-      profiled.activeProfile?.source === prof.activeProfileSource,
-      `expected activeProfile.source '${prof.activeProfileSource}', observed ${observed(profiled.activeProfile?.source)} — the explicit profile argument, not a global default, is what activated the rules.`,
-    ),
-  );
-
-  /* --- the contrast in one line: same program, only the profile changed ------- */
+  /* --- the isolation contrast in one line: core runs, the pack does not ------- */
   traits.push(
     trait(
       "guard-isolation-contrast",
-      baselineLeak.length === 0 && failing !== undefined && failing.verdict === prof.failingRuleVerdict,
-      `same program on two projects: no '${EXO_RULE_ID_PREFIX}' rule fired with no profile, while '${prof.failingRule}' fired '${prof.failingRuleVerdict}' under its profile — the truth set is profile data, not an engine default.`,
+      baselineLeak.length === 0 && expectedFindingOk,
+      `same program with no profile: no '${base.rulePrefixesForbidden.join("|")}' rule fired, while the core rule '${base.expectedFindingRule}' fired — the core set is the shared baseline, pack rules stay in their pack.`,
     ),
   );
 

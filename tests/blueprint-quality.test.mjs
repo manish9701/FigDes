@@ -505,9 +505,9 @@ test("expanded v2 suite covers the uncovered categories without touching v1", ()
   // No id collisions across suites: results compare without ambiguity.
   const v1 = new Set(BENCHMARKS.map((b) => b.id));
   for (const b of EXPANDED_BENCHMARKS) assert.ok(!v1.has(b.id), `collision: ${b.id}`);
-  // The unfamiliar-domain case is genuinely unfamiliar: no EXO terms.
+  // The unfamiliar-domain case is genuinely unfamiliar: no product-specific terms.
   const strange = EXPANDED_BENCHMARKS.find((b) => b.id === "unfamiliar-domain");
-  assert.ok(strange && !/exo|device|model|inference/i.test(strange.brief));
+  assert.ok(strange && !/acme|device|model|inference/i.test(strange.brief));
   // summarizeBenchmarkRun accepts a custom case list (defaults to v1).
   const full = Object.fromEntries(["hierarchy", "composition", "productSpecificity", "typography", "spacingRhythm", "relationshipClarity", "density", "nativeQuality", "distinctiveness", "readability"].map((k) => [k, 8]));
   const v2report = summarizeBenchmarkRun(

@@ -45,7 +45,7 @@ export function screen(prefix, targetOps) {
     push({ type: "createRectangle", id: N(`bar${i}`), parent: N("chart"), name: `Bar ${i}`, width: 40, height: 40 + ((i * 17) % 120), fill: i % 3 === 0 ? "#F2C94C" : "#3A3A42", cornerRadius: 4 });
   }
   if (fits(1)) push({ type: "createEllipse", id: N("dot"), parent: N("chart"), name: "Status dot", width: 10, height: 10, fill: "#5CD98A" });
-  if (fits(1)) push({ type: "createText", id: N("foot"), parent: N("root"), name: "Footer", content: "Exo Consumer · Home", fontSize: 11, fill: "#6E6E76", family: "Inter" });
+  if (fits(1)) push({ type: "createText", id: N("foot"), parent: N("root"), name: "Footer", content: "Acme Consumer · Home", fontSize: 11, fill: "#6E6E76", family: "Inter" });
 
   // Top up with nested rows so the requested size is hit exactly.
   let extra = 0;

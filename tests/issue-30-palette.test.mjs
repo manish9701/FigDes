@@ -1,18 +1,18 @@
 /**
- * The EXO restrained-accent rule (issue #30, phase 2).
+ * The core restrained-accent rule (issue #30, phase 2).
  *
  * ## What was missing
  *
- * The exo rule set already blocked *external* colours, so the palette discipline
+ * The rule set already blocked *external* colours, so the palette discipline
  * only ever gated what came in from outside. Nothing measured what the program
  * itself resolved: a screen could carry red, green, blue and orange accents it
- * authored by hand, and the guard saw nothing to count. "An exo screen reads as
- * one system" was a taste, not a checkable fact.
+ * authored by hand, and the guard saw nothing to count. "A screen reads as one
+ * system" was a taste, not a checkable fact.
  *
  * This pins down:
  *   1. the `hueFamilies` metric the snapshot now carries (distinct non-neutral
  *      hue families across the resolved style colours)
- *   2. `exo.restrained-accent` fires as a WARNING — advice, not a hard FAIL —
+ *   2. `core.restrained-accent` fires as a WARNING — advice, not a hard FAIL —
  *      with the measured count in its evidence, when the screen spans more
  *      than three hue families
  *   3. what must not count: near-greys in any quantity, repeats of one family,
@@ -22,7 +22,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { runGuard, snapshotFromIR } from "../mcp-server/dist-test/memory/guard.js";
-import { EXO_RULES } from "../mcp-server/dist-test/memory/rules-exo.js";
+import { CORE_RULES } from "../mcp-server/dist-test/memory/rules-core.js";
 
 const snapshotOf = (content, extra = {}) =>
   snapshotFromIR({
@@ -32,7 +32,7 @@ const snapshotOf = (content, extra = {}) =>
     ...extra,
   }, { composition: "spatial" });
 
-const guardOf = (content) => runGuard(EXO_RULES, snapshotOf(content));
+const guardOf = (content) => runGuard(CORE_RULES, snapshotOf(content));
 
 /** The finding a rule id left, whatever its verdict. */
 const findingOf = (result, id) => result.findings.find((f) => f.rule === id);
@@ -41,7 +41,7 @@ const findingOf = (result, id) => result.findings.find((f) => f.rule === id);
 const NODE = { kind: "text", id: "t", text: "Cluster — llama3 70B" };
 
 /* panels: not in the labelled-set nor card-wall counts, so the rest of the
-   EXO rules stay quiet and the palette is the only thing under test */
+   core rules stay quiet and the palette is the only thing under test */
 const panel = (id, colours) => ({ kind: "component", id, type: "panel", props: { label: id, ...colours } });
 
 /* -------------------------------------------------------------------------- */
@@ -60,16 +60,16 @@ test("three distinct hue families (with repeats) do not fire the rule", () => {
   const snap = snapshotOf(content);
   assert.equal(snap.metrics?.hueFamilies, 3, "red+blue+green is three families, repeats not counted");
 
-  const f = findingOf(guardOf(content), "exo.restrained-accent");
+  const f = findingOf(guardOf(content), "core.restrained-accent");
   assert.ok(f, "the rule is evaluated");
-  assert.equal(f.verdict, "PASS", "three families is within the exo restraint");
+  assert.equal(f.verdict, "PASS", "three families is within the core restraint");
 });
 
 /* -------------------------------------------------------------------------- */
 /* the rule fires as advice, not as a build failure                            */
 /* -------------------------------------------------------------------------- */
 
-test("four distinct hue families fire exo.restrained-accent as a WARNING with the measured count", () => {
+test("four distinct hue families fire core.restrained-accent as a WARNING with the measured count", () => {
   const content = [
     NODE,
     panel("a", { color: "#FF0000" }), //  h≈0     red
@@ -81,7 +81,7 @@ test("four distinct hue families fire exo.restrained-accent as a WARNING with th
   assert.equal(snap.metrics?.hueFamilies, 4);
 
   const result = guardOf(content);
-  const f = findingOf(result, "exo.restrained-accent");
+  const f = findingOf(result, "core.restrained-accent");
   assert.ok(f, "the fourth family trips the rule");
   assert.equal(f.verdict, "WARNING", "severity is warn: advice, never a hard FAIL");
   assert.match(f.evidence ?? "", /hueFamilies=4\b/, "the finding shows the measured hueFamilies count");
@@ -106,8 +106,8 @@ test("a screen of greys plus one accent counts exactly one family", () => {
   const snap = snapshotOf(content);
   assert.equal(snap.metrics?.hueFamilies, 1, "near-greys in any quantity contribute nothing");
 
-  const f = findingOf(guardOf(content), "exo.restrained-accent");
-  assert.equal(f?.verdict, "PASS", "neutrals plus one accent is exactly what the exo surface aspires to");
+  const f = findingOf(guardOf(content), "core.restrained-accent");
+  assert.equal(f?.verdict, "PASS", "neutrals plus one accent is exactly what the core surface aspires to");
 });
 
 /* -------------------------------------------------------------------------- */
@@ -128,10 +128,10 @@ test("a live snapshot without hueFamilies leaves the rule INDETERMINATE — and 
     texts: [],
     metrics: { unlabeledComponents: 0, dominantActions: 1, machineDataInProportionalFace: 0, ambiguousSelections: 0 },
   };
-  const result = runGuard(EXO_RULES, liveish);
+  const result = runGuard(CORE_RULES, liveish);
   assert.equal(result.verdict, "INDETERMINATE", "an unevaluated colour rule keeps the run honest at the top too");
 
-  const f = findingOf(result, "exo.restrained-accent");
+  const f = findingOf(result, "core.restrained-accent");
   assert.ok(f, "the palette rule ran");
   assert.equal(f.verdict, "INDETERMINATE", "it is not smothered into a pass");
   assert.match(f.message, /1 of its own checks need a human judgement/);
@@ -157,7 +157,7 @@ test("every shade and duplicate of one hue is still one family", () => {
   const snap = snapshotOf(content);
   assert.equal(snap.metrics?.hueFamilies, 1);
 
-  const f = findingOf(guardOf(content), "exo.restrained-accent");
+  const f = findingOf(guardOf(content), "core.restrained-accent");
   assert.equal(f?.verdict, "PASS");
 });
 
@@ -175,11 +175,11 @@ test("the snapshot's metrics expose hueFamilies as a number (0 with nothing reso
 test("a value the snapshot cannot resolve as a colour is not counted as a family", () => {
   const content = [
     NODE,
-    panel("tok", { accent: "exo/action", color: "error" }), //   token name / semantic word
+    panel("tok", { accent: "color/action", color: "error" }), //   token name / semantic word
     panel("grad", { surface: "linear-gradient(90deg, red, blue)" }), // not a flat colour
   ];
   const snap = snapshotOf(content);
   assert.equal(snap.metrics?.hueFamilies, 0, "unmeasurable colour strings are skipped, never guessed");
-  const f = findingOf(guardOf(content), "exo.restrained-accent");
+  const f = findingOf(guardOf(content), "core.restrained-accent");
   assert.equal(f?.verdict, "PASS");
 });

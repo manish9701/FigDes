@@ -82,7 +82,7 @@ function stubSession(touched, handlers = {}) {
  * (high) plus primary-action-missing (critical) for exactly this brief.
  */
 const OVERFLOW_BRIEF = {
-  product: "EXO",
+  product: "Acme",
   screen: "Ops Wall",
   purpose: "Watch every service at once and catch the one that is wrong",
   primaryDecision: "monitor every service and find the one that needs attention",
@@ -99,7 +99,7 @@ const OVERFLOW_BRIEF = {
 };
 
 const CLEAN_BRIEF = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Fleet Overview",
   purpose: "See the health of the fleet and decide where to intervene",
   primaryDecision: "monitor fleet health and decide where to intervene",

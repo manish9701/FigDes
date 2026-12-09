@@ -1,7 +1,7 @@
 /**
  * Deployment decisions (planner deploy classification).
  *
- * The EXO brief "Choose a model deployment that fits the discovered compute
+ * The brief "Choose a model deployment that fits the discovered compute
  * cluster." used to classify as a generic `select` and plan a bare option
  * list: no automatic placement recommendation, no requires-vs-available fit,
  * no launch action. These tests pin the fix:
@@ -17,8 +17,8 @@ import assert from "node:assert/strict";
 import { classifyDecision, planScreen, archetypeFor, resolveArchetype } from "../mcp-server/dist-test/plan/planner.js";
 import { buildPlan } from "../mcp-server/dist-test/plan/tools.js";
 import { classifyInformation } from "../mcp-server/dist-test/design/composition/derive.js";
-import { OFFLINE_BRIEFS, EXO_DEPLOYMENT_BRIEFS } from "../mcp-server/dist-test/design/benchmark/offline-briefs.js";
-import { BENCHMARKS, EXO_DEPLOYMENT_CASES } from "../mcp-server/dist-test/design/benchmark/suite.js";
+import { OFFLINE_BRIEFS, DEPLOYMENT_BRIEFS } from "../mcp-server/dist-test/design/benchmark/offline-briefs.js";
+import { BENCHMARKS, DEPLOYMENT_CASES } from "../mcp-server/dist-test/design/benchmark/suite.js";
 
 /* -------------------------------------------------------------------------- */
 /* Classification                                                              */
@@ -179,8 +179,8 @@ test("the plan-completeness signal names an absent primary action, and stays qui
 /* The offline regression brief                                                */
 /* -------------------------------------------------------------------------- */
 
-test("the exo-deployment-fit offline brief plans cleanly", () => {
-  const fixture = EXO_DEPLOYMENT_BRIEFS.find((c) => c.caseId === "exo-deployment-fit");
+test("the deployment-fit offline brief plans cleanly", () => {
+  const fixture = DEPLOYMENT_BRIEFS.find((c) => c.caseId === "deployment-fit");
   assert.ok(fixture, "the brief exists");
   assert.equal(fixture.brief.primaryDecision, "Choose a model deployment that fits the discovered compute cluster.");
   assert.equal(fixture.brief.primaryAction, "Launch deployment");
@@ -211,8 +211,8 @@ test("the exo-deployment-fit offline brief plans cleanly", () => {
   assert.ok(plan.archetype.name, "model-fit");
 });
 
-test("the offline brief case stays in sync with its suite case", () => {  const briefIds = EXO_DEPLOYMENT_BRIEFS.map((c) => c.caseId);
-  const suiteIds = EXO_DEPLOYMENT_CASES.map((c) => c.id);
+test("the offline brief case stays in sync with its suite case", () => {  const briefIds = DEPLOYMENT_BRIEFS.map((c) => c.caseId);
+  const suiteIds = DEPLOYMENT_CASES.map((c) => c.id);
   assert.deepEqual(
     briefIds.filter((id) => !suiteIds.includes(id)),
     [],
@@ -223,13 +223,13 @@ test("the offline brief case stays in sync with its suite case", () => {  const 
     [],
     "every deployment suite case needs a brief",
   );
-  const suiteCase = EXO_DEPLOYMENT_CASES[0];
+  const suiteCase = DEPLOYMENT_CASES[0];
   assert.equal(suiteCase.decisionKind, "deploy");
 
   // The frozen v1 lists are untouched.
   assert.equal(OFFLINE_BRIEFS.length, 9);
   assert.equal(BENCHMARKS.length, 9);
-  assert.ok(!OFFLINE_BRIEFS.some((c) => c.caseId === "exo-deployment-fit"), "the frozen lists stay frozen");
+  assert.ok(!OFFLINE_BRIEFS.some((c) => c.caseId === "deployment-fit"), "the frozen lists stay frozen");
 });
 
 /* -------------------------------------------------------------------------- */
@@ -295,11 +295,11 @@ test("existing decisions still classify exactly as before", () => {
 
 test("the nine frozen offline briefs still classify exactly as before", () => {
   const expected = {
-    "exo-compute-topology": "topology",
-    "exo-model-detail": "inspect",
-    "exo-runtime-monitoring": "monitor",
-    "exo-configuration": "inspect",
-    "exo-enterprise-workspace": "inspect",
+    "compute-topology": "topology",
+    "model-detail": "inspect",
+    "runtime-monitoring": "monitor",
+    "configuration": "inspect",
+    "enterprise-workspace": "inspect",
     "generic-saas-dashboard": "topology",
     "data-heavy-workspace": "select",
     "spatial-relationship": "explore",
@@ -315,7 +315,7 @@ test("the nine frozen offline briefs still classify exactly as before", () => {
 /* The live-pipeline geometry regression (issue #25, second leg)               */
 /* -------------------------------------------------------------------------- */
 
-test("the exact EXO brief plans clean geometry end-to-end in the pipeline", async () => {
+test("the exact deployment brief plans clean geometry end-to-end in the pipeline", async () => {
   // The live plan-mode run produced the right deployment composition but the
   // compile refused: the header grew to fit its content, the fill regions
   // below slid down, and the canvas-fit pass refused to shrink fills — the
@@ -324,7 +324,7 @@ test("the exact EXO brief plans clean geometry end-to-end in the pipeline", asyn
   const { designPipelineTool } = await import("../mcp-server/dist-test/pipeline/tools.js");
   const response = await designPipelineTool(null, null, {
     brief: {
-      product: "EXO",
+      product: "Acme",
       screen: "Deployment fit",
       purpose: "choose the model deployment that fits the discovered compute cluster and launch it",
       primaryDecision: "Choose a model deployment that fits the discovered compute cluster.",

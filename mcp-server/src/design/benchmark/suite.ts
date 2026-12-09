@@ -17,11 +17,11 @@ export interface BenchmarkCase {
 }
 
 export const BENCHMARKS: BenchmarkCase[] = [
-  { id: "exo-compute-topology", brief: "EXO compute topology: where needs attention", decisionKind: "topology", patternId: "spatial-topology" },
-  { id: "exo-model-detail", brief: "EXO model detail: understand this model", decisionKind: "inspect", patternId: "object-inspector" },
-  { id: "exo-runtime-monitoring", brief: "EXO runtime monitoring: intervene or let run", decisionKind: "monitor", patternId: "monitoring-instrument" },
-  { id: "exo-configuration", brief: "EXO configuration: approve this policy", decisionKind: "configure", patternId: "configuration-workbench" },
-  { id: "exo-enterprise-workspace", brief: "EXO enterprise workspace: act on a subset", decisionKind: "explore", patternId: "data-workspace" },
+  { id: "compute-topology", brief: "Compute topology: where needs attention", decisionKind: "topology", patternId: "spatial-topology" },
+  { id: "model-detail", brief: "Model detail: understand this model", decisionKind: "inspect", patternId: "object-inspector" },
+  { id: "runtime-monitoring", brief: "Runtime monitoring: intervene or let run", decisionKind: "monitor", patternId: "monitoring-instrument" },
+  { id: "configuration", brief: "Configuration: approve this policy", decisionKind: "configure", patternId: "configuration-workbench" },
+  { id: "enterprise-workspace", brief: "Enterprise workspace: act on a subset", decisionKind: "explore", patternId: "data-workspace" },
   { id: "generic-saas-dashboard", brief: "Generic SaaS dashboard (negative control: must NOT look like this)", decisionKind: "monitor", patternId: "monitoring-instrument" },
   { id: "data-heavy-workspace", brief: "Data-heavy workspace: find what needs follow-up", decisionKind: "explore", patternId: "exploration-surface" },
   { id: "spatial-relationship", brief: "Spatial relationship interface: find the weak link", decisionKind: "topology", patternId: "relationship-graph" },
@@ -308,7 +308,7 @@ export const EXPANDED_BENCHMARKS: BenchmarkCase[] = [
 ];
 
 /* -------------------------------------------------------------------------- */
-/* EXO regression suite v1 (issue #23): the failure-class regression cases      */
+/* Regression suite v1 (issue #23): the failure-class regression cases          */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -317,17 +317,17 @@ export const EXPANDED_BENCHMARKS: BenchmarkCase[] = [
  * touching the frozen lists: `BENCHMARKS` (9) and `EXPANDED_BENCHMARKS` (8)
  * are length-pinned by test, so regression cases append here instead. The
  * full briefs and the per-case failure targets live in
- * `benchmark/offline-briefs.ts` (`EXO_REGRESSION_FIXTURES`, keyed by the same
+ * `benchmark/offline-briefs.ts` (`REGRESSION_FIXTURES`, keyed by the same
  * ids); `scripts/run-design-benchmark.mjs` falls back to these brief strings
  * for case ids it has no dedicated copy for, so nothing new is scripted.
  */
-export const EXO_REGRESSION_SUITE_VERSION = "benchmark-exo-regressions-v1";
+export const REGRESSION_SUITE_VERSION = "benchmark-regressions-v1";
 
-export const EXO_REGRESSION_CASES: BenchmarkCase[] = [
-  { id: "exo-regression-topology", brief: "EXO regression topology: act on the pressured node", decisionKind: "topology", patternId: "spatial-topology" },
-  { id: "exo-regression-model-selection", brief: "EXO regression model selection: fit and configure", decisionKind: "configure", patternId: "configuration-workbench" },
-  { id: "exo-regression-dense-table", brief: "EXO regression dense table: route the follow-up row", decisionKind: "explore", patternId: "exploration-surface" },
-  { id: "exo-regression-empty-error", brief: "EXO regression states: empty, loading and error recovery", decisionKind: "monitor", patternId: "monitoring-instrument" },
+export const REGRESSION_CASES: BenchmarkCase[] = [
+  { id: "regression-topology", brief: "Regression topology: act on the pressured node", decisionKind: "topology", patternId: "spatial-topology" },
+  { id: "regression-model-selection", brief: "Regression model selection: fit and configure", decisionKind: "configure", patternId: "configuration-workbench" },
+  { id: "regression-dense-table", brief: "Regression dense table: route the follow-up row", decisionKind: "explore", patternId: "exploration-surface" },
+  { id: "regression-empty-error", brief: "Regression states: empty, loading and error recovery", decisionKind: "monitor", patternId: "monitoring-instrument" },
   { id: "generic-saas-dashboard", brief: "Generic SaaS dashboard (negative control: must NOT look like this)", decisionKind: "monitor", patternId: "monitoring-instrument" },
 ];
 
@@ -336,17 +336,17 @@ export const EXO_REGRESSION_CASES: BenchmarkCase[] = [
 /* -------------------------------------------------------------------------- */
 
 /**
- * The deployment-fit case, versioned apart exactly like the EXO regression
+ * The deployment-fit case, versioned apart exactly like the regression
  * cases above: `BENCHMARKS` (9) is frozen and length-pinned by test, so this
  * case lives in its own array. Its id must stay in sync with
- * `EXO_DEPLOYMENT_BRIEFS` in `benchmark/offline-briefs.ts` (same case id,
+ * `DEPLOYMENT_BRIEFS` in `benchmark/offline-briefs.ts` (same case id,
  * decisionKind "deploy"); the planner-deployment tests assert that sync, the
  * same way the issue #22 runner asserts the v1 lists' drift.
  */
-export const EXO_DEPLOYMENT_SUITE_VERSION = "benchmark-deploy-fit-v1";
+export const DEPLOYMENT_SUITE_VERSION = "benchmark-deploy-fit-v1";
 
-export const EXO_DEPLOYMENT_CASES: BenchmarkCase[] = [
-  { id: "exo-deployment-fit", brief: "EXO deployment fit: choose the model deployment that fits the discovered compute cluster", decisionKind: "deploy", patternId: "comparison-field" },
+export const DEPLOYMENT_CASES: BenchmarkCase[] = [
+  { id: "deployment-fit", brief: "Deployment fit: choose the model deployment that fits the discovered compute cluster", decisionKind: "deploy", patternId: "comparison-field" },
 ];
 
 /* -------------------------------------------------------------------------- */

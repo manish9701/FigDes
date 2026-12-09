@@ -6,7 +6,7 @@
   },
   "brief": {
     "id": "brief",
-    "product": "EXO Labs",
+    "product": "Acme Labs",
     "profile": null,
     "screen": "Topology",
     "purpose": "See how the cluster is wired and where the traffic goes",

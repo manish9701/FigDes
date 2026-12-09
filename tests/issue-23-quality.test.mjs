@@ -224,10 +224,10 @@ test("identical labels on different surfaces are decorative tone inversion, not 
 
 test("one-off colour blocks when a token system exists and is not-evaluated when none", () => {
   const withTokens = evaluateConsistency({
-    fills: ["#2D7A4D", "#2E7C4F"],
-    approvedTokens: ["#2D7A4D"],
+    fills: ["#16A34A", "#1A9E57"],
+    approvedTokens: ["#16A34A"],
     tokenSystem: {
-      colors: [{ name: "exo/health", role: "success", value: "#2D7A4D" }],
+      colors: [{ name: "color/success", role: "success", value: "#16A34A" }],
       radii: [8],
       spacing: [8, 16],
     },
@@ -250,9 +250,9 @@ test("one-off colour blocks when a token system exists and is not-evaluated when
 
 test("a genuinely different unapproved fill stays a penalty, not a one-off block", () => {
   const r = evaluateConsistency({
-    fills: ["#2D7A4D", "#FF0000"],
-    approvedTokens: ["#2D7A4D"],
-    tokenSystem: { colors: [{ name: "exo/health", role: "success", value: "#2D7A4D" }] },
+    fills: ["#16A34A", "#FF0000"],
+    approvedTokens: ["#16A34A"],
+    tokenSystem: { colors: [{ name: "color/success", role: "success", value: "#16A34A" }] },
     revisionId: "rev-e2",
   });
   assert.equal(r.findings.some((f) => f.ruleId === "consistency.one-off-color"), false);
@@ -266,12 +266,12 @@ test("a genuinely different unapproved fill stays a penalty, not a one-off block
 
 test("near-duplicate tokens (same role, near values) warn with suggested consolidation operations", () => {
   const r = evaluateConsistency({
-    fills: ["#F2C94C"],
-    approvedTokens: ["#F2C94C"],
+    fills: ["#2563EB"],
+    approvedTokens: ["#2563EB"],
     tokenSystem: {
       colors: [
-        { name: "exo/action", role: "accent", value: "#F2C94C" },
-        { name: "brand/accent-alt", role: "accent", value: "#F3CA4E" },
+        { name: "color/action", role: "accent", value: "#2563EB" },
+        { name: "brand/accent-alt", role: "accent", value: "#2A67EB" },
       ],
       radii: [8, 9],
       typeSizes: [12, 12.5],

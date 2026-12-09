@@ -37,8 +37,8 @@ test("first sighting registers the connection with no calls yet", () => {
 
 test("start/finish tracks in-flight work and the last call", () => {
   const r = new ClientRegistry();
-  r.start("ChatGPT", "c1", "review_design", "Exo Labs");
-  r.start("ChatGPT", "c2", "render_design", "Exo Labs");
+  r.start("ChatGPT", "c1", "review_design", "Acme Labs");
+  r.start("ChatGPT", "c2", "render_design", "Acme Labs");
   let snap = r.snapshot();
   assert.equal(snap.connections[0].active.length, 2);
   assert.deepEqual(
@@ -89,7 +89,7 @@ test("a finish with no start records nothing", () => {
 
 test("concurrent clients sort most-recent first with independent activity", () => {
   const r = new ClientRegistry();
-  r.start("ChatGPT", "c1", "plan_screen", "Exo Labs");
+  r.start("ChatGPT", "c1", "plan_screen", "Acme Labs");
   r.finish("c1", "ok");
   r.start("Claude Code", "c2", "review_design", "Other File");
   const snap = r.snapshot();

@@ -1,17 +1,17 @@
 {
   "tool": "cross-domain-benchmark",
-  "version": 2,
-  "generatedAt": "2026-10-26T07:42:45.689Z",
-  "fixturesRun": 12,
+  "version": 3,
+  "generatedAt": "2026-12-09T17:31:13.973Z",
+  "fixturesRun": 11,
   "counts": {
-    "pass": 12,
+    "pass": 11,
     "fail": 0,
     "warning": 0,
     "indeterminate": 0,
     "notEvaluated": 0
   },
   "verdict": "PASS",
-  "summary": "all 12 fixtures held every declared trait — product behaviour stayed inside its profile and the domains planned their own compositions.",
+  "summary": "all 11 fixtures held every declared trait — product behaviour stayed inside its profile and the domains planned their own compositions.",
   "results": [
     {
       "id": "editorial-deep-dive",
@@ -49,7 +49,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         }
@@ -87,7 +87,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         }
@@ -135,7 +135,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         }
@@ -173,7 +173,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         }
@@ -216,7 +216,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         }
@@ -259,7 +259,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         }
@@ -297,7 +297,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         }
@@ -345,7 +345,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         }
@@ -378,7 +378,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         },
@@ -416,7 +416,7 @@
           "detail": "no archetype present, as expected — inference declares itself profile-scoped"
         },
         {
-          "trait": "guard-preview-excludes/exo.",
+          "trait": "guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no preview carries a product rule id; rule ids observed: none"
         },
@@ -446,7 +446,7 @@
           "detail": "the design context brief carries no other product's identity"
         },
         {
-          "trait": "tool-guard-preview-excludes/exo.",
+          "trait": "tool-guard-preview-excludes/acme.",
           "ok": true,
           "detail": "no tool-layer guard preview carries a product rule id"
         },
@@ -459,90 +459,42 @@
       "summary": "12/12 traits held."
     },
     {
-      "id": "exo-deploy-under-profile",
-      "domain": "deploy (exo)",
-      "status": "PASS",
-      "traits": [
-        {
-          "trait": "profile-is-exo",
-          "ok": true,
-          "detail": "expected profile.product 'exo', observed 'exo' — the EXO control only works while its profile is active."
-        },
-        {
-          "trait": "archetype/model-fit",
-          "ok": true,
-          "detail": "expected inferred archetype 'model-fit', observed 'model-fit'."
-        },
-        {
-          "trait": "placement-vocabulary/exo",
-          "ok": true,
-          "detail": "placement 'because' is exo-worded; observed: \"the automatic placement recommendation for the selected candidate: where it should run, required vs available memory, and the fit verdict — placement is recomme\""
-        },
-        {
-          "trait": "interaction-states",
-          "ok": true,
-          "detail": "interactionStates hold (17 states)"
-        }
-      ],
-      "summary": "4/4 traits held."
-    },
-    {
       "id": "guard-isolation-lane",
       "domain": "guard",
       "status": "PASS",
       "traits": [
         {
-          "trait": "guard-baseline-status/indeterminate",
+          "trait": "guard-baseline-status/ok",
           "ok": true,
-          "detail": "expected status 'indeterminate', observed 'indeterminate' — nothing product-specific ran, so the run is not a success status."
+          "detail": "expected status 'ok', observed 'ok' — a guard verdict was reached, so the run reports its real status."
         },
         {
-          "trait": "guard-baseline-verdict/INDETERMINATE",
+          "trait": "guard-baseline-verdict/FAIL",
           "ok": true,
-          "detail": "expected verdict 'INDETERMINATE', observed 'INDETERMINATE' — zero rules may never read as approval."
+          "detail": "expected verdict 'FAIL', observed 'FAIL' — the core veto must survive with no profile."
         },
         {
-          "trait": "guard-baseline-finding/profile",
+          "trait": "guard-baseline-finding/core.no-generic-saas",
           "ok": true,
-          "detail": "finding 'profile' present, as expected"
+          "detail": "finding 'core.no-generic-saas' present with the expected verdict, as expected"
         },
         {
-          "trait": "guard-baseline-rules-checked/0",
+          "trait": "guard-baseline-rules-checked/9",
           "ok": true,
-          "detail": "expected stats.rulesChecked === 0, observed 0."
+          "detail": "expected stats.rulesChecked === 9, observed 9."
         },
         {
           "trait": "guard-baseline-no-product-findings",
           "ok": true,
-          "detail": "no finding rule id starts with 'exo.' on the no-profile lane"
-        },
-        {
-          "trait": "guard-profiled-verdict/FAIL",
-          "ok": true,
-          "detail": "expected verdict 'FAIL', observed 'FAIL' — the veto must survive inside its profile."
-        },
-        {
-          "trait": "guard-profiled-failing-rule/exo.no-generic-saas",
-          "ok": true,
-          "detail": "expected verdict 'FAIL' for 'exo.no-generic-saas', observed 'FAIL'"
-        },
-        {
-          "trait": "guard-profiled-rules-source/exo",
-          "ok": true,
-          "detail": "expected rulesSource.product 'exo', observed 'exo'."
-        },
-        {
-          "trait": "guard-profiled-source/explicit",
-          "ok": true,
-          "detail": "expected activeProfile.source 'explicit', observed 'explicit' — the explicit profile argument, not a global default, is what activated the rules."
+          "detail": "no finding rule id starts with 'acme.' on the no-profile lane"
         },
         {
           "trait": "guard-isolation-contrast",
           "ok": true,
-          "detail": "same program on two projects: no 'exo.' rule fired with no profile, while 'exo.no-generic-saas' fired 'FAIL' under its profile — the truth set is profile data, not an engine default."
+          "detail": "same program with no profile: no 'acme.' rule fired, while the core rule 'core.no-generic-saas' fired — the core set is the shared baseline, pack rules stay in their pack."
         }
       ],
-      "summary": "10/10 traits held."
+      "summary": "6/6 traits held."
     }
   ]
 }

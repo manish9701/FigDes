@@ -54,7 +54,7 @@ function run(briefInput) {
 const failingChecks = (checks) => checks.filter((c) => c.status === "fail").map((c) => c.id);
 
 const PRODUCT_OVERVIEW = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Fleet Overview",
   purpose: "See the health of the fleet and decide where to intervene",
   primaryDecision: "monitor fleet health and decide where to intervene",
@@ -68,7 +68,7 @@ const PRODUCT_OVERVIEW = {
 };
 
 const SPLIT_VIEW = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Model Detail",
   purpose: "Compare a model against the cluster it has to fit",
   primaryDecision: "compare a model against the cluster it has to fit",
@@ -79,7 +79,7 @@ const SPLIT_VIEW = {
 };
 
 const LONG_LABELS = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Placement",
   purpose: "Place a very long model identifier on a cluster",
   primaryDecision: "place a model on a cluster",

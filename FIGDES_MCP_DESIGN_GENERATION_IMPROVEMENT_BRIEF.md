@@ -1,4 +1,4 @@
-# Figdes MCP Design Generation Improvement Brief
+﻿# Figdes MCP Design Generation Improvement Brief
 
 ## Purpose
 
@@ -191,122 +191,11 @@ Required token categories:
 - Radius: 0, 8, 12, 16
 - Type: display, title, section, body, label, machine-data, caption
 
-## EXO Product Profile
+## Product Profile (optional)
 
-The EXO profile must turn product truth into screen patterns. It must not rely on generic dashboard assumptions.
+No product profile ships registered. A product pack is opted into explicitly, and its truths are recorded per project via project_memory. The engine itself is general: it must not rely on any one product's vocabulary, capability claims, screen recipes or assumptions.
 
-### Product rules
-
-- Device discovery is automatic.
-- Placement is automatic; do not invent manual shard controls.
-- Model fit is configuration-specific.
-- Downloaded files, prepared model, running runtime, reachable endpoint, and successful inference are distinct states.
-- A real test request is the activation milestone.
-- Topology must explain a relationship and always have a list alternative.
-- Unknown, inferred, live, stale, estimate, and illustrative values must be distinguishable.
-- Enterprise controls are proposed until backed by a pinned build and capability evidence.
-- Chat must not be the primary interface.
-
-### EXO-specific semantic primitives
-
-- `devicePoolSummary`
-- `deviceLedger`
-- `topologyWithListToggle`
-- `modelFitExplanation`
-- `fitInputsLedger`
-- `preparationSequence`
-- `runtimeStateRail`
-- `endpointVerification`
-- `inferenceTestResult`
-- `clientConnectionRecipe`
-- `diagnosticEvidencePanel`
-- `recoveryRecommendation`
-- `provenanceLabel`
-
-### Required screen recipes
-
-#### Overview
-
-Decision: what should I do next?
-
-Must include:
-
-- A plain-language current state
-- One dominant next action
-- Compact pool summary
-- Clear distinction between verified and not-yet-verified states
-- A lifecycle rail showing pool, fit, preparation, runtime, endpoint, and test request
-
-#### Compute
-
-Decision: what devices are available and why do they matter?
-
-Must include:
-
-- Topology and list/table alternative
-- Device identity, state, contribution, and freshness when available
-- Selected-device inspector
-- No invented bandwidth, latency, or capacity fields
-
-#### Model Fit
-
-Decision: can this exact configuration run?
-
-Must include:
-
-- Model and configuration selector
-- Fit verdict: fits, blocked, or needs confirmation
-- Known evidence, missing inputs, and assumptions
-- Candidate devices and resource explanation
-- A call to prepare only when fit is sufficiently confirmed
-
-#### Prepare
-
-Decision: what remains before runtime start?
-
-Must include:
-
-- Preparation stages
-- Current stage and remaining work
-- Clear distinction between preparation completion and runtime readiness
-- Recovery path for a failed preparation step
-
-#### Run Verification
-
-Decision: is the model ready for real use?
-
-Must include:
-
-- Startup and runtime state timeline
-- Endpoint reachability status
-- Real inference test result
-- Timestamp and relevant evidence
-- Clear timeout state that does not automatically claim failure
-
-#### Connect
-
-Decision: how do I use this verified runtime in a tool?
-
-Must include:
-
-- Base URL and protocol
-- Model profile
-- Copyable client configuration
-- Supported client examples only
-- Explicit prerequisite that a test request succeeded
-
-#### Diagnostics
-
-Decision: what is the safest next recovery action?
-
-Must include:
-
-- What is known
-- What is inferred
-- Supporting evidence
-- A concrete next step
-- Link to detailed diagnostics only when available
-- No invented cause, remediation, audit log, or history
+Product truths that a project records should be checkable data (see the core rule set), and a screen recipe - if the project has one - is recorded with the project, never baked into the agent.
 
 ## Better Build Algorithm
 
@@ -343,7 +232,7 @@ The agent must:
 ### Native writer acceptance test
 
 ```text
-Given: a blank Figma page and the EXO profile
+Given: a blank Figma page and a recorded product profile
 When: the agent requests a full Overview screen
 Then: the plugin creates an editable app shell, navigation, summary, topology/list view,
       inspector, state rail, buttons, and evidence labels in native Figma nodes.
@@ -354,7 +243,7 @@ And: the build returns every created node ID.
 ### Full-screen acceptance test
 
 ```text
-Given: an EXO screen recipe and illustrative demo data
+Given: a recorded screen recipe and illustrative demo data
 When: the agent builds the screen
 Then: no requirement is represented only as a raw label.
 And: every key state has an appropriate UI treatment.
@@ -368,11 +257,11 @@ And: the generated screen passes final visual, technical, and product-truth QA.
 2. Add component-aware native primitives.
 3. Add semantic-to-concrete UI compilation.
 4. Add a token/component-first design-system workflow.
-5. Add EXO screen recipes and semantic primitives.
+5. Add general screen recipes and semantic primitives.
 6. Enforce render, repair, and completion gates.
 
 ## Definition of Success
 
-Success is not “the MCP made a frame.”
+Success is not â€œthe MCP made a frame.â€
 
 Success is: an AI agent can create a complete, visually coherent, editable Figma screen that an experienced product designer recognizes as a usable production design, then improve it without reducing its quality on subsequent iterations.

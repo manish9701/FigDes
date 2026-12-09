@@ -69,7 +69,7 @@ const MUST_RESOLVE = [
  * fixture: the file is a test file, and the evidence has to say so.
  */
 const BRIEF = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Cluster Routing",
   purpose: "Route a model across the cluster and see which node is the weak link",
   primaryDecision: "inspect the cluster routing and find the node that cannot take the model",

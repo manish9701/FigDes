@@ -220,7 +220,7 @@ describe("the fidelity scorer", () => {
     const dup = faithfulBuild({
       operations: [
         ...faithfulBuild().operations,
-        { type: "createVariable", id: "tok-surface", name: "exo/surface", variableType: "COLOR", values: { default: "#FFFFFF" } },
+        { type: "createVariable", id: "tok-surface", name: "color/surface", variableType: "COLOR", values: { default: "#FFFFFF" } },
       ],
     });
     const dupResult = scorePlanToBuildFidelity(faithfulPlan(), dup);
@@ -229,10 +229,10 @@ describe("the fidelity scorer", () => {
 
     const bound = faithfulBuild({
       operations: faithfulBuild().operations.map((op) =>
-        op.id === "root" ? { ...op, fill: "exo/surface" } : op,
+        op.id === "root" ? { ...op, fill: "color/surface" } : op,
       ).concat([
-        { type: "createVariable", id: "tok-surface", name: "exo/surface", variableType: "COLOR", values: { default: "#FFFFFF" } },
-        { type: "bindVariable", target: "root", field: "fills", variable: "exo/surface" },
+        { type: "createVariable", id: "tok-surface", name: "color/surface", variableType: "COLOR", values: { default: "#FFFFFF" } },
+        { type: "bindVariable", target: "root", field: "fills", variable: "color/surface" },
       ]),
     });
     const boundResult = scorePlanToBuildFidelity(faithfulPlan(), bound);

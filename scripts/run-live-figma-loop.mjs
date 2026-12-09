@@ -39,11 +39,11 @@ const liveDir = resolve(root, "artifacts/design-benchmark/live");
 const shotsDir = resolve(liveDir, "shots");
 
 const CASES = [
-  { id: "exo-compute-topology", decision: "Which device in the EXO compute topology needs attention first?", info: ["devices", "nodes", "links", "latency", "GPU health", "memory pressure"] },
-  { id: "exo-model-detail", decision: "Does this model fit the available local hardware?", info: ["model name", "context length", "memory", "throughput", "supported devices", "fit state"] },
-  { id: "exo-runtime-monitoring", decision: "Intervene in live inference or let it continue?", info: ["GPU utilization", "memory pressure", "throughput", "error rate", "latency"] },
-  { id: "exo-configuration", decision: "Approve this runtime policy and its thresholds?", info: ["current settings", "policy", "threshold", "schedule", "approval status"] },
-  { id: "exo-enterprise-workspace", decision: "Which assigned devices need action?", info: ["devices", "team assignments", "deployments", "health", "access policy"] },
+  { id: "compute-topology", decision: "Which device in the Acme compute topology needs attention first?", info: ["devices", "nodes", "links", "latency", "GPU health", "memory pressure"] },
+  { id: "model-detail", decision: "Does this model fit the available local hardware?", info: ["model name", "context length", "memory", "throughput", "supported devices", "fit state"] },
+  { id: "runtime-monitoring", decision: "Intervene in live inference or let it continue?", info: ["GPU utilization", "memory pressure", "throughput", "error rate", "latency"] },
+  { id: "configuration", decision: "Approve this runtime policy and its thresholds?", info: ["current settings", "policy", "threshold", "schedule", "approval status"] },
+  { id: "enterprise-workspace", decision: "Which assigned devices need action?", info: ["devices", "team assignments", "deployments", "health", "access policy"] },
   { id: "generic-saas-dashboard", decision: "Review this SaaS dashboard (negative control)", info: ["users", "revenue", "growth", "conversion", "activity"] },
   { id: "data-heavy-workspace", decision: "Which events need follow-up and who owns them?", info: ["events", "incidents", "errors", "owner", "status"] },
   { id: "spatial-relationship", decision: "Where is the weak link in this dependency graph?", info: ["nodes", "edges", "dependencies", "latency", "bandwidth"] },
@@ -51,11 +51,11 @@ const CASES = [
 ];
 
 const CASE_TITLES = {
-  "exo-compute-topology": ["Compute topology", "View all"],
-  "exo-model-detail": ["Model detail", "Compare"],
-  "exo-runtime-monitoring": ["Runtime", "Pause"],
-  "exo-configuration": ["Runtime policy", "History"],
-  "exo-enterprise-workspace": ["Assigned fleet", "Manage"],
+  "compute-topology": ["Compute topology", "View all"],
+  "model-detail": ["Model detail", "Compare"],
+  "runtime-monitoring": ["Runtime", "Pause"],
+  "configuration": ["Runtime policy", "History"],
+  "enterprise-workspace": ["Assigned fleet", "Manage"],
   "generic-saas-dashboard": ["Overview", "Settings"],
   "data-heavy-workspace": ["Follow-ups", "Filter"],
   "spatial-relationship": ["Dependency graph", "View all"],
@@ -64,12 +64,12 @@ const CASE_TITLES = {
 
 /** Minimal fixture programs: exercise the loop mechanics, clearly marked. */
 function programFor(id) {
-  // EXO light surface on every canvas (repair round 2): transparent canvases
+  // Light surface on every canvas (repair round 2): transparent canvases
   // rendered as an unreadable black void and punished every focal reading.
   const canvas = { name: `FigDes Live — ${id}`, width: 1440, height: 900, grid: 8, fill: "#FFFDF9" };
   const F = "[fixture]";
   switch (id) {
-    case "exo-compute-topology":
+    case "compute-topology":
       return { canvas,
         regions: [{ fn: "hero", id: "map", args: { width: "fill", height: "fill", composition: "topology", layout: "topology" } }],
         links: [{ from: "hub", to: "n1", label: "8us" }, { from: "hub", to: "n2" }],
@@ -81,7 +81,7 @@ function programFor(id) {
           { fn: "connector", id: "c2", parent: "map", args: { from: "hub", to: "n2" } },
           { fn: "statusPill", id: "st", parent: "map", args: { label: `1 needs attention ${F}`, tone: "warning" } },
         ] };
-    case "exo-model-detail":
+    case "model-detail":
       return { canvas,
         regions: [{ fn: "inspector", id: "detail", args: { width: "fill", height: "fill" } }],
         content: [
@@ -90,7 +90,7 @@ function programFor(id) {
           { fn: "metric", id: "m2", parent: "detail", args: { label: "Throughput", value: `88 tok/s ${F}`, valueStyle: "technical" } },
           { fn: "statusPill", id: "st", parent: "detail", args: { label: `fits ${F}`, tone: "success" } },
         ] };
-    case "exo-runtime-monitoring":
+    case "runtime-monitoring":
       // Two metric components (the product truth allows instrument readouts
       // up to the anti-card-wall bar of 2) plus the remaining telemetry as
       // monospaced technical text — same information, compliant composition.
@@ -103,7 +103,7 @@ function programFor(id) {
           { fn: "text", id: "t2", parent: "board", args: { text: `Latency 240 ms p95 ${F}`, family: "JetBrains Mono", fontSize: 14 } },
           { fn: "statusPill", id: "st", parent: "board", args: { label: `watching ${F}`, tone: "warning" } },
         ] };
-    case "exo-configuration":
+    case "configuration":
       return { canvas,
         regions: [{ fn: "frame", id: "form", args: { width: "fill", height: "fill" } }],
         content: [
@@ -111,7 +111,7 @@ function programFor(id) {
           { fn: "panel", id: "p", parent: "form", args: { title: `Thresholds ${F}` } },
           { fn: "button", id: "ok", parent: "form", args: { label: `Approve ${F}` } },
         ] };
-    case "exo-enterprise-workspace":
+    case "enterprise-workspace":
       return { canvas,
         regions: [
           { fn: "navigation", id: "nav", args: { width: 240 } },
@@ -286,7 +286,7 @@ for (const c of CASES) {
       if (contentRegion && !hasTitle) {
         program.content.unshift({ fn: "sectionHeader", id: `${contentRegion.id}-headline`, parent: contentRegion.id, args: { title: `${title} [fixture]`, action } });
       }
-      if (c.id === "exo-enterprise-workspace" && !program.content.some((n) => n.fn === "navItem")) {
+      if (c.id === "enterprise-workspace" && !program.content.some((n) => n.fn === "navItem")) {
         program.content.push(
           { fn: "navItem", id: "nav-fleet", parent: "nav", args: { label: "Fleet", state: "active" } },
           { fn: "navItem", id: "nav-models", parent: "nav", args: { label: "Models" } },
@@ -316,7 +316,7 @@ for (const c of CASES) {
          * A guard refusal is evidence, not a crash.
          *
          * `generic-saas-dashboard` exists to be refused: its product truth
-         * (exo.no-generic-saas) says exactly that a repeated metric-card
+         * (core.no-generic-saas) says exactly that a repeated metric-card
          * dashboard contradicts the product, and the guard catching it IS
          * the case's result. Recording the refusal as an exception lost the
          * result and read as a harness failure — so a refused dry run is

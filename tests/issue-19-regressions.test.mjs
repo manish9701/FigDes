@@ -31,14 +31,14 @@ test("setTextStyle binds an existing style by name", async () => {
   const target = firstTextId(d);
 
   const created = await ask(f, "create_design", {
-    operations: [{ type: "createTextStyle", name: "EXO/Nav", family: "Inter", weight: 400, fontSize: 13 }],
+    operations: [{ type: "createTextStyle", name: "Core/Nav", family: "Inter", weight: 400, fontSize: 13 }],
   });
   assert.equal(created.data.status, "success");
-  const style = d.textStyles.find((s) => s.name === "EXO/Nav");
+  const style = d.textStyles.find((s) => s.name === "Core/Nav");
   assert.ok(style, "the style exists");
 
   const reply = await ask(f, "modify_design", {
-    operations: [{ type: "setTextStyle", target, style: "EXO/Nav" }],
+    operations: [{ type: "setTextStyle", target, style: "Core/Nav" }],
   });
   assert.equal(reply.data.status, "success", `failed: ${JSON.stringify(reply.data.error ?? {})}`);
   assert.equal(f.__node(target).textStyleId, style.id, "the node carries the style id");
@@ -49,9 +49,9 @@ test("setTextStyle binds by id", async () => {
   const target = firstTextId(d);
 
   await ask(f, "create_design", {
-    operations: [{ type: "createTextStyle", name: "EXO/Body", family: "Inter", weight: 400, fontSize: 15 }],
+    operations: [{ type: "createTextStyle", name: "Core/Body", family: "Inter", weight: 400, fontSize: 15 }],
   });
-  const style = d.textStyles.find((s) => s.name === "EXO/Body");
+  const style = d.textStyles.find((s) => s.name === "Core/Body");
   assert.ok(style, "the style exists");
 
   const reply = await ask(f, "modify_design", {
@@ -67,12 +67,12 @@ test("setTextStyle with an unknown style fails without touching the node", async
   assert.equal(f.__node(target).textStyleId, "", "starts unbound");
 
   const reply = await ask(f, "modify_design", {
-    operations: [{ type: "setTextStyle", target, style: "EXO/DoesNotExist" }],
+    operations: [{ type: "setTextStyle", target, style: "Core/DoesNotExist" }],
   });
   assert.equal(reply.data.status, "failed");
   assert.equal(reply.data.rolledBack, true, "nothing was mutated, so rollback is trivially complete");
   assert.match(String(reply.data.error.message), /not found/i, "names the problem");
-  assert.match(String(reply.data.error.message), /createTextStyle|seed_exo_system/i, "says how to create the style first");
+  assert.match(String(reply.data.error.message), /createTextStyle|seed_design_system/i, "says how to create the style first");
   assert.equal(f.__node(target).textStyleId, "", "the node is still unbound");
 });
 
@@ -121,7 +121,7 @@ test("a failed transaction restores the prior style binding", async () => {
 });
 
 test("preflight accepts setTextStyle against a real node id", () => {
-  const result = validateTransaction([{ type: "setTextStyle", target: "358:1554", style: "EXO/Nav" }]);
+  const result = validateTransaction([{ type: "setTextStyle", target: "358:1554", style: "Core/Nav" }]);
   assert.equal(result.ok, true, `unexpected preflight issues: ${JSON.stringify(result.issues)}`);
 });
 

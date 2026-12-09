@@ -217,12 +217,12 @@ test("a reconnect on a null fileKey links by fileName", async () => {
   const registry = new Registry();
   const sock1 = fakeSocket();
   const s1 = registry.add(sock1);
-  Object.assign(s1, { fileKey: null, fileName: "Exo Labs" });
+  Object.assign(s1, { fileKey: null, fileName: "Acme Labs" });
   sock1.handlers.close();
 
   const sock2 = fakeSocket();
   const s2 = registry.add(sock2);
-  Object.assign(s2, { fileKey: null, fileName: "Exo Labs" });
+  Object.assign(s2, { fileKey: null, fileName: "Acme Labs" });
   const linked = registry.linkGeneration(s2);
   assert.equal(linked.reboundFrom, s1.id, "the new generation names the disconnected one");
 

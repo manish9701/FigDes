@@ -41,21 +41,21 @@ import { runRules } from "../mcp-server/dist-test/review/rules.js";
 /* 1. Text-style adoption                                                       */
 /* -------------------------------------------------------------------------- */
 
-const EXO_STYLES = ["EXO/Display", "EXO/Heading", "EXO/Body", "EXO/Label", "EXO/Caption", "EXO/Mono"];
+const CORE_STYLES = ["Core/Display", "Core/Heading", "Core/Body", "Core/Label", "Core/Caption", "Core/Mono"];
 
 test("each role claims its own shared style, preserving hierarchy", () => {
-  const map = mapTextStylesToRoles(EXO_STYLES);
-  assert.equal(map.display, "EXO/Display");
-  assert.equal(map.heading, "EXO/Heading");
-  assert.equal(map.body, "EXO/Body");
-  assert.equal(map.label, "EXO/Label");
-  assert.equal(map.caption, "EXO/Caption");
-  assert.equal(map.technical, "EXO/Mono");
+  const map = mapTextStylesToRoles(CORE_STYLES);
+  assert.equal(map.display, "Core/Display");
+  assert.equal(map.heading, "Core/Heading");
+  assert.equal(map.body, "Core/Body");
+  assert.equal(map.label, "Core/Label");
+  assert.equal(map.caption, "Core/Caption");
+  assert.equal(map.technical, "Core/Mono");
   assert.equal(new Set(Object.values(map)).size, 6, "no two roles share one style");
 });
 
 test("an explicit program textStyleId always wins over discovery", () => {
-  const map = mapTextStylesToRoles(EXO_STYLES);
+  const map = mapTextStylesToRoles(CORE_STYLES);
   const bound = bindRoleTextStyle("body", { explicitTextStyleId: "S:custom-1", roleMap: map });
   assert.equal(bound.textStyleId, "S:custom-1");
   assert.equal(bound.fallbackToRaw, false);
@@ -63,15 +63,15 @@ test("an explicit program textStyleId always wins over discovery", () => {
 });
 
 test("a discovered shared style binds by role without a warning", () => {
-  const map = mapTextStylesToRoles(EXO_STYLES);
+  const map = mapTextStylesToRoles(CORE_STYLES);
   const bound = bindRoleTextStyle("heading", { roleMap: map });
-  assert.equal(bound.textStyleId, "EXO/Heading");
+  assert.equal(bound.textStyleId, "Core/Heading");
   assert.equal(bound.fallbackToRaw, false);
 });
 
 test("scarce styles claim only their closest role — never every label identically", () => {
-  const map = mapTextStylesToRoles(["EXO/Title"]);
-  assert.equal(map.display, "EXO/Title");
+  const map = mapTextStylesToRoles(["Core/Title"]);
+  assert.equal(map.display, "Core/Title");
   assert.equal(map.heading, undefined, "heading must not be force-bound to the display style");
   assert.equal(map.body, undefined);
   const fallback = bindRoleTextStyle("body", { roleMap: map });
@@ -206,7 +206,7 @@ test("unknowns are skipped, never zeroed", () => {
 
 test("fidelity attaches without touching the 100-pt total", () => {
   const scored = scoreBenchmark({
-    caseId: "exo-compute-topology",
+    caseId: "compute-topology",
     dimensions: {
       hierarchy: 8, composition: 8, productSpecificity: 8, typography: 8,
       spacingRhythm: 8, relationshipClarity: 8, density: 8,

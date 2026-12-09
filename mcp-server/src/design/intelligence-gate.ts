@@ -6,7 +6,7 @@
  * The design-intelligence stack lives in `design/*` (skills, composition
  * planner, grammar, benchmark), `plan/planner.ts` (classifyDecision,
  * planScreen), `pipeline/*` and the product guard (`memory/guard.ts` +
- * `memory/rules-exo.ts`, applied at build time by `runtime/interpreter.ts`).
+ * `memory/rules-core.ts`, applied at build time by `runtime/interpreter.ts`).
  * But every one of those stages is reachable only through the tools that call
  * it: a caller that compiles a raw program via `design_runtime`, raw IR via
  * `compile_ir`, or raw operations via `create_design` / `figdes_use_figma`

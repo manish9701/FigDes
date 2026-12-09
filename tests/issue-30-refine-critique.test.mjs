@@ -452,7 +452,7 @@ test("a build-phase gate pause carries the same pending aggregate", async () => 
       // redefinition of a file-wide token is exactly what the mutation gate
       // asks about before a build runs.
       if (tool === "extract_design_system") {
-        return { variables: [{ name: "exo/accent", collection: "exo", type: "color" }], styleNames: { paint: [], text: [] } };
+        return { variables: [{ name: "color/action", collection: "core", type: "color" }], styleNames: { paint: [], text: [] } };
       }
       return SUCCESS;
     },
@@ -464,7 +464,7 @@ test("a build-phase gate pause carries the same pending aggregate", async () => 
       program: {
         canvas: { name: "Taskboard", width: 1440, height: 900, grid: 8 },
         regions: [{ fn: "frame", id: "r1", args: { width: 800, height: 300 } }],
-        content: [{ fn: "variable", id: "tok-accent", args: { name: "exo/accent", type: "color", values: { default: "#F0B429" } } }],
+        content: [{ fn: "variable", id: "tok-accent", args: { name: "color/action", type: "color", values: { default: "#F0B429" } } }],
       },
       fromCritique: {
         findings: [vfItem({ id: "vf-build-pause", defect: "the accent reads loud", nodeIds: ["r1"] })],

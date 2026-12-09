@@ -29,15 +29,13 @@
  *   rather than a data note.
  * - **Deduped against the copy itself.** If the opted-in content already
  *   names the data sample/demo/mock/placeholder/not-live, no second
- *   disclosure is added. The marker vocabulary mirrors capability-truth.ts's
- *   `UNCERTAINTY_MARKERS`, narrowed to data words: proposed/planned/concept
- *   are *capability* markers that qualify a feature claim, not a statement
- *   that today's values are fixtures.
+ *   disclosure is added. The marker vocabulary is narrowed to data words:
+ *   proposed/planned/concept are *capability* markers that qualify a feature
+ *   claim, not a statement that today's values are fixtures.
  *
  * Product facts are never weakened here and nothing here grants them: the
- * policy only ever adds the caveat the caller requested, and the product-
- * critic and capability truth guards remain the judges of an invented
- * capability claim.
+ * policy only ever adds the caveat the caller requested, and the product
+ * critic remains the judge of an invented capability claim.
  */
 import type { CompositionPlan, NormalizedBrief } from "./contracts";
 
@@ -56,7 +54,7 @@ export const DISCLOSURE_TEXT = "Illustrative values — the screen is not connec
 /**
  * Copy that already tells the reader the values are not live.
  *
- * Mirror of capability-truth.ts's UNCERTAINTY_MARKERS, narrowed to the words
+ * Narrowed to the words
  * that actually disclose data provenance (deliberately excluding
  * proposed/planned/concept/roadmap, which qualify capability claims).
  * DISCLOSURE_TEXT matches this too, so a rebuilt screen never doubles up.

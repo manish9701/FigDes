@@ -36,7 +36,6 @@ import { verifyRepairs } from "../review/verdict";
 import { effectiveRules, loadMemory, projectKey } from "../memory/store";
 import { assertKnownProfile, profileForProduct } from "../memory/profiles";
 import { runGuard, snapshotFromMetrics } from "../memory/tools";
-import { checkCapabilityTruth, EXO_CAPABILITY_SOURCE, type CapabilityTruthReport } from "../memory/capability-truth";
 import { contentRevision } from "../design/quality/revision";
 import { analyzeScreenshot, type ScreenshotAnalysis } from "../design/quality/screenshot-qa";
 import { guardMutation, resolveExistingResources } from "../plan/gate";
@@ -170,7 +169,7 @@ function resolvePipelineProfile(brief: { profile?: string | null; product: strin
   }
   // The display name keeps its pre-profile behaviour: it applies only when it
   // finds a registered profile (case-insensitive), and the CANONICAL id is
-  // handed downstream — the display text "EXO"/"EXO Labs" is not itself a
+  // handed downstream — display product text is not itself a
   // profile id, and effectiveRules must be fed registry keys (issue #27).
   const matched = profileForProduct(brief.product ?? undefined);
   return matched ? matched.id : null;
@@ -320,7 +319,7 @@ export async function designPipelineTool(
   // active profile's truths plus every rule recorded for this project via
   // project_memory — so a recorded rule is enforced during generation, not only
   // at final review. The profile channel (issue #27): the brief's explicit
-  // `profile` id named first ("exo"); the display `product` name remains a
+  // `profile` id named first; the display `product` name remains a
   // descriptive fallback that only applies when it finds a registered profile.
   const { memory } = loadMemory(projectKey(session?.fileKey ?? undefined, session?.fileName ?? undefined));
   const resolvedPipelineProduct = resolvePipelineProfile(brief);
@@ -1281,22 +1280,22 @@ export async function designPipelineTool(
       // final review. The brief's profile channel resolves it (issue #27).
       const guarded = runGuard(effectiveRules(memory, resolvedPipelineProduct), snapshot);
       // The capability-truth stage runs beside the design rules: what the
-      // screen claims is checked even when how it behaves checks clean. The
-      // claim registry is profile data (issue #27): it runs only while the
-      // resolved profile declares one, and the reasons otherwise state why.
-      const capabilityProfile = profileForProduct(resolvedPipelineProduct);
-      const capability =
-        capabilityProfile?.capabilityRegistry != null && capabilityProfile.capabilityRegistry === capabilityProfile.id
-          ? checkCapabilityTruth({ texts: snapshot.texts ?? [], nodeNames: snapshot.nodeNames ?? [] })
-          : {
-              verdict: "NOT EVALUATED",
-              findings: [],
-              source: EXO_CAPABILITY_SOURCE,
-              reason:
-                capabilityProfile === undefined
-                  ? "No product profile is resolved for this run, and the capability-claim registry is product-specific; claim integrity was not checked here. Pass the brief's profile id or record it to enable the stage."
-                  : `The resolved profile ('${capabilityProfile.id}') declares no capability-claim registry, so claim integrity was not checked here.`,
-            };
+      // screen claims would be checked even when how it behaves checks
+      // clean. No capability-claim registry is configured in this build,
+      // so the stage reports NOT EVALUATED with the reason rather than
+      // applying another product's claims.
+      const capability: {
+        verdict: "PASS" | "WARNING" | "FAIL" | "INDETERMINATE" | "NOT EVALUATED";
+        findings: Array<{ id: string }>;
+        source: "none";
+        reason: string;
+      } = {
+        verdict: "NOT EVALUATED",
+        findings: [] as Array<{ id: string }>,
+        source: "none" as const,
+        reason:
+          "No capability-claim registry is configured for this project, so claim integrity was not evaluated here. Record the project's own capability claims to enable this check.",
+      };
       finalGuard = {
         verdict: capability.verdict === "FAIL" && guarded.verdict !== "FAIL" ? "FAIL" : capability.verdict !== "PASS" && guarded.verdict === "PASS" ? "WARNING" : guarded.verdict,
         rulesChecked: guarded.stats?.rulesChecked ?? 0,

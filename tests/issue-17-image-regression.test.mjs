@@ -79,7 +79,7 @@ function solid(width, height, [r, g, b]) {
 }
 
 test("the decoder reads a real Figma render", () => {
-  const png = readFileSync("artifacts/design-benchmark/live/shots/exo-compute-topology-r1.png");
+  const png = readFileSync("artifacts/design-benchmark/live/shots/compute-topology-r1.png");
   const image = decodePng(png);
   assert.equal(image.width, 1024);
   assert.equal(image.height, 640);
@@ -130,7 +130,7 @@ test("a different size is a different screen", () => {
 });
 
 test("two different real renders differ", () => {
-  const a = readFileSync("artifacts/design-benchmark/live/shots/exo-compute-topology-r1.png");
+  const a = readFileSync("artifacts/design-benchmark/live/shots/compute-topology-r1.png");
   const b = readFileSync("artifacts/design-benchmark/live/shots/generic-saas-dashboard-r1.png");
   const comparison = compareImages(a, b);
   assert.equal(comparison.verdict, "differs", "two different screens compared as identical");
@@ -150,7 +150,7 @@ test("the policy is tight enough to see two different screens", () => {
   // A screen is mostly empty canvas, so a loose threshold calls a topology and
   // a dashboard identical. The two real renders are the check: they differ,
   // and the policy has to say so.
-  const a = readFileSync("artifacts/design-benchmark/live/shots/exo-compute-topology-r1.png");
+  const a = readFileSync("artifacts/design-benchmark/live/shots/compute-topology-r1.png");
   const b = readFileSync("artifacts/design-benchmark/live/shots/generic-saas-dashboard-r1.png");
   const comparison = compareImages(a, b);
   assert.equal(comparison.verdict, "differs");

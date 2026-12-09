@@ -9,11 +9,10 @@
  * buried under its sibling and a connector with no endpoints all passed a guard
  * run that reported `PASS`.
  *
- * Worse, that PASS was not earned. Five of the thirteen EXO product truths were
- * manual-only, and a rule with nothing machine-checkable emitted
- * `verdict: "PASS"` and counted itself in `stats.passed`. So a real program
- * returned top-level PASS on the strength of eight structural checks while none
- * of the five encoding design judgement had been evaluated at all.
+ * Worse, that PASS was not earned. Some product truths were manual-only, and a
+ * rule with nothing machine-checkable emitted `verdict: "PASS"` and counted
+ * itself in `stats.passed`, so a real program could return top-level PASS on
+ * the strength of structural checks while judgement rules went unevaluated.
  *
  * Two things are pinned down here:
  *   1. a verdict cannot be PASS while any of its own checks are unevaluated
@@ -24,11 +23,22 @@ import assert from "node:assert/strict";
 
 import { runGuard, snapshotFromIR, metricsFromLiveNodes, decideGuardTarget } from "../mcp-server/dist-test/memory/guard.js";
 import { resolveGuardTarget, resolveInspectSelection } from "../mcp-server/dist-test/memory/tools.js";
-import { EXO_RULES } from "../mcp-server/dist-test/memory/rules-exo.js";
+import { CORE_RULES } from "../mcp-server/dist-test/memory/rules-core.js";
 import { executeRuntime } from "../mcp-server/dist-test/runtime/interpreter.js";
 
+/** A manual-only rule, so the INDETERMINATE mechanism stays pinned even though
+ *  every built-in core rule is machine-checkable. */
+const MANUAL_RULE = {
+  id: "core.test-manual-judgement",
+  rule: "Aesthetic judgement must be made by a human.",
+  therefore: "Surface the question instead of guessing.",
+  severity: "warn",
+  evidence: [{ kind: "manual", question: "Does this feel right?" }],
+  passesWhen: ["A human has answered the question"],
+};
+
 const guardOf = (content, extra = {}) =>
-  runGuard(EXO_RULES, snapshotFromIR({
+  runGuard(CORE_RULES, snapshotFromIR({
     regions: [
       { id: "nav", role: "navigation", composition: "auto" },
       { id: "main", role: "primary-visual", composition: "topology" },
@@ -45,19 +55,25 @@ const run = (content) => executeRuntime({
     { fn: "frame", id: "main", args: { width: "fill", height: "fill" } },
   ],
   content,
-  // These regressions pin the EXO truth set; under issue #27 that set is the
-  // exo profile's, passed explicitly — no rule set is a global default.
-}, { rules: EXO_RULES });
+  // These regressions pin the core truth set, passed explicitly.
+}, { rules: CORE_RULES });
 
 /* -------------------------------------------------------------------------- */
 /* The verdict may not lie                                                      */
 /* -------------------------------------------------------------------------- */
 
 test("a verdict is never PASS while the guard left checks unevaluated", () => {
-  const result = guardOf([
-    { kind: "component", id: "t1", type: "deviceNode", props: { label: "node-01" } },
-    { kind: "text", id: "x", text: "Fleet overview" },
-  ]);
+  const result = runGuard([...CORE_RULES, MANUAL_RULE], snapshotFromIR({
+    regions: [
+      { id: "nav", role: "navigation", composition: "auto" },
+      { id: "main", role: "primary-visual", composition: "topology" },
+    ],
+    content: [
+      { kind: "component", id: "t1", type: "deviceNode", props: { label: "node-01" } },
+      { kind: "text", id: "x", text: "Fleet overview" },
+    ],
+    links: [],
+  }, { composition: "instrument" }));
 
   assert.ok(result.stats.manual > 0, "this ruleset leaves judgement calls open");
   assert.notEqual(result.verdict, "PASS", "unevaluated checks must not read as approval");
@@ -65,21 +81,27 @@ test("a verdict is never PASS while the guard left checks unevaluated", () => {
 });
 
 test("a manual-only rule reports INDETERMINATE, not PASS", () => {
-  const result = guardOf([
-    { kind: "text", id: "x", text: "Fleet" },
-  ]);
+  const result = runGuard([MANUAL_RULE], snapshotFromIR({
+    regions: [{ id: "main", role: "primary-visual", composition: "spatial" }],
+    content: [{ kind: "text", id: "x", text: "Fleet" }],
+    links: [],
+  }, { composition: "spatial" }));
   const manual = result.findings.filter((f) => f.verdict === "INDETERMINATE");
-  assert.ok(manual.length > 0, "at least one EXO truth is a judgement call");
+  assert.ok(manual.length > 0, "at least one truth is a judgement call");
   for (const f of manual) {
     assert.notEqual(f.verdict, "PASS");
   }
 });
 
 test("a clean design still separates 'nothing wrong' from 'nothing checked'", () => {
-  const result = guardOf([
-    { kind: "component", id: "d", type: "deviceNode", props: { label: "mac-mini-01" } },
-    { kind: "text", id: "t", text: "4 nodes discovered" },
-  ]);
+  const result = runGuard([...CORE_RULES, MANUAL_RULE], snapshotFromIR({
+    regions: [{ id: "main", role: "primary-visual", composition: "topology" }],
+    content: [
+      { kind: "component", id: "d", type: "deviceNode", props: { label: "mac-mini-01" } },
+      { kind: "text", id: "t", text: "4 nodes discovered" },
+    ],
+    links: [],
+  }, { composition: "topology" }));
   assert.equal(result.stats.failures, 0, "a clean program should not fail a rule");
   assert.equal(result.verdict, "INDETERMINATE", "but it was not fully evaluated either");
 });
@@ -99,8 +121,8 @@ test("machine data in a proportional face is measured, not asked about", () => {
     { kind: "component", id: "m", type: "metric", props: { label: "Latency", value: "240ms" } },
   ]);
 
-  const monoRule = mono.findings.find((f) => f.rule === "exo.technical-typography");
-  const badRule = proportional.findings.find((f) => f.rule === "exo.technical-typography");
+  const monoRule = mono.findings.find((f) => f.rule === "core.technical-typography");
+  const badRule = proportional.findings.find((f) => f.rule === "core.technical-typography");
   assert.equal(monoRule.verdict, "PASS");
   assert.notEqual(badRule.verdict, "PASS");
   assert.match(badRule.evidence ?? "", /machineDataInProportionalFace=1/);
@@ -114,7 +136,7 @@ test("the typography rule enforces what it states, not what I wished it stated",
   const result = guardOf([
     { kind: "component", id: "m", type: "metric", props: { label: "Memory", value: "1.8 TB" } },
   ]);
-  const rule = result.findings.find((f) => f.rule === "exo.technical-typography");
+  const rule = result.findings.find((f) => f.rule === "core.technical-typography");
   assert.equal(rule.verdict, "PASS", "1.8 TB is a defensible display value set in a proportional face");
 });
 
@@ -126,8 +148,8 @@ test("two controls claiming to be primary is reported", () => {
     { kind: "component", id: "b1", type: "button", props: { label: "Deploy", variant: "primary" } },
     { kind: "component", id: "b2", type: "button", props: { label: "Cancel", emphasis: "primary" } },
   ]);
-  assert.equal(one.findings.find((f) => f.rule === "exo.primary-action-dominant").verdict, "PASS");
-  const bad = two.findings.find((f) => f.rule === "exo.primary-action-dominant");
+  assert.equal(one.findings.find((f) => f.rule === "core.primary-action-dominant").verdict, "PASS");
+  const bad = two.findings.find((f) => f.rule === "core.primary-action-dominant");
   assert.notEqual(bad.verdict, "PASS", "two equal primaries is not a hierarchy");
   assert.match(bad.evidence ?? "", /dominantActions=2/);
 });
@@ -139,8 +161,8 @@ test("selection carried by colour alone is reported", () => {
   const signalled = guardOf([
     { kind: "component", id: "r", type: "modelRow", props: { label: "mac-mini-01", state: "active", indicator: "dot" } },
   ]);
-  assert.notEqual(bare.findings.find((f) => f.rule === "exo.selected-unambiguous").verdict, "PASS");
-  assert.equal(signalled.findings.find((f) => f.rule === "exo.selected-unambiguous").verdict, "PASS");
+  assert.notEqual(bare.findings.find((f) => f.rule === "core.selected-unambiguous").verdict, "PASS");
+  assert.equal(signalled.findings.find((f) => f.rule === "core.selected-unambiguous").verdict, "PASS");
 });
 
 test("an active nav item is not flagged: its emitter already adds weight", () => {
@@ -150,7 +172,7 @@ test("an active nav item is not flagged: its emitter already adds weight", () =>
   const result = guardOf([
     { kind: "component", id: "n", type: "navItem", props: { label: "Overview", state: "active" } },
   ]);
-  assert.equal(result.findings.find((f) => f.rule === "exo.selected-unambiguous").verdict, "PASS");
+  assert.equal(result.findings.find((f) => f.rule === "core.selected-unambiguous").verdict, "PASS");
 });
 
 /* -------------------------------------------------------------------------- */
@@ -164,7 +186,7 @@ test("every build reports what the product guard concluded", () => {
   ]);
 
   assert.ok(built.productGuard, "a build that says nothing about the guard is the bug this pins down");
-  assert.ok(built.productGuard.rulesChecked >= 13, "the whole EXO truth set runs on every build");
+  assert.ok(built.productGuard.rulesChecked >= 9, "the whole core truth set runs on every build");
   assert.equal(typeof built.productGuard.verdict, "string");
 });
 
@@ -187,16 +209,17 @@ test("a design contradicting a product truth does not ship", () => {
 });
 
 test("a clean build is not polluted with standing 'unchecked' noise", () => {
-  // Two truths are always manual, so an INDETERMINATE note on every build would
-  // fire forever and train the reader to skip the warnings array. It belongs on
-  // `productGuard`, not in `warnings`.
+  // An INDETERMINATE note on every build would fire forever and train the
+  // reader to skip the warnings array. It belongs on `productGuard`, not in
+  // `warnings`. (The core rules are all machine-checkable, so a clean build
+  // now evaluates fully and reports PASS here.)
   const built = run([
     { fn: "text", id: "t", parent: "main", args: { text: "Fleet overview", role: "title" } },
     { fn: "metric", id: "m", parent: "main", args: { label: "Memory", value: "1.8 TB" } },
   ]);
   assert.deepEqual(built.warnings, []);
   assert.equal(built.applicable, true);
-  assert.equal(built.productGuard.verdict, "INDETERMINATE", "the fact is still reported");
+  assert.equal(built.productGuard.verdict, "PASS", "every core check was evaluated and clean");
 });
 
 /* -------------------------------------------------------------------------- */
@@ -237,7 +260,7 @@ const liveGuard = (nodes) => {
   const root = liveNode({ id: "root", parentId: null, type: "FRAME", name: "Screen", depth: 0, x: 0, y: 0, w: 1440, h: 960 });
   const all = [root, ...nodes];
   const texts = all.filter((n) => n.type === "TEXT").map((n) => n.text.content);
-  return runGuard(EXO_RULES, {
+  return runGuard(CORE_RULES, {
     source: "live",
     resolved: true,
     nodeNames: all.map((n) => n.name),
@@ -263,10 +286,10 @@ test("live: a labelled row group and one primary action pass the assert rules", 
     liveText("Add model", { id: "ctalabel", x: 1235, y: 61, w: 140, h: 15 }),
   ]);
 
-  assert.equal(ruleOf(result, "exo.critical-states-labeled").verdict, "PASS", "the accent's group names its state and the button carries its caption");
-  assert.equal(ruleOf(result, "exo.technical-typography").verdict, "PASS");
-  assert.equal(ruleOf(result, "exo.primary-action-dominant").verdict, "PASS", "one commit control");
-  assert.equal(ruleOf(result, "exo.selected-unambiguous").verdict, "PASS", "nothing claims selection");
+  assert.equal(ruleOf(result, "core.critical-states-labeled").verdict, "PASS", "the accent's group names its state and the button carries its caption");
+  assert.equal(ruleOf(result, "core.technical-typography").verdict, "PASS");
+  assert.equal(ruleOf(result, "core.primary-action-dominant").verdict, "PASS", "one commit control");
+  assert.equal(ruleOf(result, "core.selected-unambiguous").verdict, "PASS", "nothing claims selection");
 });
 
 test("live: an anonymous button fails instead of passing by default", () => {
@@ -274,7 +297,7 @@ test("live: an anonymous button fails instead of passing by default", () => {
     liveNode({ id: "side", type: "RECTANGLE", name: "Warm neutral sidebar", x: 0, y: 0, w: 228, h: 960 }),
     liveNode({ id: "b", type: "RECTANGLE", name: "Submit button", x: 400, y: 40, w: 120, h: 40 }),
   ]);
-  const rule = ruleOf(result, "exo.critical-states-labeled");
+  const rule = ruleOf(result, "core.critical-states-labeled");
   assert.equal(rule.verdict, "FAIL", "a button nothing names is anonymous");
   assert.match(rule.evidence ?? "", /unlabeledComponents=1/);
 });
@@ -287,8 +310,8 @@ test("live: dividers and flat panels are not mistaken for controls", () => {
     liveNode({ id: "panel", type: "RECTANGLE", name: "Quick actions panel", x: 100, y: 200, w: 330, h: 300 }),
     liveText("QUICK ACTIONS", { id: "heading", x: 120, y: 218, w: 200, h: 12 }),
   ]);
-  assert.equal(ruleOf(result, "exo.critical-states-labeled").verdict, "PASS");
-  assert.equal(ruleOf(result, "exo.primary-action-dominant").verdict, "PASS", "a divider is not a primary claim");
+  assert.equal(ruleOf(result, "core.critical-states-labeled").verdict, "PASS");
+  assert.equal(ruleOf(result, "core.primary-action-dominant").verdict, "PASS", "a divider is not a primary claim");
 });
 
 test("live: two primary claims warn on dominance", () => {
@@ -299,7 +322,7 @@ test("live: two primary claims warn on dominance", () => {
     liveNode({ id: "b2", type: "RECTANGLE", name: "Commit changes", x: 400, y: 120, w: 172, h: 44 }),
     liveText("Commit", { id: "l2", x: 415, y: 135, w: 140, h: 15 }),
   ]);
-  const rule = ruleOf(result, "exo.primary-action-dominant");
+  const rule = ruleOf(result, "core.primary-action-dominant");
   assert.equal(rule.verdict, "WARNING", "two equal primaries is not a hierarchy (warn severity)");
   assert.match(rule.evidence ?? "", /dominantActions=2/);
 });
@@ -307,7 +330,7 @@ test("live: two primary claims warn on dominance", () => {
 test("live: machine data in a proportional face fails; mono and display values pass", () => {
   const side = () => liveNode({ id: `side${++liveSeq}`, type: "RECTANGLE", name: "Warm neutral sidebar", x: 0, y: 0, w: 228, h: 960 });
   const bad = liveGuard([side(), liveText("p99 latency 240ms", { id: "t" })]);
-  const badRule = ruleOf(bad, "exo.technical-typography");
+  const badRule = ruleOf(bad, "core.technical-typography");
   assert.equal(badRule.verdict, "WARNING", "warn severity reports WARNING, never silent");
   assert.match(badRule.evidence ?? "", /machineDataInProportionalFace=1/);
 
@@ -315,10 +338,10 @@ test("live: machine data in a proportional face fails; mono and display values p
     side(),
     liveText("p99 latency 240ms", { id: "t", text: { content: "p99 latency 240ms", length: 17, truncated: false, size: 12, family: "JetBrains Mono", style: "Regular", color: "#111111", styled: false } }),
   ]);
-  assert.equal(ruleOf(mono, "exo.technical-typography").verdict, "PASS", "mono is the designer's answer");
+  assert.equal(ruleOf(mono, "core.technical-typography").verdict, "PASS", "mono is the designer's answer");
 
   const display = liveGuard([side(), liveText("4.4 GB · GGUF · Q4_K_M", { id: "t" })]);
-  assert.equal(ruleOf(display, "exo.technical-typography").verdict, "PASS", "byte quantities are display values, not identifiers");
+  assert.equal(ruleOf(display, "core.technical-typography").verdict, "PASS", "byte quantities are display values, not identifiers");
 });
 
 test("live: an explicitly active container needs a non-colour signal", () => {
@@ -327,13 +350,13 @@ test("live: an explicitly active container needs a non-colour signal", () => {
     side(),
     liveNode({ id: "card", type: "FRAME", name: "Device card active", x: 400, y: 40, w: 300, h: 120 }),
   ]);
-  assert.equal(ruleOf(bare, "exo.selected-unambiguous").verdict, "WARNING", "active with nothing but fill (warn severity)");
+  assert.equal(ruleOf(bare, "core.selected-unambiguous").verdict, "WARNING", "active with nothing but fill (warn severity)");
 
   const signalled = liveGuard([
     liveNode({ id: "card", type: "FRAME", name: "Device card active", x: 40, y: 40, w: 300, h: 120 }),
     liveText("Mac mini", { id: "t", parentId: "card", x: 12, y: 12, w: 200, h: 15, text: { content: "Mac mini", length: 8, truncated: false, size: 13, family: "Inter", style: "Semi Bold", color: "#111111", styled: false } }),
   ]);
-  assert.equal(ruleOf(signalled, "exo.selected-unambiguous").verdict, "PASS", "a weight change survives greyscale");
+  assert.equal(ruleOf(signalled, "core.selected-unambiguous").verdict, "PASS", "a weight change survives greyscale");
 });
 
 /* -------------------------------------------------------------------------- */

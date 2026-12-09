@@ -81,7 +81,7 @@ ${table(results.filter((r) => r.group === "guardrails"))}## Live render/apply ga
 
 ${table(results.filter((r) => r.group === "live"))}
 Run against the connected plugin on 16 Oct 2026. The frame is
-EXO_DISPOSABLE_STRESS_V01 at x=18000 on page Branding, past every product
+DISPOSABLE_STRESS_V01 at x=18000 on page Branding, past every product
 frame (which start at x=16000). No product design was modified.
 
 ## Open failures

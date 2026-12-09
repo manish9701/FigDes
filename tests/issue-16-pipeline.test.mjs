@@ -102,7 +102,7 @@ const framesOf = (compiled) => compiled.operations.filter((o) => o.type === "cre
 /* -------------------------------------------------------------------------- */
 
 const PRODUCT_OVERVIEW = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Fleet Overview",
   purpose: "See the health of the fleet and decide where to intervene",
   primaryDecision: "monitor fleet health and decide where to intervene",
@@ -116,7 +116,7 @@ const PRODUCT_OVERVIEW = {
 };
 
 const SPLIT_VIEW = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Model Detail",
   purpose: "Compare a model against the cluster it has to fit",
   primaryDecision: "compare a model against the cluster it has to fit",
@@ -127,7 +127,7 @@ const SPLIT_VIEW = {
 };
 
 const DENSE_DASHBOARD = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Operations",
   purpose: "Watch every service at once and catch the one that is wrong",
   primaryDecision: "monitor every service and find the one that needs attention",
@@ -145,7 +145,7 @@ const DENSE_DASHBOARD = {
 };
 
 const LONG_LABELS = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Placement",
   purpose: "Place a very long model identifier on a cluster",
   primaryDecision: "place a model on a cluster",
@@ -159,7 +159,7 @@ const LONG_LABELS = {
 };
 
 const DIAGRAM = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Topology",
   purpose: "See how the cluster is wired and where the traffic goes",
   primaryDecision: "inspect the network topology of the fleet",
@@ -173,7 +173,7 @@ const DIAGRAM = {
 };
 
 const REFERENCE_LED = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Cluster Console",
   purpose: "Operate a cluster from one console",
   primaryDecision: "operate a cluster from one console",
@@ -189,7 +189,7 @@ const REFERENCE_LED = {
 };
 
 const STATES = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Model List",
   purpose: "Find a model that is ready to run",
   primaryDecision: "select a model that is ready to run",

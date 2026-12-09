@@ -46,11 +46,11 @@ export const BriefInputSchema = z
     product: z.string().max(120).optional().describe("The product this screen belongs to."),
     /**
      * The project's product profile id (GitHub issue #27): names a registered
-     * profile ("exo") explicitly, so product vocabulary, inference and rule
+     * profile explicitly, so product vocabulary, inference and rule
      * previews apply during the pipeline run. The display `product` name above
      * is descriptive text, not a profile reference.
      */
-    profile: z.string().max(80).optional().describe("Registered product profile id for this project (e.g. 'exo'). The display `product` name is not."),
+    profile: z.string().max(80).optional().describe("Registered product profile id for this project. The display `product` name is not."),
     /** The screen's own name, in the file's language. */
     screen: z.string().max(120).optional().describe("Screen name, in the product's own language."),
     /** The user's primary task on this screen, in their words. */
@@ -94,8 +94,7 @@ export const BriefInputSchema = z
      * to place the one concise caption ("Illustrative values — the screen is
      * not connected to live data.") exactly once, beside the data it
      * qualifies. It never grants an invented capability or a live-connection
-     * claim; those stay with the product critic and the capability-truth
-     * guard.
+     * claim; those stay with the product critic.
      */
     onScreenDisclosure: z
       .boolean()

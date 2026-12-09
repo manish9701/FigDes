@@ -24,7 +24,7 @@ import { critiqueVisual } from "../mcp-server/dist-test/review/critique.js";
 import { OperationSchema } from "../mcp-server/dist-test/shared/protocol.js";
 
 const DASHBOARD = {
-  canvas: { name: "EXO Compute", width: 1440, height: 900, grid: 8 },
+  canvas: { name: "Acme Compute", width: 1440, height: 900, grid: 8 },
   regions: [
     { fn: "navigation", id: "nav", args: { width: 240, fill: "#111111", padding: 24 } },
     { fn: "hero", id: "hero", args: { grow: 2, gap: 16, padding: 32 } },
@@ -1073,8 +1073,8 @@ test("a program using token references still passes the allowlist", () => {
     canvas: { name: "Tokens", width: 800, height: 600, grid: 8 },
     regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
     content: [
-      { fn: "panel", id: "p1", parent: "main", args: { title: "Card", surface: "exo/surface" } },
-      { fn: "text", id: "t1", parent: "main", args: { text: "Hi", fill: "exo/text" } },
+      { fn: "panel", id: "p1", parent: "main", args: { title: "Card", surface: "color/surface" } },
+      { fn: "text", id: "t1", parent: "main", args: { text: "Hi", fill: "color/text" } },
     ],
   });
 
@@ -1269,7 +1269,7 @@ const DECK = {
     { fn: "frame", id: "title", args: { width: "fill", height: "fill" } },
     { fn: "frame", id: "detail", args: { width: "fill", height: "fill" } },
   ],
-  content: [{ fn: "text", id: "t1", parent: "title", args: { text: "EXO", role: "title" } }],
+  content: [{ fn: "text", id: "t1", parent: "title", args: { text: "Acme", role: "title" } }],
 };
 
 test("deck mode emits one slide per region and no root frame", () => {
@@ -1360,7 +1360,7 @@ test("letterSpacing reaches the text operation for wordmarks", () => {
   const result = executeRuntime({
     canvas: { name: "Logo", width: 800, height: 400, grid: 8 },
     regions: [{ fn: "frame", id: "mark", args: { width: "fill", height: "fill" } }],
-    content: [{ fn: "text", id: "word", parent: "mark", args: { text: "EXO", role: "title", letterSpacing: 12 } }],
+    content: [{ fn: "text", id: "word", parent: "mark", args: { text: "Acme", role: "title", letterSpacing: 12 } }],
   });
 
   const text = result.operations.find((o) => o.type === "createText");
@@ -1570,7 +1570,7 @@ test("a token-name fill becomes a binding, not a literal", () => {
   const result = executeRuntime({
     canvas: { name: "Tokens", width: 800, height: 600, grid: 8 },
     regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
-    content: [{ fn: "panel", id: "p1", parent: "main", args: { title: "Card", surface: "exo/surface" } }],
+    content: [{ fn: "panel", id: "p1", parent: "main", args: { title: "Card", surface: "color/surface" } }],
   });
 
   const frame = result.operations.find((o) => o.id === "p1");
@@ -1580,7 +1580,7 @@ test("a token-name fill becomes a binding, not a literal", () => {
   assert.ok(bind, "a bindVariable op must follow");
   assert.equal(bind.target, "p1");
   assert.equal(bind.field, "fills");
-  assert.equal(bind.variable, "exo/surface");
+  assert.equal(bind.variable, "color/surface");
 });
 
 test("hex fills pass through untouched", () => {
@@ -1598,7 +1598,7 @@ test("a bound op without an id is given one to address", () => {
   const result = executeRuntime({
     canvas: { name: "T", width: 800, height: 600, grid: 8 },
     regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
-    content: [{ fn: "text", id: "t1", parent: "main", args: { text: "Hi", fill: "exo/text" } }],
+    content: [{ fn: "text", id: "t1", parent: "main", args: { text: "Hi", fill: "color/text" } }],
   });
 
   const text = result.operations.find((o) => o.id === "t1");
@@ -1611,7 +1611,7 @@ test("bindings come after every creation", () => {
   const result = executeRuntime({
     canvas: { name: "T", width: 800, height: 600, grid: 8 },
     regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
-    content: [{ fn: "panel", id: "p1", parent: "main", args: { title: "Card", surface: "exo/surface" } }],
+    content: [{ fn: "panel", id: "p1", parent: "main", args: { title: "Card", surface: "color/surface" } }],
   });
 
   const frameIndex = result.operations.findIndex((o) => o.id === "p1" && o.type === "createFrame");
@@ -2502,12 +2502,12 @@ test("runtime compiles vectorPlan, booleanGroup, logoGrid and logoLockup", () =>
     content: [
       { fn: "vector", id: "v1", parent: "art", args: { path: "M 0 0 C 10 0 20 10 30 30", stroke: "#111111" } },
       { fn: "logoGrid", id: "g1", parent: "art", args: { size: 0.8 } },
-      { fn: "logoLockup", id: "l1", parent: "art", args: { mark: "shield", wordmark: "EXO" } },
+      { fn: "logoLockup", id: "l1", parent: "art", args: { mark: "shield", wordmark: "Acme" } },
     ],
   });
   const types = result.operations.map((o) => o.type);
   assert.ok(types.includes("createVector"), `expected vectors, got ${types.join(",")}`);
-  assert.ok(result.operations.some((o) => o.type === "createText" && o.content === "EXO"));
+  assert.ok(result.operations.some((o) => o.type === "createText" && o.content === "ACME"));
 });
 
 test("runtime compiles diagram, chart, timeline, callout and slide primitives", () => {
@@ -2520,7 +2520,7 @@ test("runtime compiles diagram, chart, timeline, callout and slide primitives", 
       { fn: "timelineEvent", id: "t1", parent: "stage", args: { date: "Q1", title: "Launch" } },
       { fn: "chartBar", id: "c1", parent: "stage", args: { title: "Growth", values: [4, 7, 9] } },
       { fn: "callout", id: "k1", parent: "stage", args: { text: "Watch this" } },
-      { fn: "quoteBlock", id: "q1", parent: "stage", args: { quote: "Ship it", author: "EXO" } },
+      { fn: "quoteBlock", id: "q1", parent: "stage", args: { quote: "Ship it", author: "Acme" } },
       { fn: "stat", id: "s1", parent: "stage", args: { value: "99.9%", label: "Uptime" } },
       { fn: "bullets", id: "b1", parent: "stage", args: { title: "Next", items: ["One", "Two"] } },
     ],

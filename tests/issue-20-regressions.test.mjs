@@ -15,23 +15,14 @@
  *   6. designs that declare tokens stop shipping matching raw hex fills;
  *   7. accessibility is part of the wired final gate, and outstanding
  *      accessibility checks can never produce a clean PASS;
- *   8. the EXO capability-truth guard separates confirmed capabilities from
- *      proposed ones, demands facts beside fit claims, treats async readiness
- *      and trust_remote_code honestly — and a run over no material is
- *      INDETERMINATE, never PASS.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, mkdtempSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 
 import { reviewVerdict, MIN_REVIEW_NODES, verifyRepairs } from "../mcp-server/dist-test/review/verdict.js";
 import { runRules, evaluatedRuleNames } from "../mcp-server/dist-test/review/rules.js";
-import { defaultRules } from "../mcp-server/dist-test/memory/rules-exo.js";
+import { coreRules } from "../mcp-server/dist-test/memory/rules-core.js";
 import { runGuard, snapshotFromMetrics } from "../mcp-server/dist-test/memory/tools.js";
-import { checkCapabilityTruth, pinCapabilitySource, EXO_CAPABILITIES } from "../mcp-server/dist-test/memory/capability-truth.js";
-import { applyCapabilityManifest } from "../mcp-server/dist-test/memory/capability-truth.js";
 import { executeRuntime } from "../mcp-server/dist-test/runtime/interpreter.js";
 import { normalizeBrief } from "../mcp-server/dist-test/pipeline/brief.js";
 import { pipelineBriefFromDesignBrief } from "../mcp-server/dist-test/pipeline/adapters.js";
@@ -148,14 +139,12 @@ function liveReport(nodeCount, truncated) {
 test("a truncated scan is NOT resolved evidence: the guard refuses rather than judging absence", () => {
   const truncated = snapshotFromMetrics(liveReport(500, true), "frame_l1");
   assert.equal(truncated.resolved, false, "truncated census must be resolved: false");
-  const guarded = runGuard(defaultRules(), truncated);
+  const guarded = runGuard(coreRules(), truncated);
   assert.equal(guarded.verdict, "INDETERMINATE", `got ${guarded.verdict}`);
 
   // And the same census without the cap is resolved evidence: whatever the
   // rules find on it, the refusal above came from the truncation, not from
-  // the nodes. (Two of the EXO truths stay manual by design, so the top-level
-  // verdict can still be INDETERMINATE for that honest reason; the snapshot's
-  // resolution is what this test pins.)
+  // the nodes. (The snapshot's resolution is what this test pins.)
   const complete = snapshotFromMetrics(liveReport(500, false), "frame_l1");
   assert.equal(complete.resolved, true);
 });
@@ -198,19 +187,19 @@ test("a program that declares its ink variable stops painting matching raw hex f
     canvas: { name: "Tokens", width: 800, height: 600, grid: 8 },
     regions: [{ fn: "frame", id: "main", args: { width: "fill", height: "fill" } }],
     content: [
-      { fn: "variable", id: "v_ink", args: { name: "exo/ink", color: "#242521" } },
+      { fn: "variable", id: "v_ink", args: { name: "color/text", color: "#242521" } },
       { fn: "text", id: "t1", parent: "main", args: { text: "Balance", role: "body", fill: "#242521" } },
     ],
   });
 
-  const variable = result.operations.find((o) => o.type === "createVariable" && o.name === "exo/ink");
+  const variable = result.operations.find((o) => o.type === "createVariable" && o.name === "color/text");
   assert.ok(variable, "the variable must be emitted");
   const text = result.operations.find((o) => o.type === "createText" && o.id === "t1");
   assert.ok(text, "the text must be emitted");
   assert.deepEqual(text.fill, [], "the hex fill must be replaced with a binding");
   const bind = result.operations.find((o) => o.type === "bindVariable" && o.target === "t1");
   assert.ok(bind, "the binding must exist");
-  assert.equal(bind.variable, "exo/ink");
+  assert.equal(bind.variable, "color/text");
   // Binding position: after the node it binds and after the variable definition.
   const bindIndex = result.operations.findIndex((o) => o.type === "bindVariable" && o.target === "t1");
   const varIndex = result.operations.findIndex((o) => o.type === "createVariable");
@@ -287,79 +276,6 @@ test("the live-material a11y adapter measures what Figma can honestly supply", (
   assert.ok(report.findings.every((f) => f.category === "accessibility"));
   // What the measurement can never supply is reported as not checked, not skipped.
   assert.ok(report.notChecked.some((c) => c.length > 0), JSON.stringify(report.notChecked));
-});
-
-/* -------------------------------------------------------------------------- */
-/* Workstream 8 — the EXO capability-truth guard                               */
-/* -------------------------------------------------------------------------- */
-
-test("enterprise features presented as shipped are a FAIL until a build is pinned", () => {
-  const out = checkCapabilityTruth({ texts: ["Audit log", "SSO", "Roles and permissions"] });
-  assert.equal(out.verdict, "FAIL", out.reason);
-  assert.equal(out.source.pinned, false);
-  const ids = out.findings.map((f) => f.id);
-  assert.ok(ids.some((id) => id.endsWith("presented-as-shipped")), ids.join(", "));
-  // Every finding carries the why and the fix, in that direction.
-  for (const f of out.findings) {
-    assert.ok(f.why.length > 10);
-    assert.match(f.fix, /Proposed|pin|mark|remove|Show/i);
-  }
-});
-
-test("the same claims with a visible uncertainty marker stop failing and become traceable-only", () => {
-  const marked = checkCapabilityTruth({ texts: ["Audit log", "Proposed — need engineering to confirm"] });
-  assert.notEqual(marked.verdict, "FAIL", marked.reason);
-  // A marked claim over an unpinned source is INDETERMINATE, not PASS: even
-  // the marker can't be verified against a build nobody pinned.
-  assert.equal(marked.verdict, "INDETERMINATE", marked.reason);
-});
-
-test("a model-fit claim without its facts beside it is a finding, and marked estimates pass", () => {
-  const bare = checkCapabilityTruth({ texts: ["Llama 3 70B fits on all machines"] });
-  assert.ok(bare.findings.some((f) => f.id === "product.fit-claim-without-context"), JSON.stringify(bare.findings));
-
-  const withFacts = checkCapabilityTruth({
-    texts: ["Llama 3 70B: required 140 GB, machines assessed 2, estimate — compatible with rack A and rack B"],
-  });
-  assert.notEqual(withFacts.verdict, "FAIL", withFacts.reason);
-});
-
-test("trust_remote_code without opt-in/caution is flagged; async readiness without a check is flagged", () => {
-  const tricky = checkCapabilityTruth({ texts: ["Load custom model (trust_remote_code)"] });
-  assert.ok(tricky.findings.some((f) => f.id === "product.trust-remote-code-unmarked"), JSON.stringify(tricky.findings));
-
-  const optimistic = checkCapabilityTruth({ texts: ["Engine is ready"] });
-  assert.ok(optimistic.findings.some((f) => f.id === "product.async-readiness-assumed"), JSON.stringify(optimistic.findings));
-
-  const qualified = checkCapabilityTruth({ texts: ["Engine ready when payload state confirms", "poll health endpoint"] });
-  assert.equal(qualified.findings.filter((f) => f.id === "product.async-readiness-assumed").length, 0, JSON.stringify(qualified.findings));
-});
-
-test("a capability check over no material judges nothing and says so", () => {
-  const empty = checkCapabilityTruth({ texts: [] });
-  assert.equal(empty.verdict, "INDETERMINATE", empty.reason);
-});
-
-test("pinning a source without an id is refused, and a real pin raises INDETERMINATE to traceable checks", () => {
-  assert.throws(() => pinCapabilitySource("   "), /refuses an empty build id/);
-  const before = checkCapabilityTruth({ texts: ["Audit log", "Proposed"] }).verdict;
-  assert.equal(before, "INDETERMINATE");
-  // The pin persists to an explicit path here so the test never writes into
-  // the repository's docs/ directory.
-  const dir = mkdtempSync(path.join(os.tmpdir(), "figdes-pin-"));
-  const file = path.join(dir, "exo-capabilities.json");
-  const out = pinCapabilitySource("exo-2026.10-r48215", { verifiedBy: "test", evidence: "temp manifest" }, file);
-  assert.equal(out.pinned, true);
-  assert.ok(out.note.includes("exo-2026.10-r48215"));
-  assert.ok(existsSync(file), "the manifest must be written so the pin survives a restart");
-  // Same marked claim: still sane, now traceable (verdict degrades no further).
-  const after = checkCapabilityTruth({ texts: ["Audit log", "Proposed"] });
-  assert.notEqual(after.verdict, "FAIL", after.reason);
-  assert.ok(after.source.note.includes("exo-2026.10-r48215"));
-  // A fresh loader over the saved manifest restores the same pin.
-  const restored = JSON.parse(readFileSync(file, "utf8"));
-  assert.equal(restored.build, "exo-2026.10-r48215");
-  assert.equal(restored.version, 1);
 });
 
 /* -------------------------------------------------------------------------- */

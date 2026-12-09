@@ -10,12 +10,13 @@
  * acceptance rules. Those live here, in a named profile, resolved for the ACTIVE
  * project before planning and review — never as privileged defaults in the engine.
  *
- * Before this module, `rules-exo` was imported as a global default: every fresh
- * project, whatever it was, was guarded by EXO's product truths and every plan
- * preview could fire `exo.no-generic-saas`. That is the cross-project leak issue
- * #27 names. The EXO profile has since been removed entirely: the product-neutral
- * core set (`rules-core.ts`) is the guard's baseline, and a product pack is an
- * opt-in registration in `PRODUCT_PROFILES`.
+ * Before this module, one product's rules were imported as a global
+ * default: every fresh project, whatever it was, was guarded by that
+ * product's truths and every plan preview could fire its rules. That is
+ * the cross-project leak issue #27 names. No product pack ships
+ * registered: the product-neutral core set (`rules-core.ts`) is the
+ * guard's baseline, and a product pack is an opt-in registration in
+ * `PRODUCT_PROFILES`.
  *
  * ## Resolution order (most specific wins)
  *
@@ -43,8 +44,8 @@ export interface ProductProfileSpec {
   /**
    * Named archetype inference: when a decision maps to one of THIS product's
    * known screens, resolve it. Applies only while this profile is active —
-   * an unrelated product's "deployment" screen must not inherit EXO's
-   * model-fit priorities.
+   * an unrelated product's "deployment" screen must not inherit another
+   * product's screen priorities.
    */
   archetypeInference: boolean;
   /**
@@ -82,7 +83,7 @@ export const PRODUCT_PROFILES: Record<string, ProductProfileSpec> = {};
 export const PRODUCT_PROFILE_IDS = Object.keys(PRODUCT_PROFILES);
 
 /** Looks a profile spec up by id. `undefined` for an unknown product.
- *  Ids are lower-case; brief-declared products ("EXO") resolve by case-insensitive
+ *  Ids are lower-case; brief-declared product names resolve by case-insensitive
  *  id so a product's own name still finds its profile. Explicit `profile:` tool
  *  arguments are validated against the exact ids instead (assertKnownProfile). */
 export function profileForProduct(product: string | null | undefined): ProductProfileSpec | undefined {
@@ -119,7 +120,8 @@ function impliedProductFromStoredRules(memory: ProjectMemory | null | undefined)
 /**
  * The key seed (issue #27): a project whose key NAMES a registered product as
  * its own word seeds that product's profile. Word boundaries matter:
- * "nexo-crm" is not an EXO project even when a profile named `exo` exists.
+ * a key that merely contains a profile id as a substring of another word
+ * does not name that product.
  * With no profiles registered this is always null.
  */
 export function keySeedsProfile(key: string | null | undefined): string | null {

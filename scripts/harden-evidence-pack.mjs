@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile, writeFile, stat } from "node:fs/promises";
 import { resolve } from "node:path";
 
-const packDir = resolve(process.argv[2] ?? "artifacts/design-benchmark/live/exo-compute-fabric");
+const packDir = resolve(process.argv[2] ?? "artifacts/design-benchmark/live/acme-compute-fabric");
 
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 

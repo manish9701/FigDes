@@ -245,7 +245,7 @@ function frame(props = {}) {
  * Instances behave like documentAccess: dynamic-page throughout this harness:
  * reading `.mainComponent` throws, and only `getMainComponentAsync()` works.
  * That is deliberate — it proves no code path touches the sync accessor, which
- * is exactly what broke component discovery in the real EXO file.
+ * is exactly what broke component discovery in the real Acme file.
  */
 function addInstanceFactory(component) {
   component.createInstance = () => {
@@ -441,7 +441,7 @@ export function makeFigma(doc) {
 
     root: {
       id: "0:0",
-      name: "Exo Labs",
+      name: "Acme Labs",
       type: "DOCUMENT",
       children: [doc.page],
       parent: null,

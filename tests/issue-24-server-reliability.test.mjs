@@ -7,7 +7,7 @@
  *    concurrently. A document-keyed advisory write lock above the per-session
  *    lock fails fast with the holder's identity.
  * 2. (checklist #14) Product rules recorded via project_memory apply DURING
- *    generation: the guard runs the merged set (built-in EXO truths + stored
+ *    generation: the guard runs the merged set (built-in core truths + stored
  *    rules), and a stored rule without checkable evidence degrades to
  *    guidance — INDETERMINATE, never a guessed hard FAIL.
  * 3. (checklist #23) Actionable diagnostics on findings: severity/confidence,

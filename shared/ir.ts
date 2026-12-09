@@ -183,7 +183,7 @@ export const TextSpecSchema = z
      * An existing text style to bind, by id.
      *
      * The file's own styles are the design system. A screen that draws its own
-     * type instead of binding `EXO/Title` drifts from the system the moment
+     * type instead of binding `core/title` drifts from the system the moment
      * the system changes.
      */
     textStyleId: z.string().max(200).optional(),

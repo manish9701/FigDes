@@ -62,33 +62,6 @@ export interface DesignContext {
   brandRules: BrandRule[];
 }
 
-/** EXO defaults: discovered/approved values override these, never the reverse. */
-export function exoDefaultContext(): DesignContext {
-  return {
-    productName: "EXO",
-    audience: ["operator", "developer", "engineer"],
-    productDescription: "Local-first compute fabric: devices, models and live inference.",
-    designIntent: "technical, calm, spatial, precise",
-    visualDirection: "technical-instrument",
-    typography: null,
-    tokens: null,
-    components: [],
-    patterns: [],
-    existingScreens: [],
-    decisions: [],
-    constraints: [],
-    antiPatterns: [
-      { id: "exo.no-card-wall", pattern: "generic SaaS dashboard / card wall", therefore: "Use spatial relationships and instrument surfaces instead of equal cards." },
-      { id: "exo.no-chat-first", pattern: "chat-first layout", therefore: "Chat is not primary; the runtime object is." },
-      { id: "exo.no-gradient-noise", pattern: "unnecessary gradients / glow / visual noise", therefore: "Restrained surfaces, thin rules, meaningful state colour only." },
-    ],
-    brandRules: [
-      { id: "exo.light-surfaces", rule: "Prefer light surfaces with dark runtime accents." },
-      { id: "exo.restraint", rule: "Restrained typography; technical values monospaced." },
-    ],
-  };
-}
-
 /**
  * General (domain-neutral) defaults (GitHub issue #27).
  *
@@ -123,7 +96,7 @@ export function generalDefaultContext(): DesignContext {
  */
 export function buildDesignContext(input: {
   discovery?: DesignDiscovery | null;
-  /** The resolved product id, when the project profile declares one ("exo"). */
+  /** The resolved product id, when a project profile declares one. Accepted for call-site compatibility; the base context is always the general defaults. */
   product?: string | null;
   productName?: string;
   audience?: string[];
@@ -136,10 +109,11 @@ export function buildDesignContext(input: {
   antiPatterns?: AntiPattern[];
   brandRules?: BrandRule[];
 }): DesignContext {
-  // The base product context is profile-scoped (issue #27): EXO's taste for
-  // EXO-profile projects, neutral defaults for everyone else. Recorded
-  // project data below the base applies in both cases.
-  const base = input.product === "exo" ? exoDefaultContext() : generalDefaultContext();
+  // The base context is always the general, domain-neutral defaults: a
+  // project builds its product context from what IT states and records
+  // (passed in below), never from another product's taste baked into the
+  // engine. Recorded project data applied over the base wins throughout.
+  const base = generalDefaultContext();
   return {
     productName: input.productName ?? base.productName,
     audience: input.audience ?? base.audience,

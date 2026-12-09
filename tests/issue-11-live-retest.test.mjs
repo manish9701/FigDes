@@ -4,7 +4,7 @@
  *
  * All three are false positives or false passes found against a real 86-node
  * frame, so each test reproduces the measured situation rather than a schematic
- * one. The retest frame is `EXO_HOMEPAGE_EXPLORATION_V01` (287:1173).
+ * one. The retest frame is `HOMEPAGE_EXPLORATION_V01` (287:1173).
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -211,7 +211,7 @@ test("retest-3: a container holding almost nothing is also too narrow", () => {
 test("retest-3: a real frame still passes, and says what it checked", () => {
   // The counterpart: the scope check must not stop the guard doing its job on an
   // actual screen.
-  const scope = { id: "287:1173", name: "EXO_HOMEPAGE_EXPLORATION_V01", type: "FRAME", nodeCount: 86, textCount: 64, screenLevel: true };
+  const scope = { id: "287:1173", name: "HOMEPAGE_EXPLORATION_V01", type: "FRAME", nodeCount: 86, textCount: 64, screenLevel: true };
   const result = runGuard(RULES, {
     source: "live",
     resolved: true,

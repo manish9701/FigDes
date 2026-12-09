@@ -29,11 +29,11 @@ const outPath = resolve(root, process.env.FIGDES_LIVE_REPORT ?? "artifacts/desig
 const strict = process.argv.includes("--strict");
 
 const EXPECTED = [
-  "exo-compute-topology",
-  "exo-model-detail",
-  "exo-runtime-monitoring",
-  "exo-configuration",
-  "exo-enterprise-workspace",
+  "compute-topology",
+  "model-detail",
+  "runtime-monitoring",
+  "configuration",
+  "enterprise-workspace",
   "generic-saas-dashboard",
   "data-heavy-workspace",
   "spatial-relationship",

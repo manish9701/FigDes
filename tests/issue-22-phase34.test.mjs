@@ -250,7 +250,7 @@ test("the pipeline runs the criteria audit on compiled evidence and records the 
 
 test("plan-mode pipeline evidence scores through the offline scorecard, with honesty about what is not evaluated", async () => {
   const resp = await designPipelineTool(null, null, { brief: TOPOLOGY_BRIEF, mode: "plan" });
-  const scored = scoreOfflineEvidence(evidenceFromResponse(resp, "exo-compute-topology"));
+  const scored = scoreOfflineEvidence(evidenceFromResponse(resp, "compute-topology"));
   const { result, notEvaluated, dimensionEvidence } = scored;
   assert.ok(result.total > 0 && result.total <= 100, `total: ${result.total}`);
   assert.ok(Object.values(result.dimensions).every((v) => v >= 0 && v <= 10));
@@ -260,7 +260,7 @@ test("plan-mode pipeline evidence scores through the offline scorecard, with hon
     assert.ok(outcome.length > 10, `${dim} carries its mapping: ${outcome}`);
   }
   // The deterministic scorecard must be deterministic.
-  const again = scoreOfflineEvidence(evidenceFromResponse(resp, "exo-compute-topology"));
+  const again = scoreOfflineEvidence(evidenceFromResponse(resp, "compute-topology"));
   assert.equal(again.result.total, result.total, "deterministic: the same evidence scores identically");
 });
 
@@ -271,7 +271,7 @@ test("a baseline round-trips on brief + config + evidence, and refuses a foreign
     recordedAt: new Date().toISOString(),
     cases: [
       {
-        caseId: "exo-compute-topology",
+        caseId: "compute-topology",
         brief: {
           screen: "Cluster routing",
           product: "fenek-clusters",
@@ -284,7 +284,7 @@ test("a baseline round-trips on brief + config + evidence, and refuses a foreign
           viewport: { width: 1440, height: 900 },
         },
         config: { mode: "plan", render: false, repairBudget: 2, maxRounds: 1 },
-        evidence: evidenceFromResponse(null, "exo-compute-topology", {
+        evidence: evidenceFromResponse(null, "compute-topology", {
           primaryDecision: TOPOLOGY_BRIEF.primaryDecision,
           requiredInformation: TOPOLOGY_BRIEF.requiredInformation,
           optionalInformation: TOPOLOGY_BRIEF.optionalInformation,
@@ -292,7 +292,7 @@ test("a baseline round-trips on brief + config + evidence, and refuses a foreign
           alternatives: { candidateCount: 7, distinct: true, selectedFamily: "topology" },
           structureStatus: "pass",
         }),
-        result: scoreOfflineEvidence(evidenceFromResponse(null, "exo-compute-topology", {
+        result: scoreOfflineEvidence(evidenceFromResponse(null, "compute-topology", {
           primaryDecision: TOPOLOGY_BRIEF.primaryDecision,
           requiredInformation: TOPOLOGY_BRIEF.requiredInformation,
           optionalInformation: TOPOLOGY_BRIEF.optionalInformation,
@@ -329,50 +329,50 @@ test("the gate is three-valued: PASS on parity, REGRESSION on a real drop, NOT_E
     recordedAt: new Date().toISOString(),
     cases: [
       {
-        caseId: "exo-compute-topology",
+        caseId: "compute-topology",
         brief: {
           screen: "Cluster routing", product: "fenek-clusters", purpose: "see how traffic moves", primaryDecision: "which pressured resource needs attention", primaryAction: "rebalance",
           requiredInformation: [], optionalInformation: [], desiredComposition: null, viewport: { width: 1440, height: 900 },
         },
         config: { mode: "plan", render: false, repairBudget: 2, maxRounds: 1 },
-        evidence: evidenceFromResponse(null, "exo-compute-topology", {
+        evidence: evidenceFromResponse(null, "compute-topology", {
           primaryDecision: "which pressured resource needs attention",
         }),
-        result: caseResult("exo-compute-topology", 76, dims),
+        result: caseResult("compute-topology", 76, dims),
       },
       {
-        caseId: "exo-runtime-monitoring",
+        caseId: "runtime-monitoring",
         brief: {
           screen: "Runtime monitor", product: "fenek-clusters", purpose: "intervene or let run", primaryDecision: "intervene or let the run continue", primaryAction: "drain",
           requiredInformation: [], optionalInformation: [], desiredComposition: null, viewport: { width: 1440, height: 900 },
         },
         config: { mode: "plan", render: false, repairBudget: 2, maxRounds: 1 },
-        evidence: evidenceFromResponse(null, "exo-runtime-monitoring", {
+        evidence: evidenceFromResponse(null, "runtime-monitoring", {
           primaryDecision: "intervene or let the run continue",
         }),
-        result: caseResult("exo-runtime-monitoring", 64, dims),
+        result: caseResult("runtime-monitoring", 64, dims),
       },
     ],
   };
   parseBaseline(serializeBaseline(baselineDoc)); // schema sanity
 
-  const parity = runRegressionGate({ candidate: [caseResult("exo-compute-topology", 76, dims), caseResult("exo-runtime-monitoring", 64, dims)], baseline: parseBaseline(serializeBaseline(baselineDoc)) });
+  const parity = runRegressionGate({ candidate: [caseResult("compute-topology", 76, dims), caseResult("runtime-monitoring", 64, dims)], baseline: parseBaseline(serializeBaseline(baselineDoc)) });
   assert.equal(parity.verdict, "PASS", `parity: ${parity.reasons.join(" | ")}`);
 
   const regressed = runRegressionGate({
-    candidate: [caseResult("exo-compute-topology", 76, dims), caseResult("exo-runtime-monitoring", 54, dims)],
+    candidate: [caseResult("compute-topology", 76, dims), caseResult("runtime-monitoring", 54, dims)],
     baseline: parseBaseline(serializeBaseline(baselineDoc)),
   });
   assert.equal(regressed.verdict, "REGRESSION");
-  assert.ok(regressed.comparison.regressions.includes("exo-runtime-monitoring"), `regressions: ${regressed.comparison.regressions.join(", ")}`);
-  assert.ok(regressed.reasons.some((r) => r.includes("exo-runtime-monitoring")), `reasons: ${regressed.reasons.join(" | ")}`);
+  assert.ok(regressed.comparison.regressions.includes("runtime-monitoring"), `regressions: ${regressed.comparison.regressions.join(", ")}`);
+  assert.ok(regressed.reasons.some((r) => r.includes("runtime-monitoring")), `reasons: ${regressed.reasons.join(" | ")}`);
 
   const unevaluated = runRegressionGate({
-    candidate: [caseResult("exo-compute-topology", 76, dims)],
+    candidate: [caseResult("compute-topology", 76, dims)],
     baseline: parseBaseline(serializeBaseline(baselineDoc)),
   });
   assert.equal(unevaluated.verdict, "NOT_EVALUATED", "an unmet baseline case refuses a PASS");
-  assert.deepEqual(unevaluated.missing, ["exo-runtime-monitoring"]);
+  assert.deepEqual(unevaluated.missing, ["runtime-monitoring"]);
 });
 
 /* -------------------------------------------------------------------------- */
@@ -381,10 +381,10 @@ test("the gate is three-valued: PASS on parity, REGRESSION on a real drop, NOT_E
 
 test("benchmark briefs score and gate end-to-end from pipeline plan-mode runs", async () => {
   const monitorResp = await designPipelineTool(null, null, { brief: { ...TOPOLOGY_BRIEF, screen: "Runtime monitor", primaryDecision: "intervene or let the run continue", primaryAction: "drain the node" }, mode: "plan" });
-  const monitorEvidence = evidenceFromResponse(monitorResp, "exo-compute-topology");
+  const monitorEvidence = evidenceFromResponse(monitorResp, "compute-topology");
   const scored = scoreOfflineEvidence(monitorEvidence);
   // The case ids must be suite case ids for the gate to mean anything.
-  assert.ok(["exo-compute-topology", "exo-model-detail"].includes(scored.result.caseId));
+  assert.ok(["compute-topology", "model-detail"].includes(scored.result.caseId));
   assert.ok(scored.result.total > 0, `total: ${scored.result.total}`);
   // The offline result is a BenchmarkResult the suite's own runner consumes.
   assert.ok("dimensions" in scored.result && "genericity" in scored.result);

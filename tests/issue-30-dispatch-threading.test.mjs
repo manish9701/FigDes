@@ -8,7 +8,7 @@
  * silently absent) or generating its own ops and dispatching them blind. This
  * file pins the close-out:
  *
- *   1. Template tools (seed_exo_system, create_slide, migrate_to_tokens,
+ *   1. Template tools (seed_design_system, create_slide, migrate_to_tokens,
  *      prototype_flow) dispatch under the containment-only context with the
  *      approval passthrough — and their flows still commit, so the threading
  *      never turned a creative template flow into a refusal engine.
@@ -172,7 +172,7 @@ test("seed_design_system threads the containment-only context and its flow still
   assert.deepEqual(seed.args.preflight, { planBoxes: {} }, "the seed evidence is its own replay chain, nothing claimed");
   assert.equal(seed.args.approved, true, "the approval travels with the dispatch, not just to the mutation gate");
   assert.equal(seed.args.reason, "seeding the design system");
-  assert.ok(seed.args.operations.length > 0, "the generated exo ops still flowed");
+  assert.ok(seed.args.operations.length > 0, "the generated seed ops still flowed");
 });
 
 test("create_slide threads the containment-only context and keeps the slide style intact", async () => {
@@ -196,7 +196,7 @@ test("create_slide threads the containment-only context and keeps the slide styl
 
 test("migrate_to_tokens threads the containment-only context and commits its bindVariable sweep", async () => {
   const sess = session({
-    list_variables: () => ({ variables: [{ collection: "exo", name: "canvas", type: "color", value: "#F7F5EF" }] }),
+    list_variables: () => ({ variables: [{ collection: "core", name: "canvas", type: "color", value: "#F7F5EF" }] }),
     collect_metrics: () => ({
       target: "1:1",
       scope: "Screen",
@@ -497,7 +497,7 @@ test("design_pipeline's repair dispatch carries the containment context", async 
     render_node: () => ({ width: 8, height: 8, estimatedTokens: 1 }),
     extract_design_system: () => ({ variables: [], styleNames: { paint: [], text: [] } }),
   });
-  const cleanBrief = OFFLINE_BRIEFS.find((f) => f.caseId === "exo-runtime-monitoring") ?? OFFLINE_BRIEFS[0];
+  const cleanBrief = OFFLINE_BRIEFS.find((f) => f.caseId === "runtime-monitoring") ?? OFFLINE_BRIEFS[0];
   const result = await designPipelineTool(sess, registry(sess), {
     brief: cleanBrief.brief,
     repairBudget: 2,

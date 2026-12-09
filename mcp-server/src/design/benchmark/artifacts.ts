@@ -30,7 +30,7 @@ export const BASELINE_PATH = "issue22-baseline-v1.json";
 
 export interface RunArtifact {
   schema: string;
-  /** Stable id for the artifact directory, e.g. `2026-05-14_exo-compute-topology`. */
+  /** Stable id for the artifact directory, e.g. `2026-05-14_compute-topology`. */
   runId: string;
   caseId: string;
   brief: OfflineBrief;

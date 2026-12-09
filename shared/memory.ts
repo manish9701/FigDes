@@ -238,13 +238,13 @@ export interface GuardFinding {
 /**
  * The stored shape for one project.
  *
- * `rules` defaults to an EMPTY list rather than the built-in EXO set
- * (GitHub issue #27): seeding one project's product truths into every new
- * project is exactly the cross-project leak the profile boundary exists to
- * prevent. A project with no rules and no profile plans and guards under
- * general, domain-neutral defaults; EXO's truths arrive through the exo
- * profile when the project resolves to it. A guard run with no product rules
- * active reports INDETERMINATE, never a whispered approval.
+ * `rules` defaults to an EMPTY list rather than any one product's built-in
+ * set (GitHub issue #27): seeding one project's product truths into every
+ * new project is exactly the cross-project leak the profile boundary exists
+ * to prevent. A project with no rules and no profile plans and guards under
+ * general, domain-neutral defaults; a product's truths arrive through its
+ * profile when the project resolves to it. A guard run with no product
+ * rules active reports INDETERMINATE, never a whispered approval.
  */
 export const ProjectMemorySchema = z
   .object({

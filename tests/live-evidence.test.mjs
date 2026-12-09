@@ -34,11 +34,11 @@ const HEAD12 = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: r
 const HEAD_FULL = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root }).toString().trim();
 
 const ALL_CASES = [
-  "exo-compute-topology",
-  "exo-model-detail",
-  "exo-runtime-monitoring",
-  "exo-configuration",
-  "exo-enterprise-workspace",
+  "compute-topology",
+  "model-detail",
+  "runtime-monitoring",
+  "configuration",
+  "enterprise-workspace",
   "generic-saas-dashboard",
   "data-heavy-workspace",
   "spatial-relationship",

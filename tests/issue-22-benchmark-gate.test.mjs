@@ -118,12 +118,12 @@ describe("the gate against the committed baseline", async () => {
 
 describe("the design decision record", async () => {
   const planResp = await designPipelineTool(null, null, {
-    brief: OFFLINE_BRIEFS.find((f) => f.caseId === "exo-compute-topology").brief,
+    brief: OFFLINE_BRIEFS.find((f) => f.caseId === "compute-topology").brief,
     mode: "plan",
   });
   const record = buildDecisionRecord({
-    caseId: "exo-compute-topology",
-    brief: OFFLINE_BRIEFS.find((f) => f.caseId === "exo-compute-topology").brief,
+    caseId: "compute-topology",
+    brief: OFFLINE_BRIEFS.find((f) => f.caseId === "compute-topology").brief,
     intent: planResp.visualIntelligence?.intent ?? null,
     steeredComposition: planResp.visualIntelligence?.alternatives?.steeredComposition ?? null,
     decisions: planResp.visualIntelligence?.decisions ?? [],
@@ -140,7 +140,7 @@ describe("the design decision record", async () => {
   test("the record freezes what §7 demands be preserved", () => {
     assert.equal(record.schema, "figdes-decision-record-v1");
     assert.equal(record.recordedAt, "2026-05-14T00:00:00.000Z", "the recorded time is the tested clock");
-    assert.equal(record.caseId, "exo-compute-topology");
+    assert.equal(record.caseId, "compute-topology");
     assert.equal(record.brief.primaryDecision, "which pressured resource needs attention");
     assert.equal(record.brief.viewport.width, 1440);
     assert.ok(record.direction.rationale.length > 0, "the direction carries a rationale");
@@ -177,7 +177,7 @@ describe("the design decision record", async () => {
     const dir = await mkdtemp(join(tmpdir(), "figdes-record-"));
     try {
       const file = await persistDecisionRecord(dir, record);
-      assert.ok(file.endsWith("exo-compute-topology.json"), `file: ${file}`);
+      assert.ok(file.endsWith("compute-topology.json"), `file: ${file}`);
       const loaded = await loadDecisionRecord(dir, record.caseId);
       assert.equal(loaded.direction.composition, record.direction.composition);
       assert.equal(loaded.brief.primaryDecision, record.brief.primaryDecision);
@@ -198,13 +198,13 @@ describe("the design decision record", async () => {
 /* -------------------------------------------------------------------------- */
 
 describe("run artifacts and the frozen baseline", async () => {
-  const fixture = OFFLINE_BRIEFS.find((f) => f.caseId === "exo-model-detail");
+  const fixture = OFFLINE_BRIEFS.find((f) => f.caseId === "model-detail");
   const pipelineResp = await designPipelineTool(null, null, { brief: fixture.brief, mode: "plan" });
   const evidence = evidenceFromResponse(pipelineResp, fixture.caseId);
   const { result } = scoreOfflineEvidence(evidence);
   const artifact = {
     schema: RUN_ARTIFACT_SCHEMA,
-    runId: "test_exo-model-detail",
+    runId: "test_model-detail",
     caseId: fixture.caseId,
     brief: fixture.brief,
     config: { mode: "plan", render: false, repairBudget: 2, maxRounds: 1 },

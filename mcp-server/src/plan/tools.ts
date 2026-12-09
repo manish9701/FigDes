@@ -83,7 +83,7 @@ export const PlanScreenArgs = z
      * compounds. An explicit primaryDecision still wins; the archetype fills
      * what is missing.
      */
-    archetype: z.string().max(120).optional().describe("Known EXO screen archetype, e.g. 'model-fit'."),
+    archetype: z.string().max(120).optional().describe("Known screen archetype, e.g. 'model-fit'."),
     /**
      * `deck` plans a slide deck instead of a screen: the canvas becomes
      * 1920x1080 and every region is a slide. Passed through to design_runtime
@@ -155,13 +155,13 @@ export const PlanScreenArgs = z
     /**
      * The product profile to plan under (GitHub issue #27).
      *
-     * Names a registered product profile ("exo"). When omitted, the profile
+     * Names a registered product profile. When omitted, the profile
      * resolves from the project's memory; a project that resolves to neither
      * plans under general, domain-neutral defaults with no product rules.
      * Product-specific composition, vocabulary and acceptance rules are
      * therefore always explicit or project-scoped — never global.
      */
-    profile: z.string().max(80).optional().describe("Product profile id (e.g. 'exo'). Omitted = resolve from project memory; none = general defaults."),
+    profile: z.string().max(80).optional().describe("Product profile id. Omitted = resolve from project memory; none = general defaults."),
     /**
      * The artefact type (issue #27 P0): "product-ui", "mobile", "landing",
      * "editorial", "dataviz", "diagram", "identity", "design-system",
@@ -259,7 +259,7 @@ export function buildPlan(args: z.infer<typeof PlanScreenArgs>, opts: { screen?:
   // literally — so when rejection is requested, say so loudly and point at
   // the spatial sibling instead of silently returning the template.
   //
-  // The `exo.no-generic-saas` preview entry fires only when that product
+  // The metric-wall preview entry fires only when that product
   // rule is active for this project (issue #27): a general project's plan
   // cannot preview another product's rule. The always-on generic audit
   // (plan.* findings below) covers the shape itself either way.
@@ -380,9 +380,8 @@ export function buildPlan(args: z.infer<typeof PlanScreenArgs>, opts: { screen?:
   const designContext = buildDesignContext({
     ...(args.audience !== undefined ? { audience: [args.audience] } : {}),
     ...(args.visualDirection !== undefined ? { visualDirection: directionFor(args.visualDirection) } : {}),
-    // The project context base follows the resolved profile (issue #27): the
-    // exo product context applies to exo-profile projects; a general project
-    // gets a neutral base and builds its context from its own recorded data.
+    // The project context base is always the neutral general defaults
+    // (issue #27): a project builds its context from its own recorded data.
     ...(profile.product !== null ? { product: profile.product } : {}),
   });
   // The composition descriptors the *stated* direction words name (issue #24,
@@ -718,7 +717,7 @@ export function auditPlanShape(plan: {
  * the plan still stands, but it says so rather than letting the caller
  * discover the gap in a render.
  *
- * The wording follows the active product profile (issue #27): the exo profile
+ * The wording follows the active product profile (issue #27): a profile
  * speaks in its own nouns, a general project's plan states the requirement
  * without claiming another product's vocabulary.
  */

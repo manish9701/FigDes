@@ -81,7 +81,7 @@ function compile(program) {
 /**
  * The reference screen from section A.
  *
- * A realistic EXO-like local-compute overview: a navigation rail and a command
+ * A realistic local-compute overview: a navigation rail and a command
  * bar, a headline with copy and a primary action, a multi-device cluster
  * topology with labelled edges and a legend, a readiness section, performance
  * and storage summaries, recent activity, and a restrained light surface
@@ -91,7 +91,7 @@ function compile(program) {
  * the values are placeholders rather than invented telemetry.
  */
 export const REFERENCE_BRIEF = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Local Compute Overview",
   purpose: "See the whole local fleet at once and reach the cluster that can take the model",
   primaryDecision: "monitor the local fleet and choose which cluster to act on",

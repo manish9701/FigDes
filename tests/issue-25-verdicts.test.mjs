@@ -32,11 +32,11 @@ import { scorePlanToBuildFidelity } from "../mcp-server/dist-test/design/benchma
 /**
  * A component-only program: every piece of text comes from a primitive
  * (deviceNode label/memory, statusPill) — there is not a single direct
- * `fn:"text"` call. This is the shape the live EXO topology fixture uses, the
+ * `fn:"text"` call. This is the shape the live topology fixture uses, the
  * one that measured zero nodes and still read as a pass.
  */
 const COMPONENT_ONLY_PROGRAM = {
-  canvas: { name: "EXO Topology", width: 1440, height: 900, grid: 8 },
+  canvas: { name: "Acme Topology", width: 1440, height: 900, grid: 8 },
   regions: [{ fn: "hero", id: "map", args: { width: "fill", height: "fill", composition: "topology", layout: "topology" } }],
   links: [{ from: "hub", to: "n1", label: "8us" }],
   content: [
@@ -210,7 +210,7 @@ describe("workstream 2 — the composition receipt", () => {
 
   test("plan_screen echoes requested, selected and PREDICTED applied composition", () => {
     const planned = buildPlan({
-      primaryDecision: "Which device in the EXO compute topology needs attention first?",
+      primaryDecision: "Which device in the compute topology needs attention first?",
       availableInformation: ["devices", "links", "memory pressure"],
     });
     assert.equal(planned.requestedComposition, null, "nothing requested, nothing echoed");
@@ -219,7 +219,7 @@ describe("workstream 2 — the composition receipt", () => {
     assert.ok(Array.isArray(planned.regions));
 
     const requested = buildPlan({
-      primaryDecision: "Which device in the EXO compute topology needs attention first?",
+      primaryDecision: "Which device in the compute topology needs attention first?",
       availableInformation: ["devices", "links", "memory pressure"],
       desiredComposition: "topology",
     });
@@ -315,14 +315,14 @@ describe("downstream gates do not award credit without measurement", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("a pipeline topology program from interactions lays out as a graph", () => {
-  // The exact EXO Labs "Cluster Routing" stress brief. Its interactions used to
+  // The exact Acme Labs "Cluster Routing" stress brief. Its interactions used to
   // become connector CONTENT only: the graph algorithms never saw an edge, the
   // four device nodes stacked into one overlapping column, and connector-2
   // (hub → device-02) routed straight through device-01's box — the build
   // refused with a containment/collision violation the layout itself had
   // caused.
   const BRIEF = {
-    product: "EXO Labs",
+    product: "Acme Labs",
     screen: "Cluster Routing",
     purpose: "Route a model across the cluster and see which node is the weak link",
     primaryDecision: "inspect the cluster routing and find the node that cannot take the model",

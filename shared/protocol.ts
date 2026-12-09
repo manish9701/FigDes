@@ -295,7 +295,7 @@ export const CreateTextOp = z.object({
    * An existing text style to bind.
    *
    * The file's own styles are the design system: a screen that draws its own
-   * type instead of using `EXO/Title` is a screen that drifts from the system
+   * type instead of using `core/title` is a screen that drifts from the system
    * the moment the system changes. The id comes from `inspect_design_system`,
    * which reports the styles the file already has.
    */
@@ -566,13 +566,13 @@ export const CreateComponentSetRequest = z.object({
  * the variable when it changes, while a hardcoded hex is frozen forever. The
  * variable is resolved by name at execution time, so the program does not need
  * to know variable ids — but it does need the variable to exist, which is what
- * `seed_exo_system` and the `variable` primitive are for.
+ * `seed_design_system` and the `variable` primitive are for.
  */
 export const BindVariableOp = z.object({
   type: z.literal("bindVariable"),
   target: RefSchema,
   field: z.enum(["fills", "strokes", "cornerRadius", "fontSize"]),
-  /** Variable name, with or without collection: "surface" or "exo/surface". */
+  /** Variable name, with or without collection: "surface" or "color/surface". */
   variable: z.string().min(1).max(200),
   /** Collection name. Searched when the variable name has no collection prefix. */
   collection: z.string().min(1).max(200).optional(),
@@ -756,11 +756,11 @@ export const SetTextStyleOp = z.object({
   type: z.literal("setTextStyle"),
   target: RefSchema,
   /**
-   * An existing local text style, by name ("EXO/Nav") or id.
+   * An existing local text style, by name ("core/nav") or id.
    *
    * Binding the file's own styles is what keeps a screen inside the design
    * system instead of drawing its own type beside it. The style must exist:
-   * create it first with `createTextStyle` (or `seed_exo_system`), then bind.
+   * create it first with `createTextStyle` (or `seed_design_system`), then bind.
    */
   style: z.string().min(1).max(200),
 });
@@ -1640,7 +1640,7 @@ export type PluginToolName = (typeof PLUGIN_TOOL_NAMES)[number];
 export interface StatusResult {
   connected: boolean;
   message?: string;
-  sessionId?: string;  /** Human name for the plugin session: "Exo Labs — Chatgpt Designs". */
+  sessionId?: string;  /** Human name for the plugin session: "Studio — Chatgpt Designs". */
   sessionName?: string;
   fileName?: string;
   fileKey?: string | null;

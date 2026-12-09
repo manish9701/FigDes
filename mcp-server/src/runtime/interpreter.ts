@@ -261,7 +261,7 @@ const CONTENT_ARGS = new Set([
   "color",
   // Natural component states (spec §4). These read like product design rather
   // than schema archaeology, which is precisely why they were missing: every one
-  // of them was rejected as an "unknown argument" during real EXO testing.
+  // of them was rejected as an "unknown argument" during live testing.
   "state",
   "active",
   "checked",

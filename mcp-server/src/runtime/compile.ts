@@ -863,13 +863,13 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
   /* ------------------------------------------------------ token refs --- */
 
   // A fill or stroke that is not a colour literal is a variable reference
-  // ("exo/surface", "surface"), and the node gets bound instead of painted.
+  // ("core/surface", "surface"), and the node gets bound instead of painted.
   // This is what "prefer tokens automatically" means mechanically: the model
   // writes the token name where a hex would go, and the binding is emitted for
   // it. Literals pass through untouched.
   // Before that pass runs, a design that *declares* its own colour variables
   // gets its matching literals bound to them (bindPaletteToTokens): a program
-  // that says "this surface is exo/surface = #23241F" and then paints
+  // that says "this surface is core/surface = #23241F" and then paints
   // #23241F/raw hex everywhere was reporting its own palette and still
   // shipping one-off fills — exactly the drift issue #20's reuse requirement
   // names. Only exact, unambiguous hex matches bind; literals whose value two
@@ -1067,7 +1067,7 @@ function bindTokenRefs(operations: Operation[]): void {
  *
  * `bindTokenRefs` handles token *names*; this handles the other half of reuse:
  * the compiler's own palette constants (and any raw hex the caller used) that
- * match a colour variable the same program declares with `seed_exo_system` or
+ * match a colour variable the same program declares with `seed_design_system` or
  * a `variable` primitive. The result is that a repeated UI pattern painted
  * with one-off hexes ends up on the file's variables instead — the token
  * adoption issue #20 asks for — without changing any visible colour.
@@ -2392,7 +2392,7 @@ function emitComponent(
   }
 
   // Component-generation v1 library (issue #24): when asked (`asComponent`),
-  // emit the ensure-once `exo/<type>` master and instance it, so every use
+  // emit the ensure-once `core/<type>` master and instance it, so every use
   // site links to the same componentId and a shared change propagates.
   // Otherwise the frame fallback below draws identical outer geometry.
   if (isLibraryComponent(spec.type) && p.asComponent === true) {
@@ -3264,8 +3264,8 @@ function emitComponent(
       // aligned. Round marks overshoot so they read at cap height.
       const mark = coerceLogoMark(p.mark);
       // No product's name is the default: a lockup is a mark plus whatever
-      // wordmark the caller supplies. "EXO" as a fallback put one product's
-      // identity on every general project's logo.
+      // wordmark the caller supplies. A hard-coded fallback name put one
+      // product's identity on every general project's logo.
       const wordmark = str("wordmark", str("title", ""));
       const markR = Math.min(box.w, box.h * 0.6) / 2;
       const cx = box.x + box.w / 2;

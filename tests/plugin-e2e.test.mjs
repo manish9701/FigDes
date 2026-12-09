@@ -253,7 +253,7 @@ test("a deck build lands real slides through the real plugin", async () => {
         regions: [{ fn: "frame", id: "title", args: {} }],
         content: [
           { fn: "logoMark", id: "mark", parent: "title", args: { mark: "hex", color: "#FFFFFF" } },
-          { fn: "text", id: "t1", parent: "title", args: { text: "EXO", role: "title", letterSpacing: 12 } },
+          { fn: "text", id: "t1", parent: "title", args: { text: "Acme", role: "title", letterSpacing: 12 } },
         ],
       },
     });

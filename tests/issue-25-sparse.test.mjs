@@ -35,7 +35,7 @@ const text = (id, str, o = {}) => ({ id, kind: "text", text: str, role: "body", 
 const component = (id, type, props = {}) => ({ id, kind: "component", type, props });
 
 /**
- * The exo-model-detail fixture shape: one full-canvas band on 1440x900 holding
+ * The model-detail fixture shape: one full-canvas band on 1440x900 holding
  * a headline, two instrument readouts and a status pill — 3-4 content items
  * that measured ~250px against a 900px band in the recorded evidence.
  */
@@ -264,7 +264,7 @@ test("a content-only (hug) band hugs its content instead of collapsing", () => {
 
 test("the shipped path (executeRuntime) balances the same sparse fixture", () => {
   const program = {
-    canvas: { name: "FigDes Live — exo-model-detail", width: 1440, height: 900, grid: 8, fill: "#FFFDF9" },
+    canvas: { name: "FigDes Live — model-detail", width: 1440, height: 900, grid: 8, fill: "#F7F7F5" },
     regions: [{ fn: "inspector", id: "detail", args: { width: "fill", height: "fill" } }],
     content: [
       { fn: "text", id: "t", parent: "detail", args: { text: "atlas-7b [fixture]", fontSize: 28 } },

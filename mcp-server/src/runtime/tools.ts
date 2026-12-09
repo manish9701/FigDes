@@ -26,7 +26,6 @@ import { resolveProfile } from "../memory/profiles";
 import { assessIRIntelligence, assessRuntimeIntelligence, planlessScreenRefusal, programRegionCount } from "../design/intelligence-gate";
 import { recordPlanlessScreenRefusal, recordProvenanceWaiver } from "../metrics";
 import { contentRevision } from "../design/quality/revision";
-import { checkCapabilityTruth } from "../memory/capability-truth";
 import { resolvePlan } from "../plan/registry";
 import { inferComposition } from "./layout";
 import type { PreflightContext } from "../preflight-blocking";
@@ -166,7 +165,7 @@ const RUNTIME_GUIDE = [
   "Example - a topology map with connectors, a cluster and a design token:",
   JSON.stringify(
     {
-      canvas: { name: "EXO Topology", width: 1440, height: 900, grid: 8 },
+      canvas: { name: "Compute Topology", width: 1440, height: 900, grid: 8 },
       regions: [{ fn: "hero", id: "map", args: { width: "fill", height: "fill", composition: "topology", layout: "topology" } }],
       links: [
         { from: "hub", to: "n1", label: "8us" },
@@ -534,8 +533,16 @@ export function hydratePlanFromRegistry(
   return { program: next, planId, resolved: true, planStored: issuedPlan !== null, hydrated, styleBackfilled };
 }
 
+/** No capability-claim registry ships in this build; the stage reports NOT EVALUATED (see below). */
+interface CapabilityTruthReport {
+  verdict: "PASS" | "WARNING" | "FAIL" | "INDETERMINATE" | "NOT EVALUATED";
+  findings: Array<{ id: string; severity: string; message: string; fix: string }>;
+  source: "none";
+  reason: string;
+}
+
 /** Issue #30: true when a capability-truth verdict refuses a live build. */
-function capabilityTrustBlocks(capabilityTruth: ReturnType<typeof checkCapabilityTruth> | null): boolean {
+function capabilityTrustBlocks(capabilityTruth: CapabilityTruthReport | null): boolean {
   return capabilityTruth?.verdict === "FAIL";
 }
 
@@ -728,21 +735,20 @@ export async function runRuntimeTool(
   const appliedComposition = inferComposition(compiled.ir.regions);
 
   /**
-   * Issue #30 — capability truth at build time. `checkCapabilityTruth` used to
-   * run only in design_guard and the pipeline's final guard, so a design_runtime
-   * build could present capabilities the product cannot back ("SSO available"
-   * with no Proposed/Planned marker, an unpinned fit verdict) and no gate saw
-   * it on the way past. Texts and layer names come from the same guard
-   * snapshot the build guard uses; a FAIL verdict refuses the live build
-   * below, exactly like a geometry or guard failure.
+   * Issue #30 — capability truth at build time. No capability-claim registry
+   * is configured in this build, so the stage always reports NOT EVALUATED
+   * with the reason — never silently skipped, and never borrowed from
+   * another product's claims (the same stance as design_guard and the
+   * pipeline's final guard). The FAIL-refusal path below is retained for
+   * shape compatibility but cannot fire while no registry is configured.
    */
-  let capabilityTruth: ReturnType<typeof checkCapabilityTruth> | null = null;
-  try {
-    const snapshot = snapshotFromIR(compiled.ir, { composition: appliedComposition });
-    capabilityTruth = checkCapabilityTruth({ texts: snapshot.texts ?? [], nodeNames: snapshot.nodeNames ?? [] });
-  } catch {
-    capabilityTruth = null; // never a crash: absent evidence reads as INDETERMINATE downstream
-  }
+  const capabilityTruth: CapabilityTruthReport = {
+    verdict: "NOT EVALUATED",
+    findings: [],
+    source: "none",
+    reason:
+      "No capability-claim registry is configured for this project, so claim integrity was not evaluated here. Record the project's own capability claims to enable this check.",
+  };
   /**
    * Issue #28 — the composition handoff receipt.
    *
@@ -901,9 +907,9 @@ export async function runRuntimeTool(
         }
       : {}),
     /**
-     * Issue #30 — capability truth on the same payload as the guard: an EXO
-     * claim the product cannot back is named here even on dry runs, and a
-     * FAIL verdict refuses the live build below.
+     * Issue #30 — capability truth on the same payload as the guard: the
+     * verdict is named here even on dry runs, and a FAIL verdict would
+     * refuse the live build below.
      */
     ...(capabilityTruth !== null && capabilityTruth.verdict !== "PASS"
       ? {
@@ -988,7 +994,7 @@ export async function runRuntimeTool(
       status: "refused",
       refusedBy: "capability-truth",
       howToProceed:
-        "This plan was not built: the screen presents capability claims the EXO product cannot back (capability truth: FAIL). " +
+        "This plan was not built: the screen presents capability claims that cannot be backed (capability truth: FAIL). " +
         "Mark every named claim visibly as Proposed/Planned/Estimate beside an uncertainty marker the screen itself carries, or state only confirmed capabilities. " +
         "Re-run with dryRun:true to inspect the operations without committing.",
       problems: fails.map((f) => `${f.message} Fix: ${f.fix}`),

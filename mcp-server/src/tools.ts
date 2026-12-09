@@ -33,12 +33,11 @@ import { DesignGuardArgs, ProjectMemoryArgs, designGuardTool, projectMemoryTool 
 import { PlanScreenArgs, planScreenTool } from "./plan/tools";
 import { DesignBriefArgs, designBriefTool } from "./plan/brief";
 import { DesignPipelineArgs, designPipelineTool } from "./pipeline/tools";
-import { projectKey, loadMemory } from "./memory/store";
-import { resolveProfile } from "./memory/profiles";
+import { projectKey } from "./memory/store";
 import { saveSnapshot, listSnapshots, getSnapshot } from "./snapshots/store";
 import { guardMutation, resolveExistingResources } from "./plan/gate";
 import { isPlanShaped, isRecord, resolvePlan } from "./plan/registry";
-import { seedOperations, seedCounts } from "./tokens/exo";
+import { seedOperations, seedCounts } from "./tokens/core";
 import { ScoreArgs, CritiqueArgs, RefineArgs, DiffArgs, FinalQaArgs, scoreDesignTool, critiqueVisualTool, refineScreenTool, diffDesignTool, finalQaTool } from "./review/workflow";
 import { clients } from "./clients/registry";
 import { exportCode } from "./code/export";
@@ -92,7 +91,7 @@ const OPERATION_GUIDE = [
   "  setGap           target gap",
   "  setTypography    target family? style? fontSize? lineHeight? letterSpacing? textAlignHorizontal? textAlignVertical?",
   "  setTextContent   target content",
-  "  setTextStyle     target style          style = an existing local text style, by name (\"EXO/Nav\") or id; create it first",
+  "  setTextStyle     target style          style = an existing local text style, by name (\"core/nav\") or id; create it first",
   "  setVisible       target visible",
   "  setPage          target page?          page = page id or name; defaults to the current page",
   "",
@@ -114,7 +113,7 @@ const OPERATION_GUIDE = [
           padding: 24,
           itemSpacing: 12,
         },
-        { type: "createText", parent: "sidebar", name: "Logo", content: "EXO Labs", fill: "#FFFFFF", fontSize: 20 },
+        { type: "createText", parent: "sidebar", name: "Logo", content: "Acme", fill: "#FFFFFF", fontSize: 20 },
       ],
     },
     null,
@@ -321,12 +320,12 @@ const SeedDesignSystemArgs = z
     transactionId: z.string().max(200).optional(),
     themes: z.array(z.string().max(40)).max(8).optional().describe("Extra modes, e.g. ['dark']."),
     /**
-     * Which project's pack to seed (issue 12). Omitted = resolve from project
-     * memory: an EXO-profile project gets the EXO set, anything else the
-     * neutral core set. The tool kept its old name for compatibility, but the
-     * pack is no longer hardcoded to one product.
+     * Accepted for back-compat with earlier callers that selected a pack by
+     * project/profile. It no longer selects anything: the neutral core pack
+     * is always seeded, and the pack actually seeded is reported in the
+     * result's `seeded.pack`.
      */
-    project: z.string().max(80).optional().describe("Product profile id (e.g. 'exo'). Omitted = resolve from project memory; no profile = the neutral core pack."),
+    project: z.string().max(80).optional().describe("Ignored (accepted for back-compat). The neutral core pack is always seeded."),
   })
   .strict();
 
@@ -1423,15 +1422,15 @@ export const TOOLS: ToolDefinition[] = [  {
     name: "seed_design_system",
     title: "Create the project's canonical token set",
     description:
-      "Create the active project's design tokens in one idempotent transaction. A project with an EXO-style profile pack gets that pack's collection and type ramp; a general project gets the neutral core set (semantic color/* tokens, a 4px spacing scale, 4/8/12/16 radii, a core type ramp). Pass project to choose a pack explicitly, or themes:['dark'] for a Dark mode that inverts surfaces while intent colours hold. Re-running updates values in place instead of duplicating names. Run once per file before building screens, then reference tokens by name instead of hardcoding hex - fills and strokes written as token names are bound automatically.",
+      "Create the project's design tokens in one idempotent transaction: the neutral core pack (semantic color/* tokens, a 4px spacing scale, 4/8/12/16 radii, a core type ramp). The `project` argument is accepted for back-compat but ignored — the core pack is always seeded and reported as `seeded.pack`. Re-running updates values in place instead of duplicating names. Run once per file before building screens, then reference tokens by name instead of hardcoding hex - fills and strokes written as token names are bound automatically.",
     inputSchema: SeedDesignSystemArgs,
     handler: async (args, registry) => {
       const parsed = SeedDesignSystemArgs.parse(args ?? {});
       const session = registry.resolve(parsed.sessionId);
-      // Which pack: the explicit project, else what this file's memory records.
-      const { memory } = loadMemory(projectKey(session.fileKey, session.fileName));
-      const profile = resolveProfile({ memory, explicit: parsed.project });
-      const packId = profile.product ?? "core";
+      // The neutral core pack is always seeded. `project` is accepted for
+      // back-compat with earlier callers that selected a pack by profile;
+      // it no longer selects anything.
+      const packId = "core";
       const operations = seedOperations(packId, { ...(parsed.themes !== undefined ? { themes: parsed.themes } : {}) });
       const counts = seedCounts(packId);
 
@@ -1449,7 +1448,7 @@ export const TOOLS: ToolDefinition[] = [  {
 
       if (parsed.dryRun) {
         const result = (await session.request("create_design", {
-          description: "Seed the canonical exo token set",
+          description: "Seed the canonical core token set",
           operations,
           dryRun: true,
           transactionId: parsed.transactionId,
@@ -1457,7 +1456,7 @@ export const TOOLS: ToolDefinition[] = [  {
         return { ...assertTransaction(result), seeded: counts };
       }
       const result = await dispatchTransaction(registry, session, "create_design", {
-        description: "Seed the canonical exo token set",
+        description: "Seed the canonical core token set",
         operations: operations as unknown[],
         transactionId: parsed.transactionId,
         // Issue #30 (phase-3 close-out): the seed generates its own ops, so it

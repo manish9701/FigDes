@@ -2,7 +2,7 @@
  * Issue #25 Phase B follow-ups — three defects from the live stress pass,
  * each fixed at the layer that owns it:
  *
- *   1. THE STATE PILL CONTRADICTED THE BRIEF'S VALUE. The EXO Labs "Cluster
+ *   1. THE STATE PILL CONTRADICTED THE BRIEF'S VALUE. The Acme Labs "Cluster
  *      Routing" brief declares states ["ready","degraded","offline"] and a
  *      required-information value { "cluster health": "Degraded" }. The
  *      rendered screen showed ONE pill labelled "ready" in a reddish tone —
@@ -40,9 +40,9 @@ import { designPipelineTool } from "../mcp-server/dist-test/pipeline/tools.js";
 import { planScreen } from "../mcp-server/dist-test/plan/planner.js";
 import { auditTypeCriteria } from "../mcp-server/dist-test/design/quality/type-criteria.js";
 
-/** The exact EXO Labs "Cluster Routing" stress brief (scripts/run-live-stress-case.mjs). */
+/** The exact Acme Labs "Cluster Routing" stress brief (scripts/run-live-stress-case.mjs). */
 const STRESS_BRIEF = {
-  product: "EXO Labs",
+  product: "Acme Labs",
   screen: "Cluster Routing",
   purpose: "Route a model across the cluster and see which node is the weak link",
   primaryDecision: "inspect the cluster routing and find the node that cannot take the model",
@@ -139,7 +139,7 @@ describe("the state pill carries the brief's value, not the first declared state
 
 describe("an illustrative slot with no value emits no empty instrument", () => {
   const brief = {
-    product: "EXO Labs",
+    product: "Acme Labs",
     screen: "Device Detail",
     purpose: "understand one machine and decide whether to intervene",
     primaryDecision: "diagnose this device",

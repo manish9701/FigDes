@@ -9,7 +9,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { assembleDiscovery, discoveryBrief, nextDiscoveryPhase } from "../mcp-server/dist-test/design/discovery/index.js";
-import { buildDesignContext, contextBrief, exoDefaultContext } from "../mcp-server/dist-test/design/context/design-context.js";
+import { buildDesignContext, contextBrief, generalDefaultContext } from "../mcp-server/dist-test/design/context/design-context.js";
 import { resolveTokens, tokenVariable } from "../mcp-server/dist-test/design/system/token-intelligence.js";
 import { inferComponentRole, toKnowledge, rankComponents } from "../mcp-server/dist-test/design/system/component-intelligence.js";
 import { discoverTypography, validateFonts, levelFor } from "../mcp-server/dist-test/design/system/typography.js";
@@ -37,26 +37,26 @@ import { executeRuntime } from "../mcp-server/dist-test/runtime/interpreter.js";
 
 test("discovery assembles a compact semantic description of the environment", () => {
   const d = assembleDiscovery({
-    file: { fileName: "EXO", currentPage: { id: "p1", name: "Screens" }, pages: [{ id: "p1", name: "Screens", childCount: 4 }] },
+    file: { fileName: "Acme", currentPage: { id: "p1", name: "Screens" }, pages: [{ id: "p1", name: "Screens", childCount: 4 }] },
     designSystem: {
       nodesScanned: 120,
       truncated: false,
       components: [{ name: "StatusRow", count: 9 }],
-      variables: [{ name: "exo/surface", type: "COLOR" }],
-      styleNames: { paint: ["exo/surface"], text: ["exo/body"] },
+      variables: [{ name: "color/surface", type: "COLOR" }],
+      styleNames: { paint: ["color/surface"], text: ["core/body"] },
       typography: [{ label: "Inter SemiBold @16", count: 4 }],
       layoutPatterns: [{ signature: "HORIZONTAL gap=12", count: 3 }],
     },
     context: { topFrames: [{ id: "1:1", name: "Topology", width: 1440, height: 900, childCount: 6 }], framesTruncated: false },
     foundComponents: [{ component: { id: "2:2", name: "StatusRow", type: "COMPONENT", width: 200, height: 40, instanceCount: 9 } }],
   });
-  assert.equal(d.file.fileName, "EXO");
+  assert.equal(d.file.fileName, "Acme");
   assert.equal(d.screens.length, 1);
   assert.equal(d.screens[0].name, "Topology");
   assert.equal(d.components[0].id, "2:2", "found-component detail wins over the name tally");
   assert.equal(d.fonts[0].family, "Inter");
   assert.equal(d.budget.phase, 1);
-  assert.match(discoveryBrief(d), /EXO/);
+  assert.match(discoveryBrief(d), /Acme/);
 });
 
 test("discovery tolerates empty input without throwing", () => {
@@ -80,18 +80,23 @@ test("discovery escalation states its purpose and caps at phase 3", () => {
 /* -------------------------------------------------------------------------- */
 
 test("second screen for the same product inherits context without rediscovery", () => {
-  const d = assembleDiscovery({ file: { fileName: "EXO", currentPage: { id: "p", name: "S" } } });
-  const ctx = buildDesignContext({ discovery: d, audience: ["operator"], product: "exo" });
-  assert.equal(ctx.productName, "EXO");
+  const d = assembleDiscovery({ file: { fileName: "Acme", currentPage: { id: "p", name: "S" } } });
+  const ctx = buildDesignContext({
+    discovery: d,
+    audience: ["operator"],
+    productName: "Acme",
+    antiPatterns: [{ id: "no-card-wall", pattern: "no card wall" }],
+  });
+  assert.equal(ctx.productName, "Acme");
   assert.deepEqual(ctx.audience, ["operator"]);
-  assert.ok(ctx.antiPatterns.some((a) => a.id === "exo.no-card-wall"), "EXO anti-patterns travel with the context");
-  assert.match(contextBrief(ctx), /EXO/);
+  assert.ok(ctx.antiPatterns.some((a) => a.id === "no-card-wall"), "recorded anti-patterns travel with the context");
+  assert.match(contextBrief(ctx), /Acme/);
 });
 
 test("recorded decisions override nothing by accident and append cleanly", () => {
   const ctx = buildDesignContext({ decisions: [{ id: "d1", decision: "topology over cards" }] });
   assert.equal(ctx.decisions.length, 1);
-  assert.equal(exoDefaultContext().decisions.length, 0, "defaults stay clean");
+  assert.equal(generalDefaultContext().decisions.length, 0, "defaults stay clean");
 });
 
 /* -------------------------------------------------------------------------- */
@@ -291,7 +296,7 @@ test("card-wall still triggers for peer metrics in a plain region (negative cont
   assert.match(finding.evidence, /m1.*m2.*m3|peer/, "evidence names the counted nodes");
 });
 
-test("approved EXO tokens are never penalized for hue", () => {
+test("approved core tokens are never penalized for hue", () => {
   const base = { boxes: new Map(), operations: [], regions: [] };
   const flagged = evaluateGenericity({ ...base, fills: ["#8B5CF6"] });
   assert.ok(flagged.findings.some((f) => f.id === "ai-aesthetic"), "unlisted violet still flags");
@@ -484,12 +489,12 @@ test("comparison reports evidence, never a fabricated verdict", () => {
 
 test("benchmark suite covers the required screens and scores to 100", () => {
   assert.equal(BENCHMARKS.length, 9);
-  assert.ok(BENCHMARKS.some((b) => b.id === "exo-compute-topology"));
+  assert.ok(BENCHMARKS.some((b) => b.id === "compute-topology"));
   assert.ok(BENCHMARKS.some((b) => b.id === "generic-saas-dashboard"), "negative control included");
   assert.equal(Object.values(BENCHMARK_WEIGHTS).reduce((a, b) => a + b, 0), 100);
-  const perfect = scoreBenchmark({ caseId: "exo-compute-topology", dimensions: Object.fromEntries(Object.keys(BENCHMARK_WEIGHTS).map((k) => [k, 10])) });
+  const perfect = scoreBenchmark({ caseId: "compute-topology", dimensions: Object.fromEntries(Object.keys(BENCHMARK_WEIGHTS).map((k) => [k, 10])) });
   assert.equal(perfect.total, 100);
-  const weak = scoreBenchmark({ caseId: "exo-compute-topology", dimensions: { hierarchy: 4, composition: 4 } });
+  const weak = scoreBenchmark({ caseId: "compute-topology", dimensions: { hierarchy: 4, composition: 4 } });
   assert.ok(weak.total < 50);
   const partial = summarizeBenchmarkRun([perfect]);
   assert.equal(partial.completedCases, 1);

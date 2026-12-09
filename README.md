@@ -61,10 +61,10 @@ figma-design-agent/
 │       ├── code/
 │       │   └── export.ts     frame to React + Tailwind, deterministic
 │       ├── tokens/
-│       │   └── exo.ts        the canonical exo token set
+│       │   └── core.ts        the canonical core token set
 │       ├── memory/
 │       │   ├── store.ts       atomic, file-backed project memory
-│       │   ├── rules-exo.ts   the EXO product truths as checkable data
+│       │   ├── rules-core.ts   the core product truths as checkable data
 │       │   ├── guard.ts       PASS / WARNING / FAIL with evidence
 │       │   └── tools.ts       project_memory + design_guard
 │       ├── snapshots/
@@ -297,7 +297,7 @@ npx @modelcontextprotocol/inspector@latest
 Connect to `http://localhost:8787/mcp` and run, in order:
 
 ```text
-figma_status          → connected: true, fileName: "EXO Labs"
+figma_status          → connected: true, fileName: "Acme Labs"
 inspect_selection     → native node tree
 create_design         → a real 400×300 frame
 modify_design         → rename + resize it
@@ -525,7 +525,7 @@ geometry.
 
 ```json
 {
-  "canvas": { "name": "EXO Compute", "width": 1440, "height": 900, "grid": 8 },
+  "canvas": { "name": "Acme Compute", "width": 1440, "height": 900, "grid": 8 },
   "regions": [
     { "fn": "navigation", "id": "nav", "args": { "width": 240, "fill": "#111111", "padding": 24 } },
     { "fn": "hero", "id": "hero", "args": { "grow": 2, "gap": 16, "padding": 32 } }
@@ -728,13 +728,13 @@ Three decisions make it trustworthy rather than decorative:
   FAIL, and the first false FAIL teaches you to ignore the whole layer.
 - **Never fail on absence.** A screen with nothing to do with pairing passes the
   pairing rule; "no connect-device wizard" must not fail an unrelated screen.
-- **Evidence is reported with every verdict.** `FAIL exo.auto-discovery: matched
+- **Evidence is reported with every verdict.** `FAIL core.no-generic-saas: matched
   "Connect device"` is actionable. `FAIL` alone is not.
 
 ```json
 { "verdict": "FAIL",
   "findings": [
-    { "verdict": "FAIL", "rule": "exo.auto-discovery",
+    { "verdict": "FAIL", "rule": "core.no-generic-saas",
       "message": "contradicts: Do not create manual device-pairing UI.",
       "evidence": "Connect device",
       "nextStep": "Show discovered devices as already-present state." }
@@ -783,7 +783,7 @@ shard assignments, with `memoryBudget`, `fitGauge`, `shardBlock` and
 paste-ready `program` skeleton. `design_runtime` accepts that output as `plan:`
 directly, so the model never retypes geometry it already approved. Pass
 `archetype: 'model-fit'` (or topology, runtime, fleet...) to inherit a named
-EXO screen's objective, decision and anti-patterns. Everyday patterns also ship
+screen's objective, decision and anti-patterns. Everyday patterns also ship
 as built-in content templates (`page-header`, `field-row`, `action-row`,
 `section`, `empty-state`, `error-state`); a program template with the same name
 replaces the built-in silently.
@@ -925,7 +925,7 @@ switch. There is no `eval` and no `new Function` anywhere in this repo.
     { "type": "setAutoLayout", "target": "root", "mode": "HORIZONTAL", "itemSpacing": 0, "counterAxisAlignItems": "STRETCH" },
     { "type": "createFrame", "id": "sidebar", "parent": "root", "name": "Sidebar", "width": 240, "height": 900,
       "layoutMode": "VERTICAL", "padding": 24, "itemSpacing": 12, "fill": "#111111" },
-    { "type": "createText", "parent": "sidebar", "name": "Logo", "content": "EXO Labs", "fontSize": 20, "fill": "#FFFFFF" }
+    { "type": "createText", "parent": "sidebar", "name": "Logo", "content": "Acme Labs", "fontSize": 20, "fill": "#FFFFFF" }
   ]
 }
 ```

@@ -66,7 +66,7 @@ test("inspect_selection on an empty selection is not an error", async () => {
 test("inspect_file succeeds", async () => {
   const reply = await ask(figma, "inspect_file", {});
   assert.equal(reply.ok, true, `inspect_file failed: ${reply.error ?? ""}`);
-  assert.equal(reply.data.fileName, "Exo Labs");
+  assert.equal(reply.data.fileName, "Acme Labs");
   assert.equal(reply.data.currentPage.name, "Page 1");
   assert.ok(Array.isArray(reply.data.pages));
 });
@@ -84,7 +84,7 @@ test("extract_design_system succeeds", async () => {
   const reply = await ask(figma, "extract_design_system", {});
   assert.equal(reply.ok, true, `extract_design_system failed: ${reply.error ?? ""}`);
   const ds = reply.data;
-  assert.equal(ds.fileName, "Exo Labs");
+  assert.equal(ds.fileName, "Acme Labs");
   assert.ok(ds.nodesScanned > 0);
   assert.ok(ds.colors.length > 0, "palette should not be empty");
   assert.ok(ds.radii.length > 0, "radii should be observed");
@@ -137,7 +137,7 @@ test("collect_metrics reports a helpful error for a missing node", async () => {
 test("figma_status succeeds", async () => {
   const reply = await ask(figma, "figma_status", {});
   assert.equal(reply.ok, true);
-  assert.equal(reply.data.fileName, "Exo Labs");
+  assert.equal(reply.data.fileName, "Acme Labs");
   assert.equal(reply.data.selectionCount, 1);
 });
 
@@ -409,7 +409,7 @@ test("the panel receives a summary on request", async () => {
 
   assert.ok(summary, "panel-summary should be posted");
   const s = summary.summary;
-  assert.equal(s.fileName, "Exo Labs");
+  assert.equal(s.fileName, "Acme Labs");
   assert.equal(s.pageName, "Page 1");
   assert.equal(s.selectionCount, 1);
   assert.equal(s.selection[0].name, "Dashboard");
@@ -738,7 +738,7 @@ test("createSlide builds a real 1920x1080 slide in Slides mode", async () => {
         background: "#111111",
         notes: "Say the thing.",
       },
-      { type: "createText", parent: "s1", content: "EXO", fontSize: 120, weight: 700 },
+      { type: "createText", parent: "s1", content: "Acme", fontSize: 120, weight: 700 },
     ],
   });
 
@@ -1051,7 +1051,7 @@ test("bindVariable resolves collection/name references", async () => {
   const { figma: f } = loadPlugin();
   const created = await ask(f, "create_design", {
     operations: [
-      { type: "createVariable", name: "bg", variableType: "color", collection: "exo", values: { default: "#111111" } },
+      { type: "createVariable", name: "bg", variableType: "color", collection: "core", values: { default: "#111111" } },
       { type: "createFrame", id: "panel", width: 200, height: 100 },
     ],
   });
@@ -1064,7 +1064,7 @@ test("bindVariable resolves collection/name references", async () => {
   // addresses the real Figma id - which is also the honest way to use it.
   const panelId = created.data.createdNodes.find((n) => n.temporaryId === "panel").figmaNodeId;
   const bound = await ask(f, "create_design", {
-    operations: [{ type: "bindVariable", target: panelId, field: "fills", variable: "exo/bg" }],
+    operations: [{ type: "bindVariable", target: panelId, field: "fills", variable: "core/bg" }],
   });
   assert.equal(bound.data.status, "success", `bind failed: ${JSON.stringify(bound.data.error ?? {})}`);
 
@@ -1212,7 +1212,7 @@ test("list_variables reports names with resolved default values", async () => {
   const { figma: f } = loadPlugin();
   await ask(f, "create_design", {
     operations: [
-      { type: "createVariable", name: "surface", variableType: "color", collection: "exo", values: { default: "#FFFDF9" } },
+      { type: "createVariable", name: "surface", variableType: "color", collection: "core", values: { default: "#FFFDF9" } },
       { type: "createVariable", name: "gap", variableType: "number", values: { default: 24 } },
     ],
   });
@@ -1221,7 +1221,7 @@ test("list_variables reports names with resolved default values", async () => {
   assert.equal(reply.ok, true);
   const byName = Object.fromEntries(reply.data.variables.map((v) => [v.name, v]));
   assert.equal(byName.surface.value, "#FFFDF9");
-  assert.equal(byName.surface.collection, "exo");
+  assert.equal(byName.surface.collection, "core");
   assert.equal(byName.gap.value, 24);
 });
 
@@ -1476,7 +1476,7 @@ test("getFileInfo reports robust file metadata", async () => {
   const { figma: f } = loadPlugin();
   const info = await ask(f, "native_design", { action: "getFileInfo" });
   assert.equal(info.ok, true, info.error);
-  assert.equal(info.data.fileName, "Exo Labs");
+  assert.equal(info.data.fileName, "Acme Labs");
   assert.ok(Array.isArray(info.data.pages));
   assert.equal(typeof info.data.counts.variables, "number");
   assert.ok(Array.isArray(info.data.libraryCollections));

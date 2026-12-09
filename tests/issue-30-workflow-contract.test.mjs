@@ -389,7 +389,7 @@ test("the ledger records the planId the build inherited", async () => {
   resetPlanRegistry();
 });
 
-test("a capability-claim build is refused at the gate when no marker the screen carries walks it back", async () => {
+test("with no capability registry configured, claim integrity reports NOT EVALUATED and does not refuse the build", async () => {
   const ledger = fakeLedger();
   const session = fakeSession();
   const out = await runRuntimeTool(session, {
@@ -400,10 +400,11 @@ test("a capability-claim build is refused at the gate when no marker the screen 
       content: [{ fn: "text", id: "t1", parent: "r1", args: { text: "Full SSO available now", role: "title" } }],
     },
   }, fakeRegistry(session, ledger));
-  assert.equal(out.status, "refused");
-  assert.equal(out.refusedBy, "capability-truth");
-  assert.ok(out.problems.some((p) => /SSO/i.test(p)), "the refusal names the claim");
-  assert.equal(session.seen.some((s) => s.tool === "create_design"), false, "no mutating request reached Figma");
+  // No product's claim registry ships in this build, so there is no borrowed
+  // claim list to refuse against: the stage says NOT EVALUATED instead of
+  // silently passing or refusing on another product's behalf.
+  assert.equal(out.capabilityTruth?.verdict, "NOT EVALUATED");
+  assert.notEqual(out.status, "refused");
 });
 
 test("renders are counted, so 'are builds followed by a render?' is a measurable question", () => {

@@ -64,7 +64,7 @@ function metrics(nodes) {
 
 test("canonical contracts validate and reject garbage", () => {
   const brief = DesignBriefSchema.safeParse({
-    id: "b1", name: "Topology review", product: "EXO",
+    id: "b1", name: "Topology review", product: "Acme",
     goal: "Find what needs attention", primaryDecision: "Which device needs attention first?",
   });
   assert.equal(brief.success, true);
@@ -88,7 +88,7 @@ test("canonical contracts validate and reject garbage", () => {
   assert.equal(trace.success, true);
   assert.equal(RepairTraceSchema.safeParse({ id: "r1", findingIds: [], outcome: "resolved" }).success, false);
 
-  const live = LiveBenchmarkCaseSchema.safeParse({ caseId: "exo-compute-topology" });
+  const live = LiveBenchmarkCaseSchema.safeParse({ caseId: "compute-topology" });
   assert.equal(live.success, true);
 });
 
@@ -260,12 +260,12 @@ test("benchmark weights sum to 100 and critical failures override", () => {
   assert.equal(liveSum, 100);
   assert.deepEqual(Object.keys(SCORECARD_DOCS).sort(), ["consistency", "gate", "live", "offline", "program"]);
   const perfect = scoreBenchmark({
-    caseId: "exo-compute-topology",
+    caseId: "compute-topology",
     dimensions: { hierarchy: 10, composition: 10, productSpecificity: 10, typography: 10, spacingRhythm: 10, relationshipClarity: 10, density: 10, nativeQuality: 10, distinctiveness: 10, readability: 10 },
   });
   assert.equal(perfect.total, 100);
   const liveFail = scoreLiveBenchmark({
-    caseId: "exo-compute-topology",
+    caseId: "compute-topology",
     dimensions: { compositionHierarchy: 10, visualIdentity: 10, typography: 10, geometry: 10, detailCraft: 10, briefFidelity: 10 },
     criticalFailure: true,
   });
@@ -342,7 +342,7 @@ test("seven regions fragmenting the canvas fail density loudly", async () => {
 /* Planner brief battery (quality-reliability P2)                               */
 /* -------------------------------------------------------------------------- */
 
-test("planner: exact EXO Compute Fabric task inspects a topology, not a dashboard", () => {
+test("planner: exact Acme Compute Fabric task inspects a topology, not a dashboard", () => {
   const plan = planScreen({
     primaryDecision: "Drain node-02 and rebalance, or let the workload ride?",
     goal: "Locate the inference bottleneck across the device fabric and decide whether to intervene.",
@@ -386,7 +386,7 @@ test("planner: unrelated spatial work falls back explicitly, never silently", ()
   });
   assert.equal(plan.derivation?.strategy, "shell-fallback");
   assert.ok((plan.derivation?.note ?? "").length > 20, "fallback names its reason instead of guessing a domain");
-  assert.ok(!/topology|device.*health|gpu/i.test(plan.derivation?.pattern ?? ""), "no EXO topology leakage");
+  assert.ok(!/topology|device.*health|gpu/i.test(plan.derivation?.pattern ?? ""), "no product topology leakage");
 });
 
 test("planner: generic dashboard brief is the negative control downstream", () => {

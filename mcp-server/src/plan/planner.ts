@@ -113,7 +113,7 @@ export interface ScreenIntent {
   /**
    * The resolved product profile for this project (GitHub issue #27), passed
    * in by the tools layer after profile resolution — the planner itself never
-   * resolves one. `product` names the active profile ("exo"); its absence
+   * resolves one. `product` names the active profile; its absence
    * means a general, domain-neutral plan: no product archetype inference, no
    * product lifecycle states, no product-specific placement truth and no
    * product rule previews are allowed to enter.
@@ -271,8 +271,8 @@ const SHELLS: Record<DecisionKind, (intent: ScreenIntent) => PlannedRegion[]> = 
   /* Launching something onto infrastructure: the candidates compare in rows, and
      the inspector carries the placement decision — where the thing should run,
      required vs available capacity, and the fit verdict. When the active
-     project profile STATES a placement truth (EXO: placement is recommended
-     automatically, never dragged by hand), that truth is claimed; a general
+     project profile STATES a placement truth (for example: placement is
+     recommended automatically, never dragged by hand), that truth is claimed; a general
      project's deployment screen states it neutrally instead, because "the
      system decides for you" is one product's truth, not the decision's. The
      launch action itself arrives as an action region when the caller names it
@@ -432,7 +432,7 @@ function surfaceTemplateName(surface: ProductSurface): string {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Named EXO screens with their product objective, decision, information
+ * Named screens with their objective, decision, information
  * priority and anti-patterns.
  *
  * Archetypes answer "which known screen is this" before planning starts, so a
@@ -462,7 +462,7 @@ export const SCREEN_ARCHETYPES: ScreenArchetype[] = [
   { name: "performance", objective: "Compare throughput over time", decision: "is this regressing", kind: "compare", template: "list-detail", priority: ["overlaid traces", "baseline", "regression callout"], antiPatterns: ["single numbers without history"] },
   { name: "activity", objective: "Review what happened", decision: "what needs follow-up", kind: "explore", template: "list-detail", priority: ["filters", "dense event rows", "detail"], antiPatterns: ["undifferentiated logs"] },
   { name: "integration", objective: "Connect an external provider", decision: "configure this provider", kind: "integration", template: "integration", priority: ["provider list with state", "endpoint detail", "credentials"], antiPatterns: ["generic settings forms", "bespoke nouns"] },
-  { name: "api", objective: "Use EXO programmatically", decision: "copy the right call", kind: "explore", template: "list-detail", priority: ["endpoint list", "code sample", "auth state"], antiPatterns: ["prose documentation pages"] },
+  { name: "api", objective: "Use the product programmatically", decision: "copy the right call", kind: "explore", template: "list-detail", priority: ["endpoint list", "code sample", "auth state"], antiPatterns: ["prose documentation pages"] },
   { name: "fleet", objective: "Manage many machines", decision: "act on a subset", kind: "explore", template: "list-detail", priority: ["filters", "bulk selection", "group actions"], antiPatterns: ["one screen per machine"] },
   { name: "site", objective: "Understand one location", decision: "is this site healthy", kind: "inspect", template: "model-analysis", priority: ["site subject", "device roster", "alerts"], antiPatterns: ["fleet views scoped by accident"] },
   { name: "pool", objective: "Manage a resource pool", decision: "rebalance or hold", kind: "monitor", template: "telemetry", priority: ["capacity signal", "member list", "rebalance action"], antiPatterns: ["tables without totals"] },
@@ -483,7 +483,8 @@ export function archetypeFor(name: string): ScreenArchetype | undefined {
  * one. Deliberately narrow: it fires only for the `deploy` kind, which no
  * existing classification produces, and ONLY while a profile that declares
  * archetype inference is active (GitHub issue #27) — a product's known-screen
- * inference must not apply to a general project's plan. Under the exo profile
+ * inference must not apply to a general project's plan. Under a profile that
+ * declares it,
  * a deployment decision about models is the model-fit screen (its priorities —
  * fit verdict, requires-vs-available, recommended config, run action — are
  * exactly what the plan must carry); one about the cluster or fleet itself is
@@ -920,7 +921,7 @@ export interface ArtDirection {
   compositionPrinciples: string[];
   /** Visual patterns this screen should actively reject. */
   avoid: string[];
-  /** States this screen must draw, including EXO runtime states where relevant. */
+  /** States this screen must draw, including profile runtime states where relevant. */
   interactionStates: string[];
   /** What could still go wrong, cheapest to hear now. */
   designRisks: string[];
@@ -1652,7 +1653,7 @@ function compositionPrinciples(kind: DecisionKind, product?: string): string[] {
   };
   const principles = map[kind];
   // A product profile contributes its own placement claim (issue #27): the
-  // EXO fleet vocabulary above is an ordinary profile statement, active only
+  // The fleet vocabulary above is an ordinary profile statement, active only
   // under that product's projects.
   const spec = profileForProduct(product);
   const placementClaim = spec?.placementTruth;
@@ -1857,7 +1858,7 @@ function previewRules(regions: PlannedRegion[], intent: ScreenIntent): Array<{ r
   /**
    * Product rules are checked ONLY against the rules the active project
    * profile resolved (GitHub issue #27) — never against a hard-coded global
-   * set. A metric-led screen under the exo profile previews the metric-wall
+   * set. A metric-led screen under a profile previews the metric-wall
    * truth it declares; the same screen on a general project previews nothing
    * product-specific (the always-on generic-plan audit still runs).
    */

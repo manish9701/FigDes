@@ -55,9 +55,7 @@ const LITE_TOOLSET = (process.env.FIGDES_TOOLSET ?? "").trim().toLowerCase() ===
  * Legacy bare names remapped to their current tool. Kept so an old client (or
  * a remembered call) does not fail with "Unknown tool" after a rename.
  */
-const LEGACY_TOOL_ALIASES: Record<string, string> = {
-  seed_exo_system: "seed_design_system",
-};
+const LEGACY_TOOL_ALIASES: Record<string, string> = {};
 
 export function normalizeAliasedToolCall(parsed: unknown): void {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return;
@@ -142,9 +140,9 @@ const INSTRUCTIONS = [
   "    this project should look. Record a note only when the user states a preference or confirms",
   "    a direction, never on your own initiative - a memory full of your own guesses stops being",
   "    trusted. Recording the same id again corrects the note.",
-  "14. Run design_guard before you call a screen done. It checks the design against the project's",
-  "    product truths (devices auto-discover, placement is automatic, chat is not primary, no generic",
-  "    SaaS card walls) and returns PASS / WARNING / FAIL with measured evidence. Pass the program",
+  "14. Run design_guard before you call a screen done. It checks the design against the core",
+  "    design truths plus any rules recorded for this project, and returns PASS / WARNING / FAIL",
+  "    with measured evidence. Pass the program",
   "    to check before building, or inspect:true to check what is in the file. Fix every FAIL.",
   "    Then call critique_visual on the rendered/program result. Its qualityGate is authoritative for visual completion: FAIL means repair, REVIEW means do not call it done yet, and PASS is required for composition-led work.",
   "    Score with score_design too: a weak spot below 6 is a fix list. Refine with refine_screen,",
@@ -178,7 +176,7 @@ const INSTRUCTIONS = [
   "",
   "Tokens: declare design tokens as variable / paintStyle / textStyle primitives instead of",
   "   hardcoding hex values and pixel sizes. Run seed_design_system once per file, then write",
-  "   fills and strokes as token names (exo/surface) - the compiler binds them automatically.",
+  "   fills and strokes as token names (color/surface) - the compiler binds them automatically.",
   "   They are created once and reused, which is what",
   "   makes a global refinement a single edit later rather than a sweep over the file.",
   "",

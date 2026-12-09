@@ -84,7 +84,7 @@ export function loadMemory(key: string): { memory: ProjectMemory; problem?: stri
    * project key itself names a known product (GitHub issue #27). Seeding one
    * product's truths into every unrelated project was the cross-project leak
    * the profile boundary exists to prevent: "acme-landing" must not open with
-   * EXO's rules, and an unowned project must not open with any of them.
+   * another product's rules, and an unowned project must not open with any of them.
    */
   const fresh = (): ProjectMemory => ({
     version: 1,

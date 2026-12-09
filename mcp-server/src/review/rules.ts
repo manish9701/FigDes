@@ -30,16 +30,28 @@ const DECORATIVE = /^(LINE|VECTOR|ELLIPSE|POLYGON|STAR)$/;
 
 export type RuleSet = "review" | "audit";
 
+/**
+ * Where the design will run, which decides the tap-target floor.
+ *
+ * Touch has one floor (44px). Desktop/web follows WCAG 2.2 AA at 24px and
+ * treats 44 as a comfortable recommendation.
+ */
+export type TargetPlatform = "desktop" | "touch";
+
 interface Ctx {
   byId: Map<string, NodeMetrics>;
   childrenOf: Map<string, NodeMetrics[]>;
   baseSpacing: number;
   dominantRadius: number | null;
+  /** Defaults to "desktop" when the caller says nothing. */
+  platform: TargetPlatform;
 }
 
 export interface RuleOptions {
   /** Report scan metadata for the caller. */
   scan?: { pageLoads: number; pagesCached: boolean };
+  /** Target platform for size-based rules. Default "desktop". */
+  platform?: TargetPlatform;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -147,7 +159,7 @@ export function evaluatedRuleNames(ruleset: RuleSet): string[] {
   return (ruleset === "audit" ? AUDIT_RULES : REVIEW_RULES).map((r) => r.name);
 }
 
-export function runRules(metrics: MetricsReport, ruleset: RuleSet): Finding[] {
+export function runRules(metrics: MetricsReport, ruleset: RuleSet, options: RuleOptions = {}): Finding[] {
   const nodes = metrics.nodes.filter((n) => n.visible);
   if (nodes.length === 0) return [];
 
@@ -181,6 +193,9 @@ export function runRules(metrics: MetricsReport, ruleset: RuleSet): Finding[] {
       ...nodes.flatMap((n) => (n.padding ? [n.padding.top, n.padding.left] : [])),
     ]),
     dominantRadius: dominant(nodes.flatMap((n) => (typeof n.radius === "number" && n.radius > 0 ? [n.radius] : []))),
+    // Desktop is the default because most Figma work is a web/desktop surface;
+    // a touch target has to say so explicitly.
+    platform: options.platform ?? "desktop",
   };
 
   const rules = ruleset === "audit" ? AUDIT_RULES : REVIEW_RULES;
@@ -835,30 +850,59 @@ function unnamedFrameChildren(n: NodeMetrics, c: Ctx): Finding[] {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Under 44x44. "Looks interactive" is inferred from the name, hence medium.
+ * Below the platform's tap-target floor. "Looks interactive" is inferred from
+ * the name, hence medium at most.
+ *
+ * The floor is platform-aware (D3): touch needs 44x44, while desktop/web only
+ * requires WCAG 2.2 AA's 24x24 and treats 44 as a recommendation. A control
+ * between 24 and 44 on desktop is an advisory, not a defect; below 24 it is a
+ * real finding on every platform.
  *
  * Static text is never a tap target by itself (handoff §6): a connector label
  * named "link …" or ordinary text is not a control. Semantic role/state
  * decides — a bare TEXT node has neither, so it is skipped like GROUP.
  */
-function tinyTapTarget(n: NodeMetrics): Finding[] {
+function tinyTapTarget(n: NodeMetrics, c: Ctx): Finding[] {
   if (!INTERACTIVE.test(n.name)) return [];
   if (DECORATIVE.test(n.type) || n.type === "GROUP" || n.type === "TEXT") return [];
   // A rule is not a control, and a rule cannot have a too-small tap target:
   // it has no target at all.
   if (isRuleLike(n)) return [];
-  if (n.w >= 44 && n.h >= 44) return [];
+
+  const platform = c.platform;
+  const smallest = Math.min(n.w, n.h);
+  // Touch has a single floor. Desktop has a floor (AA) and a recommendation.
+  const floor = platform === "touch" ? 44 : 24;
+  const recommended = 44;
+  if (smallest >= recommended) return [];
+
+  const underFloor = smallest < floor;
+  const floorSource = platform === "touch" ? "touch platform minimum" : "WCAG 2.2 AA 2.5.8";
+  if (!underFloor) {
+    // 24..43 on desktop: passes AA, misses the comfortable size. Advisory only.
+    return [
+      {
+        rule: "tap-target-size",
+        confidence: "low",
+        severity: "minor",
+        title: `"${n.name}" reads as interactive and measures ${n.w}x${n.h}: above the ${floor}px ${platform} floor but under the ${recommended}px recommendation`,
+        evidence: { width: n.w, height: n.h, floor, recommended, platform, floorSource, nodeType: n.type },
+        nodeIds: [n.id],
+        guidance: `It clears the ${floor}px minimum. Grow the hit area to ${recommended}x${recommended} where spacing allows, or wrap the visual in an invisible frame so the target is comfortable without changing the appearance.`,
+      },
+    ];
+  }
 
   return [
     {
       rule: "tap-target-size",
       confidence: "medium",
       severity: "serious",
-      title: `"${n.name}" reads as interactive but measures only ${n.w}x${n.h}`,
-      evidence: { width: n.w, height: n.h, recommended: 44, nodeType: n.type },
+      title: `"${n.name}" reads as interactive but measures only ${n.w}x${n.h}, below the ${floor}px ${platform} floor`,
+      evidence: { width: n.w, height: n.h, floor, recommended, platform, floorSource, nodeType: n.type },
       nodeIds: [n.id],
       guidance:
-        "Grow the hit area to at least 44x44, or wrap the visual in an invisible 44x44 frame so the target is large without changing the appearance.",
+        `Grow the hit area to at least ${floor}x${floor} for ${platform}, or wrap the visual in an invisible frame so the target is large without changing the appearance.`,
     },
   ];
 }

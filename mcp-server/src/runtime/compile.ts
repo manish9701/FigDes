@@ -453,7 +453,7 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
        * qualify, so Figma's layout moves nothing the server did not predict.
        */
       const wantsAutoLayout = (region as { autoLayout?: string }).autoLayout;
-      const wantsAnyAutoLayout = wantsAutoLayout === "vertical" || wantsAutoLayout === "horizontal";
+      const wantsAnyAutoLayout = wantsAutoLayout === "vertical" || wantsAutoLayout === "horizontal" || wantsAutoLayout === "wrap";
       const flowRegion = region.layout === "flow";
       const isMeasuredText = (c: ContentSpec): boolean =>
         c.kind === "text" && (textMetrics?.get(c.id)?.height ?? 0) > 0;
@@ -483,8 +483,14 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
       }
       if (autoLayout) {
         // The flow placement must resolve the same arrangement Figma will:
-        // one column for a stack, one row (one column per child) for a row.
-        region.columns = wantsAutoLayout === "horizontal" ? Math.max(1, children.length) : 1;
+        // one column for a stack, one row (one column per child) for a row, and
+        // for a wrapping row the count Figma would actually fit across.
+        region.columns =
+          wantsAutoLayout === "wrap"
+            ? wrapColumns({ region, children, grid: canvas.grid, typeScale, look, textMetrics })
+            : wantsAutoLayout === "horizontal"
+              ? Math.max(1, children.length)
+              : 1;
         // Every measured text child in this region is now laid out by Figma
         // itself rather than by the estimate path — counted so the payload says
         // how much of the layout stands on measurements.
@@ -502,11 +508,11 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
           y: region.y,
           width: Math.max(1, Math.round(region.w)),
           height: Math.max(1, Math.round(region.h)),
-          fill: region.fill !== undefined ? resolveToken(region.fill) : [],
+          fill: regionFill(region),
           ...(region.radius !== undefined ? { cornerRadius: region.radius } : {}),
           ...(autoLayout
             ? {
-                layoutMode: wantsAutoLayout === "horizontal" ? "HORIZONTAL" : "VERTICAL",
+                layoutMode: wantsAutoLayout === "vertical" ? "VERTICAL" : "HORIZONTAL",
                 itemSpacing: region.gap ?? canvas.grid,
                 padding: normalizePadding(region.padding, canvas.grid),
                 primaryAxisAlignItems: "MIN",
@@ -515,21 +521,25 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
             : {}),
         }),
       );
+      if (region.gradient !== undefined) {
+        violations.push({
+          rule: "gradient",
+          message: `Region '${region.id}' asked for a gradient fill, but the operation schema only carries solid paints, so it was drawn as the gradient's first stop '${region.gradient.from}'.`,
+        });
+      }
+      // A wrapping auto-layout row: createFrame carries the layout mode, but the
+      // wrap flag lives on setAutoLayout (CreateFrameOp has no layoutWrap field).
+      if (autoLayout && wantsAutoLayout === "wrap") {
+        operations.push(op({ type: "setAutoLayout", target: region.id, mode: "HORIZONTAL", layoutWrap: "WRAP" }));
+      }
       // Elevation is depth you can see: a soft shadow on the region frame.
       // Kept subtle by construction (12px blur per level, low opacity) because
-      // the identity forbids heavy shadow texture.
-      if (region.elevation > 0) {
-        operations.push(
-          op({
-            type: "setEffect",
-            target: region.id,
-            effect: "drop-shadow",
-            offsetY: 4 * region.elevation,
-            radius: 12 * region.elevation,
-            opacity: 0.12,
-          }),
-        );
-      }
+      // the identity forbids heavy shadow texture. An explicit `shadow` argument
+      // wins over the elevation default; `none` suppresses both.
+      const regionShadow = shadowOp(region.id, region.shadow, region.elevation);
+      if (regionShadow) operations.push(regionShadow);
+      const regionBlur = blurOp(region.id, region.blur);
+      if (regionBlur) operations.push(regionBlur);
       // A declared columns grid gives the region an alignment structure
       // without hand-placed gutters. Hidden so renders stay clean; the
       // designer toggles visibility in Figma when constructing.
@@ -1911,6 +1921,104 @@ function textEmittedWidth(spec: Extract<ContentSpec, { kind: "text" }>, columnW:
   return Math.max(TEXT_MIN_WIDTH, Math.round(requested));
 }
 
+/**
+ * Named shadow depths for the `shadow` argument.
+ *
+ * Deliberately restrained: a small offset and a soft radius lift a card off its
+ * surface without turning into texture. The values match the elevation ramp's
+ * feel (4px/12px at level 1) so a named shadow and an elevation read as the
+ * same visual language rather than two unrelated ones.
+ */
+const NAMED_SHADOW: Record<"sm" | "md" | "lg", { offsetY: number; radius: number; opacity: number }> = {
+  sm: { offsetY: 2, radius: 4, opacity: 0.12 },
+  md: { offsetY: 4, radius: 12, opacity: 0.14 },
+  lg: { offsetY: 8, radius: 24, opacity: 0.16 },
+};
+
+/** The drop-shadow operation for a named shadow, or for elevation when none is named. */
+function shadowOp(target: string, shadow: string | undefined, elevation = 0): Operation | null {
+  if (shadow === "none") return null;
+  const level =
+    shadow === "sm" || shadow === "md" || shadow === "lg"
+      ? NAMED_SHADOW[shadow]
+      : elevation > 0
+        ? { offsetY: 4 * elevation, radius: 12 * elevation, opacity: 0.12 }
+        : null;
+  if (!level) return null;
+  return op({ type: "setEffect", target, effect: "drop-shadow", offsetY: level.offsetY, radius: level.radius, opacity: level.opacity });
+}
+
+/** The layer-blur operation, when a blur radius was asked for. */
+function blurOp(target: string, blur: number | undefined): Operation | null {
+  if (blur === undefined || blur <= 0) return null;
+  return op({ type: "setEffect", target, effect: "blur", radius: blur });
+}
+
+/**
+ * A region's fill.
+ *
+ * A gradient lowers to its first stop: the operation schema's paint vocabulary
+ * is solid-only, and silently drawing nothing would be worse than drawing the
+ * nearest honest colour. compileIR records the shortfall as a `gradient`
+ * violation beside this.
+ */
+function regionFill(region: ResolvedRegion): string | number | [] {
+  if (region.gradient !== undefined) return resolveToken(region.gradient.from);
+  return region.fill !== undefined ? resolveToken(region.fill) : [];
+}
+
+/**
+ * How many items a wrapping auto-layout row holds.
+ *
+ * Figma wraps on real child widths while the flow pack places into equal
+ * columns, so the count has to be one Figma would also produce. An explicit
+ * `columns` is the caller's contract and wins; otherwise the widest children
+ * are packed into the region's inner width and the answer is clamped to 2..4,
+ * so a wrap stays a wrap instead of collapsing into one row or a tall stack.
+ */
+function wrapColumns(args: {
+  region: ResolvedRegion;
+  children: ContentSpec[];
+  grid: number;
+  typeScale: number;
+  look: StyleLook;
+  textMetrics?: Map<string, { width: number; height: number }>;
+}): number {
+  const { region, children, grid, typeScale, look, textMetrics } = args;
+  if (children.length <= 1) return 1;
+  if (typeof region.columns === "number" && region.columns > 0) return Math.min(region.columns, children.length);
+
+  const pad = normalizePadding(region.padding, grid);
+  const innerW = Math.max(1, region.w - pad.left - pad.right);
+  const gap = region.gap ?? grid;
+  const widths = children.map((c) => {
+    if (c.kind === "text") {
+      const measured = textMetrics?.get(c.id);
+      if (measured !== undefined && measured.width > 0) return Math.max(TEXT_MIN_WIDTH, Math.round(Math.min(innerW, measured.width)));
+      const size = emittedFontSize((c.size ?? TYPE_SCALE[c.role]?.size ?? TYPE_SCALE.body!.size) * typeScale);
+      const natural = c.text.length * size * 0.55 + Math.max(0, c.letterSpacing ?? 0) * c.text.length;
+      return Math.max(TEXT_MIN_WIDTH, Math.round(Math.min(innerW, c.maxWidth ?? natural)));
+    }
+    if (c.kind === "instance") return Math.max(1, Math.round(c.width));
+    if (c.kind === "component") {
+      const hug = hugSize(c, grid, typeScale, look);
+      return Math.min(innerW, Math.max(1, hug?.w ?? grid * 16));
+    }
+    return Math.min(innerW, grid * 8);
+  });
+
+  const widest = [...widths].sort((a, b) => b - a);
+  let columns = Math.min(2, children.length);
+  for (let n = Math.min(4, children.length); n >= 2; n--) {
+    const needed = widest.slice(0, n).reduce((sum, w) => sum + w, 0) + gap * (n - 1);
+    if (needed <= innerW) {
+      columns = n;
+      break;
+    }
+  }
+  return Math.max(1, Math.min(columns, children.length));
+}
+
 function emitText(
   spec: Extract<ContentSpec, { kind: "text" }>,
   region: ResolvedRegion,
@@ -2014,6 +2122,19 @@ function emitGraphic(spec: Extract<ContentSpec, { kind: "shape" | "vector" }>, r
   // paths.
   box = { ...box, x: box.x - region.x, y: box.y - region.y };
 
+  // A gradient lowers to its first stop: the operation paint vocabulary is
+  // solid-only. The shortfall is reported, never silently swallowed.
+  const shapeFill = spec.kind === "shape" && spec.gradient !== undefined ? resolveToken(spec.gradient.from) : spec.fill !== undefined ? resolveToken(spec.fill) : undefined;
+  if (spec.kind === "shape" && spec.gradient !== undefined) {
+    violations.push({
+      rule: "gradient",
+      message:
+        spec.shape === "line"
+          ? `Shape '${spec.id}' is a line and has no fill area, so its gradient was ignored.`
+          : `Shape '${spec.id}' asked for a gradient fill, but the operation schema only carries solid paints, so it was drawn as the gradient's first stop '${spec.gradient.from}'.`,
+    });
+  }
+
   // Polygons and stars are computed, not hand-drawn: the path builders in
   // marks.ts own the vertex math, and the result flows through the same vector
   // pipeline as a hand-written path. The path is built in parent-local space to
@@ -2046,10 +2167,14 @@ function emitGraphic(spec: Extract<ContentSpec, { kind: "shape" | "vector" }>, r
         path: normalized.path,
         stroke: spec.stroke !== undefined ? resolveToken(spec.stroke) : "#111111",
         strokeWeight: spec.strokeWeight ?? 1.5,
-        fill: spec.fill !== undefined ? resolveToken(spec.fill) : [],
+        fill: shapeFill ?? [],
         ...(spec.opacity !== undefined ? { opacity: spec.opacity } : {}),
       }),
     );
+    const shadow = shadowOp(spec.id, spec.shadow);
+    if (shadow) operations.push(shadow);
+    const blur = blurOp(spec.id, spec.blur);
+    if (blur) operations.push(blur);
     return;
   }
 
@@ -2079,6 +2204,10 @@ function emitGraphic(spec: Extract<ContentSpec, { kind: "shape" | "vector" }>, r
         fill: [],
       }),
     );
+    const shadow = shadowOp(spec.id, spec.shadow);
+    if (shadow) operations.push(shadow);
+    const blur = blurOp(spec.id, spec.blur);
+    if (blur) operations.push(blur);
     return;
   }
 
@@ -2093,13 +2222,17 @@ function emitGraphic(spec: Extract<ContentSpec, { kind: "shape" | "vector" }>, r
         y: box.y,
         width: Math.max(1, Math.round(box.w)),
         height: Math.max(1, Math.round(box.h)),
-        ...(spec.fill !== undefined ? { fill: resolveToken(spec.fill) } : {}),
+        ...(shapeFill !== undefined ? { fill: shapeFill } : {}),
         ...(spec.stroke !== undefined ? { stroke: resolveToken(spec.stroke) } : {}),
         ...(spec.strokeWeight !== undefined ? { strokeWeight: spec.strokeWeight } : {}),
         ...(spec.radius !== undefined ? { cornerRadius: spec.radius } : {}),
         ...(spec.opacity !== undefined ? { opacity: spec.opacity } : {}),
       }),
     );
+    const shadow = shadowOp(spec.id, spec.shadow);
+    if (shadow) operations.push(shadow);
+    const blur = blurOp(spec.id, spec.blur);
+    if (blur) operations.push(blur);
     return;
   }
 
@@ -5518,7 +5651,7 @@ function redistributeBandSpace(args: {
     // runtime measures text between its two compile passes, and a request that
     // flips from declined to honoured between passes would otherwise move the
     // content twice — centred on the estimate, top-anchored once measured.
-    if (autoLayout.has(region.id) || (region as { autoLayout?: string }).autoLayout === "vertical" || (region as { autoLayout?: string }).autoLayout === "horizontal") {
+    if (autoLayout.has(region.id) || (region as { autoLayout?: string }).autoLayout === "vertical" || (region as { autoLayout?: string }).autoLayout === "horizontal" || (region as { autoLayout?: string }).autoLayout === "wrap") {
       out.notes.push(
         `band '${region.id}' asked for a native auto-layout container, so its children keep the stacking Figma owns.`,
       );

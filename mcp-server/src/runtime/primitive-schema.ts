@@ -111,8 +111,8 @@ const REGION_COMMON: ArgSpec[] = [
     name: "autoLayout",
     type: "enum",
     description:
-      "Make this region a native Figma auto-layout container ('vertical' stacks, 'horizontal' arranges in one row). The children are then laid out by Figma itself, so the region can be re-arranged by a designer without rewriting coordinates. Only honoured when every child has a known extent: fixed-extent components, instances with explicit extents, and text measured at its drawn width (the runtime measures text between its two compile passes). A region holding text with only estimated heights keeps absolute placement.",
-    values: ["vertical", "horizontal"],
+      "Make this region a native Figma auto-layout container ('vertical' stacks, 'horizontal' arranges in one row, 'wrap' is a horizontal row that wraps into further rows). The children are then laid out by Figma itself, so the region can be re-arranged by a designer without rewriting coordinates. Only honoured when every child has a known extent: fixed-extent components, instances with explicit extents, and text measured at its drawn width (the runtime measures text between its two compile passes). A region holding text with only estimated heights keeps absolute placement.",
+    values: ["vertical", "horizontal", "wrap"],
     example: '"vertical"',
   },
   {
@@ -123,6 +123,9 @@ const REGION_COMMON: ArgSpec[] = [
     values: ["allow", "clip", "forbid"],
     example: '"forbid"',
   },
+  structured("gradient", "object", "Linear gradient fill: { from, to, angle? }. When the paint path cannot carry a gradient the first stop is drawn and the shortfall is reported.", '{ "from": "#F7F5EF", "to": "#E8E6DF", "angle": 90 }'),
+  enumArg("shadow", "Drop-shadow depth.", ["none", "sm", "md", "lg"], '"md"'),
+  num("blur", "Layer blur radius in px.", "8"),
 ];
 
 /** Args every state-capable component accepts. */
@@ -191,6 +194,9 @@ export const PRIMITIVE_ARGUMENTS: Record<string, ArgSpec[]> = {
     colour,
     text("stroke", "Stroke colour.", '"#D9D8D0"'),
     num("strokeWeight", "Stroke width in px. A line draws at this height.", "1"),
+    structured("gradient", "object", "Linear gradient fill: { from, to, angle? }. When the paint path cannot carry a gradient the first stop is drawn and the shortfall is reported.", '{ "from": "#242521", "to": "#6F716A", "angle": 90 }'),
+    enumArg("shadow", "Drop-shadow depth.", ["none", "sm", "md", "lg"], '"sm"'),
+    num("blur", "Layer blur radius in px.", "4"),
     num("radius", "Corner radius for rect."),
     num("opacity", "Opacity 0-1."),
     num("sides", "Side count for polygon/star (3-24).", "6"),

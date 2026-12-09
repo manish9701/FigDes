@@ -38,6 +38,26 @@ export const TokenRefSchema = z.union([
 /* Regions                                                                     */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * A linear gradient fill.
+ *
+ * Stops are named by their two ends plus an angle, which is the vocabulary a
+ * designer uses ("warm to cool, top to bottom") rather than Figma's raw
+ * transform matrix. The runtime lowers it to a paint where the operation
+ * vocabulary can carry one; where it cannot, it draws the first stop and says so
+ * (see the `gradient` violation in compile.ts).
+ */
+export const GradientSchema = z
+  .object({
+    from: z.string().min(1).max(64).describe('Start colour, e.g. "#F7F5EF" or a variable name.'),
+    to: z.string().min(1).max(64).describe('End colour, e.g. "#E8E6DF" or a variable name.'),
+    /** Direction in degrees: 0 runs left→right, 90 top→bottom. */
+    angle: z.number().min(-360).max(360).optional(),
+  })
+  .strict();
+
+export type Gradient = z.infer<typeof GradientSchema>;
+
 export const RegionSchema = z
   .object({
     id: z.string().min(1).max(64),
@@ -95,13 +115,18 @@ export const RegionSchema = z
      *
      * When set, the region's children are stacked by Figma itself rather than
      * by absolute coordinates, so a designer can re-lay the region out in the
-     * file. The compiler only honours it when every child has a known extent:
+     * file. "wrap" is a horizontal row that wraps into further rows; the column
+     * count the flow placement uses is derived from the region width (or taken
+     * from `columns` when the caller stated one), so the server-side packing and
+     * Figma's own wrapping resolve the same arrangement.
+     *
+     * The compiler only honours it when every child has a known extent:
      * fixed or hugged components, instances with explicit extents, and text
      * measured at the width it will be drawn at. Text with only estimated
      * heights keeps absolute placement, because handing estimates to Figma's
      * own layout moves every sibling below them.
      */
-    autoLayout: z.enum(["vertical", "horizontal"]).optional(),
+    autoLayout: z.enum(["vertical", "horizontal", "wrap"]).optional(),
     /**
      * Whether this region's content is allowed to leave it.
      *
@@ -118,6 +143,12 @@ export const RegionSchema = z
      * everything else stays flat.
      */
     elevation: z.number().int().min(0).max(3).default(0),
+    /** Linear gradient fill. Drawn as its first stop when the paint path cannot carry a gradient. */
+    gradient: GradientSchema.optional(),
+    /** Named drop-shadow depth: none | sm | md | lg. Overrides `elevation` when present. */
+    shadow: z.enum(["none", "sm", "md", "lg"]).optional(),
+    /** Layer blur radius in px. */
+    blur: z.number().min(0).max(200).optional(),
     children: z.array(z.string().max(64)).default([]),
   })
   .strict();
@@ -172,6 +203,12 @@ export const ShapeSpecSchema = z
     fill: TokenRefSchema.optional(),
     stroke: TokenRefSchema.optional(),
     strokeWeight: z.number().min(0).max(64).optional(),
+    /** Linear gradient fill. Drawn as its first stop when the paint path cannot carry a gradient. */
+    gradient: GradientSchema.optional(),
+    /** Named drop-shadow depth: none | sm | md | lg. */
+    shadow: z.enum(["none", "sm", "md", "lg"]).optional(),
+    /** Layer blur radius in px. */
+    blur: z.number().min(0).max(200).optional(),
     radius: z.number().min(0).optional(),
     opacity: z.number().min(0).max(1).optional(),
     /**

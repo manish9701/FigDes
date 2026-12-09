@@ -380,11 +380,15 @@ function solid(color: string, opacity?: number): SolidPaint {
 }
 
 function toPaints(fill: unknown): readonly Paint[] {
-  if (fill === null) return [];
+  if (fill === null || fill === undefined) return [];
   if (typeof fill === "string") return [solid(fill)];
-  if (Array.isArray(fill)) return fill.map((f) => (typeof f === "string" ? solid(f) : solid(f.color, f.opacity)));
-  const o = fill as { color: string; opacity?: number };
-  return [solid(o.color, o.opacity)];
+  if (Array.isArray(fill)) return fill.flatMap((f) => toPaints(f));
+  const o = fill as { type?: unknown; color?: unknown; opacity?: unknown };
+  // A paint the caller already assembled (a gradient, an image fill) passes
+  // through untouched: Figma's Paint is the wire format, and reinterpreting a
+  // gradient as a solid would throw its stops away.
+  if (typeof o.type === "string") return [fill as Paint];
+  return [solid(String(o.color), typeof o.opacity === "number" ? o.opacity : undefined)];
 }
 
 /** True when a fill spec actually names at least one paint. */
@@ -392,7 +396,8 @@ function hasAnyPaint(fill: unknown): boolean {
   if (fill === null || fill === undefined) return false;
   if (typeof fill === "string") return fill.length > 0;
   if (Array.isArray(fill)) return fill.length > 0;
-  return typeof (fill as { color?: unknown }).color === "string";
+  const o = fill as { type?: unknown; color?: unknown };
+  return typeof o.type === "string" || typeof o.color === "string";
 }
 
 function four(value: Padding): [number, number, number, number] {
@@ -1202,6 +1207,11 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
       parent.appendChild(frame);
 
       if (op.layoutMode && op.layoutMode !== "NONE") frame.layoutMode = op.layoutMode;
+      // layoutWrap is a standard AutoLayoutMixin property but is not part of
+      // CreateFrameOp's published shape; read it through a cast so an operation
+      // that carries it (or a future schema that adds it) still lands.
+      const layoutWrap = (op as { layoutWrap?: "NO_WRAP" | "WRAP" }).layoutWrap;
+      if (layoutWrap !== undefined && "layoutWrap" in frame) frame.layoutWrap = layoutWrap;
       if (op.itemSpacing !== undefined) frame.itemSpacing = op.itemSpacing;
       if (op.padding !== undefined) {
         const [t, r, b, l] = four(op.padding);
@@ -1733,9 +1743,9 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
 
       const c = parseColor(op.color);
       const paint = { r: c.r, g: c.g, b: c.b, a: op.opacity };
-      const effect =
+      const effect: Effect =
         op.effect === "blur"
-          ? { type: "LAYER_BLUR", radius: op.radius, visible: true }
+          ? { type: "LAYER_BLUR", blurType: "NORMAL", radius: op.radius, visible: true }
           : {
               type: op.effect === "inner-shadow" ? "INNER_SHADOW" : "DROP_SHADOW",
               color: paint,
@@ -1746,7 +1756,13 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
               blendMode: "NORMAL",
             };
 
-      (target as SceneNode & { effects: unknown }).effects = [effect];
+      // Merge rather than replace: a node can carry a shadow and a blur at once
+      // (the compiler emits them as separate operations), and replacing the
+      // whole list made the second one erase the first. An effect of the same
+      // type is still replaced, so re-running an operation is idempotent.
+      const withEffects = target as SceneNode & { effects: readonly Effect[] };
+      const kept = (withEffects.effects ?? []).filter((e) => e.type !== effect.type);
+      withEffects.effects = [...kept, effect];
       return target.id;
     }
 

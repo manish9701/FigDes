@@ -30,7 +30,7 @@ import type { Region } from "../../../shared/ir";
 import type { ProductRule } from "../../../shared/memory";
 import { profileForProduct } from "../memory/profiles";
 import { bestPattern } from "../design/grammar/matcher";
-import { deriveRegions, classifyInformation, type Derivation } from "../design/composition/derive";
+import { deriveRegions, classifyInformation, inferProductSurface, type Derivation, type ProductSurface } from "../design/composition/derive";
 import { namesSpacingReason } from "../design/quality/type-criteria";
 import type { ComponentKnowledge } from "../design/system/component-intelligence";
 
@@ -374,6 +374,57 @@ export const SCREEN_TEMPLATES: ScreenTemplate[] = [
 /** Names the screen template for a decision kind. Every kind has exactly one. */
 export function templateFor(kind: DecisionKind): ScreenTemplate {
   return SCREEN_TEMPLATES.find((t) => t.kinds.includes(kind)) ?? SCREEN_TEMPLATES[2]!;
+}
+
+/**
+ * Whether the inferred surface genuinely wants a navigation rail.
+ *
+ * Only an app workspace earns one by default. A caller can still ask for one by
+ * naming navigation/sidebar/rail in the decision, goal or existing patterns: an
+ * explicit request wins over the surface default. No surface (`null`) keeps the
+ * historical decision-led behaviour.
+ */
+function surfaceWantsNavigation(surface: ProductSurface | null, intent: ScreenIntent): boolean {
+  if (surface === null) return true;
+  if (surface === "dashboard") return true;
+  const explicit = [intent.primaryDecision, intent.goal ?? "", ...(intent.existingPatterns ?? [])].join(" ");
+  return /\b(nav(?:igation)?|sidebar|side rail)\b/i.test(explicit);
+}
+
+/**
+ * Surfaces whose page structure is owned by the surface rather than the
+ * decision verb. Settings, onboarding and form pages read as one column;
+ * marketing and pricing keep their decision shell (only the rail is dropped),
+ * and dashboard/mobile are served by the existing decision and artefact paths.
+ * Instruments and relationship maps stay composition-led: a settings word in
+ * the brief does not turn a monitor into a form.
+ */
+function surfaceOwnsShell(surface: ProductSurface, kind: DecisionKind): boolean {
+  if (surface === "dashboard" || surface === "mobile" || surface === "pricing" || surface === "marketing") return false;
+  return !["deploy", "monitor", "topology"].includes(kind);
+}
+
+/**
+ * The single-column shell a content surface follows: a header and its sections,
+ * never nav + table + inspector. Configure keeps a preview beneath the controls,
+ * because a setting that cannot be seen taking effect is not honestly settable.
+ */
+function surfaceShell(surface: ProductSurface, kind: DecisionKind): PlannedRegion[] {
+  const regions: PlannedRegion[] = [
+    { id: "header", role: "header", composition: "editorial", width: "fill", height: 72, grow: 0, padding: 24, because: `the ${surface} page's title and orientation, stated once, with no app rail` },
+    { id: "form", role: "content", composition: "editorial", width: "fill", height: "fill", grow: 1, gap: 16, padding: 24, because: `the ${surface} sections, in one column so their order reads as a sequence` },
+  ];
+  if (kind === "configure") {
+    regions.push({ id: "preview", role: "secondary", composition: "canvas", width: "fill", height: 240, grow: 0, gap: 16, padding: 24, because: "the effect of a change, shown beneath the controls rather than folded into a second pane" });
+  }
+  return regions;
+}
+
+/** The template name a content surface promises, when it owns the shell. */
+function surfaceTemplateName(surface: ProductSurface): string {
+  if (surface === "onboarding") return "onboarding-flow";
+  if (surface === "form") return "form-single-column";
+  return "settings-sections";
 }
 
 /* -------------------------------------------------------------------------- */
@@ -757,6 +808,13 @@ export interface ScreenPlan {
   /** The named screen template this plan follows (spec §14). */
   template: ScreenTemplate;
   /**
+   * The product surface inferred from the decision, goal and artefact, with the
+   * words that produced it. Absent when nothing named a surface. It shapes the
+   * shell (a settings page is one content column, not an app shell) but the
+   * decision classification still shapes the content.
+   */
+  surface?: { type: ProductSurface; because: string };
+  /**
    * The artefact-led composition the plan follows, when the brief named an
    * artefact that owns one (issue #27). Absent for decision-led plans.
    */
@@ -888,6 +946,18 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
   const height = typeof intent.canvas?.height === "number" ? intent.canvas.height : (artefact?.canvas?.height ?? 900);
   const grid = typeof intent.canvas?.grid === "number" && intent.canvas.grid > 0 ? intent.canvas.grid : 8;
 
+  // The product surface is inferred from the words alongside the decision
+  // classification. It is not a replacement for the classification: "choose a
+  // privacy setting" still classifies as a selection, but the surface says this
+  // is a settings page, so the shell is one content column rather than a nav
+  // rail beside a comparison table and an inspector.
+  const surfaceInference = inferProductSurface({
+    primaryDecision: intent.primaryDecision,
+    ...(intent.goal !== undefined ? { goal: intent.goal } : {}),
+    ...(intent.artefact !== undefined ? { artefact: intent.artefact } : {}),
+  });
+  const surface = surfaceInference.surface;
+
   let decisionKind = classifyDecision(intent.primaryDecision);
 
   // Signal-heavy fallback: an 'inspect' verdict with no subject to inspect but
@@ -963,6 +1033,7 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
             ...(intent.existingPatterns !== undefined ? { existingPatterns: intent.existingPatterns } : {}),
             ...(patternForPlan ? { pattern: patternForPlan } : {}),
             ...(intent.components !== undefined ? { components: intent.components } : {}),
+            surface,
           });
     if (derived) {
       regions = derived.regions.map((r) => ({
@@ -994,6 +1065,39 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
             : "No classifiable information to derive from: kind shell used explicitly. Name the data you actually have for a task-derived composition.",
       };
       regionSource = "shell";
+    }
+  }
+
+  // Surface-driven shell: a settings, onboarding or form surface is a content
+  // page. The decision still classifies (and still shapes the content), but the
+  // shell is one column with a header and sections instead of a nav rail, a
+  // comparison table and an inspector. Only applied when the caller did not ask
+  // for navigation and the decision is not composition-led.
+  const wantsNav = surfaceWantsNavigation(surface, intent);
+  const surfaceShellRegions =
+    artefact === null && surface !== null && !wantsNav && surfaceOwnsShell(surface, decisionKind)
+      ? surfaceShell(surface, decisionKind)
+      : null;
+  if (surfaceShellRegions !== null && surface !== null) {
+    regions = surfaceShellRegions;
+    derivation.appliedGuidance.push(
+      `Product surface '${surface}' inferred (${surfaceInference.because}): the decision still classifies as '${decisionKind}', but the shell is a single content column, not nav + table + inspector.`,
+    );
+    derivation.note = `${derivation.note} Surface '${surface}': ${surfaceInference.because}.`;
+  }
+
+  // Navigation is optional. Only an app workspace keeps it by default; a
+  // settings, onboarding, marketing, pricing or form surface drops it unless
+  // the caller explicitly asked (see surfaceWantsNavigation). `deploy` keeps
+  // its shell untouched: the launch surface is an app workspace, and its
+  // region contract is structural.
+  if (!wantsNav && decisionKind !== "deploy") {
+    const hadNav = regions.some((r) => r.role === "navigation");
+    regions = regions.filter((r) => r.role !== "navigation");
+    if (hadNav) {
+      derivation.appliedGuidance.push(
+        `No navigation rail: '${surface ?? "the brief"}' is not an app workspace. Only a dashboard/workspace surface, or an explicit nav/sidebar request, plans one.`,
+      );
     }
   }
 
@@ -1114,7 +1218,7 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
   const passes = planPasses(intent, regions, composition);
 
   const artDirection = directArt(intent, decisionKind, boxes, regions, guardPreview, warnings);
-  const visualDirections = buildVisualDirections(decisionKind, composition, artDirection.focal?.id ?? null);
+  const visualDirections = buildVisualDirections(decisionKind, composition, artDirection.focal?.id ?? null, intent.audience);
   artDirection.visualDirections = visualDirections;
   const execution = executionProfile(decisionKind, composition);
 
@@ -1180,6 +1284,13 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
     ]),
   ];
 
+  const template: ScreenTemplate =
+    artefact !== null
+      ? { name: artefact.template, kinds: [], why: artefact.why }
+      : surfaceShellRegions !== null && surface !== null
+        ? { name: surfaceTemplateName(surface), kinds: [], why: `${surface} surface: ${surfaceInference.because}` }
+        : templateFor(decisionKind);
+
   return {
     intent: {
       ...(intent.goal !== undefined ? { goal: intent.goal } : {}),
@@ -1198,10 +1309,8 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
       ...(intent.artefact !== undefined ? { artefact: intent.artefact } : {}),
     },
     composition,
-    template:
-      artefact !== null
-        ? { name: artefact.template, kinds: [], why: artefact.why }
-        : templateFor(decisionKind),
+    template,
+    ...(surface !== null ? { surface: { type: surface, because: surfaceInference.because } } : {}),
     ...(artefact !== null ? { artefact: { type: String(intent.artefact), why: artefact.why } } : {}),
     profile: { product: intent.product ?? null, ruleCount: (intent.rules ?? []).length },
     ...(archetype !== undefined ? { archetype } : {}),
@@ -1454,6 +1563,7 @@ function buildVisualDirections(
   kind: DecisionKind,
   composition: Composition,
   focal: string | null,
+  audience?: ScreenIntent["audience"],
 ): Array<{ id: string; name: string; principle: string; geometry: string; surface: string; density: string; trade: string }> {
   const focalLabel = focal ?? "the primary surface";
   const base = {
@@ -1504,7 +1614,28 @@ function buildVisualDirections(
     base.editorial.principle = "Treat the subject as an editorial hero with a small amount of high-value evidence.";
     base.instrument.principle = "Treat the subject as a live technical object with diagnostic layers and state evidence.";
   }
-  return Object.values(base).map((d) => ({ ...d, principle: d.principle + " Focal: " + focalLabel + "." }));
+  // Order the three directions for the audience. All three always remain:
+  // ordering is emphasis, not exclusion. A general or leadership audience leads
+  // with the calm editorial read; developers, engineers and operators lead with
+  // the instrument, whose density is what they decide with.
+  const audienceLabel = audience ?? "general";
+  const calmFirst = audience === undefined || audience === "general" || audience === "leadership";
+  const order: Array<keyof typeof base> = calmFirst
+    ? ["editorial", "spatial", "instrument"]
+    : ["instrument", "spatial", "editorial"];
+  const lead = order[0];
+  return order.map((key) => {
+    const d = base[key];
+    return {
+      ...d,
+      principle:
+        d.principle +
+        " Focal: " + focalLabel + "." +
+        (key === lead
+          ? ` Leads for the ${audienceLabel} audience: ${calmFirst ? "calm editorial hierarchy before technical density" : "technical precision before editorial calm"}.`
+          : ""),
+    };
+  });
 }
 function compositionPrinciples(kind: DecisionKind, product?: string): string[] {
   const map: Record<DecisionKind, string[]> = {

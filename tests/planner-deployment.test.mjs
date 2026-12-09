@@ -40,19 +40,17 @@ test("the deployment decision gets the deployment-fit template and shell", () =>
   const plan = planScreen({
     primaryDecision: "Choose a model deployment that fits the discovered compute cluster.",
     availableInformation: ["candidate models", "cluster memory", "machine health"],
-    product: "exo",
   });
   assert.equal(plan.template.name, "deployment-fit");
   const ids = plan.regions.map((r) => r.id);
   assert.deepEqual(ids, ["nav", "header", "candidates", "placement"]);
 
-  // The automatic placement recommendation is stated in a region's reason,
-  // never left to be inferred.
+  // A general deployment states placement neutrally: what runs, required vs
+  // available, the fit verdict. No product's "automatic placement" story.
   const placement = plan.regions.find((r) => r.id === "placement");
-  assert.match(placement.because, /automatic placement/i);
-  assert.match(placement.because, /required vs available memory/i);
+  assert.match(placement.because, /required against what is available/i);
   assert.match(placement.because, /fit verdict/i);
-  assert.match(placement.because, /dragging shards by hand/i, "the shell states placement is recommended, never dragged");
+  assert.match(placement.because, /where it should run/i);
   for (const region of plan.regions) {
     assert.ok(region.because.length > 10, `'${region.id}' has no reason`);
   }
@@ -62,22 +60,24 @@ test("the deployment decision gets the deployment-fit template and shell", () =>
 /* Archetype priority becomes plan material                                    */
 /* -------------------------------------------------------------------------- */
 
-test("the deploy decision infers the model-fit archetype deterministically", () => {
-  const inferred = resolveArchetype("Choose a model deployment that fits the discovered compute cluster.", undefined, "exo");
-  assert.equal(inferred?.name, "model-fit");
-  assert.deepEqual(inferred, archetypeFor("model-fit"));
+test("archetypes are explicit now that no product profile is registered", () => {
+  // No product means no product-scoped inference: the decision alone cannot
+  // claim a product's known screen.
+  assert.equal(resolveArchetype("Choose a model deployment that fits the discovered compute cluster."), undefined);
+  assert.equal(resolveArchetype("select a model"), undefined);
 
-  // A deployment decision about the cluster itself is the deployment screen.
-  assert.equal(resolveArchetype("confirm the rollout to the cluster", undefined, "exo")?.name, "deployment");
-  // Non-deploy decisions infer nothing.
-  assert.equal(resolveArchetype("select a model", undefined, "exo"), undefined);
+  // An explicit archetype still resolves, and it wins over inference.
+  const explicit = resolveArchetype("Choose a model deployment that fits the discovered compute cluster.", "model-fit");
+  assert.equal(explicit?.name, "model-fit");
+  assert.deepEqual(explicit, archetypeFor("model-fit"));
+  assert.equal(resolveArchetype("confirm the rollout to the cluster", "deployment")?.name, "deployment");
 });
 
 test("model-fit priority items surface as required information", () => {
   const plan = planScreen({
     primaryDecision: "Choose a model deployment that fits the discovered compute cluster.",
     availableInformation: ["candidate models", "cluster memory"],
-    product: "exo",
+    archetype: "model-fit",
   });
   // Inferred archetype: the four model-fit priorities join the stated items.
   for (const priority of ["fit verdict", "requires vs available", "recommended config", "run action"]) {
@@ -111,24 +111,15 @@ test("buildPlan echoes the archetype and required information", () => {
 /* Runtime states                                                              */
 /* -------------------------------------------------------------------------- */
 
-test("deploy plans carry the deployment runtime states", () => {
-  const plan = planScreen({ primaryDecision: "Choose a model deployment that fits the discovered compute cluster.", product: "exo" });
+test("deploy plans carry the general deployment states", () => {
+  const plan = planScreen({ primaryDecision: "Choose a model deployment that fits the discovered compute cluster." });
   const states = plan.artDirection.interactionStates;
-  for (const state of [
-    "model downloading",
-    "model preparing",
-    "model fitting",
-    "model loading",
-    "device unavailable",
-    "cluster degraded",
-    "validating",
-    "ready to launch",
-    "selected",
-    "focused",
-    "empty",
-    "error",
-  ]) {
+  for (const state of ["validating", "ready to launch", "selected", "focused", "empty", "error"]) {
     assert.ok(states.includes(state), `'${state}' must be an interaction state for deploy`);
+  }
+  // No product's lifecycle vocabulary leaks into a general deploy plan.
+  for (const state of ["model downloading", "model fitting", "cluster degraded"]) {
+    assert.ok(!states.includes(state), `'${state}' is product-specific and must not appear`);
   }
 });
 
@@ -202,7 +193,8 @@ test("the exo-deployment-fit offline brief plans cleanly", () => {
     visualDirection: fixture.brief.visualDirection,
     states: fixture.brief.states,
     primaryAction: fixture.brief.primaryAction,
-    product: "exo",
+    // The archetype is explicit: no product profile is registered to infer it.
+    archetype: "model-fit",
   });
   assert.equal(plan.intent.decisionKind, "deploy");
 

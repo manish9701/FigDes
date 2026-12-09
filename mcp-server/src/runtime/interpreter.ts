@@ -27,6 +27,7 @@ import {
   ComponentSpecSchema,
   ConnectorSpecSchema,
   DesignIRSchema,
+  GradientSchema,
   InstanceSpecSchema,
   PaintStyleSpecSchema,
   ShapeSpecSchema,
@@ -198,6 +199,9 @@ const REGION_ARGS = new Set([
   "gridGutter",
   "autoLayout",
   "overflow",
+  "gradient",
+  "shadow",
+  "blur",
 ]);
 const CONTENT_ARGS = new Set([
   "text",
@@ -213,6 +217,9 @@ const CONTENT_ARGS = new Set([
   "textStyleId",
   "stroke",
   "strokeWeight",
+  "gradient",
+  "shadow",
+  "blur",
   "radius",
   "opacity",
   "shape",
@@ -847,6 +854,13 @@ const args = call.args as Record<string, unknown>;
       warnings.push(`Region '${id}' has grow: ${grow} but hugs on one axis; treating that axis as fill.`);
     }
 
+    const gradientArg = args.gradient !== undefined ? GradientSchema.safeParse(args.gradient) : null;
+    if (gradientArg && !gradientArg.success) {
+      warnings.push(`Region '${id}': 'gradient' ${gradientArg.error.issues[0]?.message ?? "is invalid"}; ignored.`);
+    }
+    const shadow =
+      args.shadow === "none" || args.shadow === "sm" || args.shadow === "md" || args.shadow === "lg" ? args.shadow : undefined;
+
 regions.push({
       id,
       role: coerceStatedRole(args.role) ?? coerceRole(call.fn),
@@ -868,8 +882,11 @@ regions.push({
       // A native auto-layout container. The compiler decides whether the
       // children are safe to hand to Figma's own layout (see compile.ts); the
       // request itself is carried here so the decision has something to act on.
-      ...(args.autoLayout === "vertical" ? { autoLayout: "vertical" as const } : {}),
+      ...(args.autoLayout === "vertical" || args.autoLayout === "horizontal" || args.autoLayout === "wrap" ? { autoLayout: args.autoLayout } : {}),
       elevation: 0,
+      ...(gradientArg?.success ? { gradient: gradientArg.data } : {}),
+      ...(shadow !== undefined ? { shadow } : {}),
+      ...(args.blur !== undefined ? { blur: coerceNumber(args.blur, 0, 0, 200) } : {}),
       children: [],
     });
   }
@@ -1163,6 +1180,9 @@ case "shape": {
           // the IR — dropping it here forced every line to a 1px hairline no
           // matter what was asked for.
           ...(args.strokeWeight !== undefined ? { strokeWeight: coerceNumber(args.strokeWeight, 1, 0, 64) } : {}),
+          ...(args.gradient !== undefined ? { gradient: args.gradient } : {}),
+          ...(args.shadow === "none" || args.shadow === "sm" || args.shadow === "md" || args.shadow === "lg" ? { shadow: args.shadow } : {}),
+          ...(args.blur !== undefined ? { blur: coerceNumber(args.blur, 0, 0, 200) } : {}),
           ...(args.radius !== undefined ? { radius: coerceNumber(args.radius, 0, 0, 200) } : {}),
           ...(args.opacity !== undefined ? { opacity: coerceNumber(args.opacity, 1, 0, 1) } : {}),
           ...(args.sides !== undefined ? { sides: Math.max(3, Math.min(24, Math.round(Number(args.sides) || 6))) } : {}),

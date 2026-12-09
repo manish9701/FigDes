@@ -407,7 +407,7 @@
         "interaction": "read the readouts that support the diagram",
         "why": "the readouts, summaries and activity that support the diagram without competing with it",
         "autoLayout": false,
-        "columns": 2
+        "columns": 1
       }
     ],
     "content": [
@@ -645,14 +645,14 @@
       "name": "recent deploys",
       "x": 24,
       "y": 24,
-      "width": 571
+      "width": 375
     },
     {
       "type": "createFrame",
       "id": "slot-5-cluster-health",
       "parent": "support",
       "name": "cluster health",
-      "x": 611,
+      "x": 415.33000000000004,
       "y": 24,
       "width": 99,
       "height": 22,

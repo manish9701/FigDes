@@ -1725,6 +1725,12 @@ export const FinalQaArgs = z
      * transaction the verdict certifies, and the caller may know it.
      */
     transactionId: z.string().max(200).optional(),
+    /**
+     * Where the design will run. Decides the tap-target floor (touch holds
+     * 44px, desktop/web only requires WCAG AA's 24px) and the keyboard check.
+     * Defaults to desktop.
+     */
+    platform: z.enum(["web", "desktop", "ios", "android"]).optional(),
   })
   .strict();
 
@@ -1797,6 +1803,11 @@ export function countStateSignals(operations: Array<Record<string, unknown>>): n
  */
 export async function finalQaTool(session: Session | null, rawArgs: unknown): Promise<unknown> {
   const args = FinalQaArgs.parse(rawArgs);
+  // One platform for both critics: the accessibility evaluator takes the
+  // declared platform, and the structural rules only distinguish touch from
+  // pointer (desktop/web both mean a 24px AA floor with a 44px recommendation).
+  const platform = args.platform ?? "desktop";
+  const rulePlatform = platform === "ios" || platform === "android" ? "touch" : "desktop";
   const items: ChecklistItem[] = [];
   /**
    * The §18 final gate's own report (issue #25), hoisted so the return value
@@ -1965,7 +1976,7 @@ export async function finalQaTool(session: Session | null, rawArgs: unknown): Pr
     let a11yItems: Array<{ area: ChecklistItem["area"]; check: string; pass: boolean | null; detail: string }> = [];
     if (liveMetrics !== null) {
       try {
-        const a11yInput = accessibilityInputFromMetrics(liveMetrics, liveMetrics.target ?? "live");
+        const a11yInput = accessibilityInputFromMetrics(liveMetrics, liveMetrics.target ?? "live", platform);
         const a11yReport = evaluateAccessibility(a11yInput);
         accessibility = { findings: a11yReport.findings.length, notChecked: [...a11yReport.notChecked, "keyboard/focus behaviour: not verifiable from a static Figma design", "screen-reader semantics: not verifiable from a static Figma design"] };
         a11yItems = [
@@ -2057,7 +2068,7 @@ export async function finalQaTool(session: Session | null, rawArgs: unknown): Pr
     // Issue #26 (GitHub): measured and rendered once above, consumed here —
     // the old code collected metrics and rendered a second time, paying two
     // extra round trips and leaving the evidence unbound.
-    const reviewFindings = liveMetrics !== null ? runRules(liveMetrics, "review") : [];
+    const reviewFindings = liveMetrics !== null ? runRules(liveMetrics, "review", { platform: rulePlatform }) : [];
     const high = reviewFindings.filter((f) => f.confidence === "high");
     const cardWall = reviewFindings.some((f) => f.rule === "card-wall");
     items.push(

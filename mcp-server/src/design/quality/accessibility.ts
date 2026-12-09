@@ -12,7 +12,7 @@
  * this module never reports a conformance verdict — only findings and coverage.
  */
 import { makeFinding, type DesignFinding } from "./finding";
-import { evaluateTextContrast } from "../../../../shared/contrast";
+import { evaluateTextContrast, requiredRatio } from "../../../../shared/contrast";
 import type { MetricsReport, NodeMetrics } from "../../../../shared/protocol";
 
 /** WCAG AA for normal text. Large text (≥18pt / 24px bold) relaxes to 3:1. */
@@ -133,10 +133,6 @@ function ev(revisionId: string, reference: string, details: string) {
   return [{ type: "geometry" as const, revisionId, reference, details }];
 }
 
-function isLargeText(text: AccessibilityText): boolean {
-  return (text.size ?? 0) >= 24 || (text.isBold === true && (text.size ?? 0) >= 18.66);
-}
-
 export function evaluateAccessibility(input: AccessibilityInput): AccessibilityReport {
   const findings: DesignFinding[] = [];
   const checked: string[] = [];
@@ -151,7 +147,9 @@ export function evaluateAccessibility(input: AccessibilityInput): AccessibilityR
     checked.push("text-contrast");
     for (const text of input.texts) {
       if (typeof text.contrastRatio !== "number") continue;
-      const min = isLargeText(text) ? CONTRAST_MIN_LARGE : CONTRAST_MIN_NORMAL;
+      // One contrast authority (D3): the shared WCAG threshold decides large
+      // text, so this critic and review_design can never disagree about it.
+      const min = requiredRatio(text.size ?? 0, text.isBold === true);
       if (text.contrastRatio < min) {
         findings.push(
           makeFinding({
@@ -307,24 +305,30 @@ export function evaluateAccessibility(input: AccessibilityInput): AccessibilityR
     notChecked.push("target-size: no hit-target geometry supplied");
   } else {
     checked.push("target-size");
+    // The same platform split as the structural critic (D3): touch platforms
+    // hold the 44px floor, web/desktop only require WCAG's 24px and recommend
+    // 44. The evidence names which floor was applied.
+    const targetPlatform = input.platform ?? "web";
+    const touch = targetPlatform === "ios" || targetPlatform === "android";
+    const targetFloor = touch ? TARGET_RECOMMENDED_PX : TARGET_MIN_PX;
     for (const target of input.targets) {
       const smallest = Math.min(target.width, target.height);
-      if (smallest < TARGET_MIN_PX) {
+      if (smallest < targetFloor) {
         findings.push(
           makeFinding({
             ruleId: "a11y.target-too-small",
             category: "accessibility",
-            severity: smallest < TARGET_MIN_PX - 8 ? "high" : "medium",
+            severity: smallest < targetFloor - 8 ? "high" : "medium",
             confidence: 0.9,
-            summary: `Target "${target.label ?? target.id}" is ${Math.round(target.width)}×${Math.round(target.height)}, below ${TARGET_MIN_PX}px`,
-            rationale: `WCAG 2.2 requires a ${TARGET_MIN_PX}px minimum target. ${smallest.toFixed(0)}px forces precise aiming and excludes users with motor impairments.`,
-            evidence: ev(rev, target.id, `${Math.round(target.width)}x${Math.round(target.height)} min=${TARGET_MIN_PX}`),
+            summary: `Target "${target.label ?? target.id}" is ${Math.round(target.width)}×${Math.round(target.height)}, below the ${targetFloor}px floor for ${targetPlatform}`,
+            rationale: `${touch ? "Touch platforms require" : "WCAG 2.2 requires"} a ${targetFloor}px minimum target on ${targetPlatform}. ${smallest.toFixed(0)}px forces precise aiming and excludes users with motor impairments.`,
+            evidence: ev(rev, target.id, `${Math.round(target.width)}x${Math.round(target.height)} min=${targetFloor} platform=${targetPlatform}`),
             affectedNodeIds: [target.id],
-            suggestedFix: `Grow the hit area to at least ${TARGET_RECOMMENDED_PX}px (or ${TARGET_MIN_PX}px minimum) — padding, not a bigger visual box.`,
+            suggestedFix: `Grow the hit area to at least ${TARGET_RECOMMENDED_PX}px (the ${targetFloor}px floor is the minimum) — padding, not a bigger visual box.`,
             verification: "Confirm the interactive bounds in the built prototype.",
           }),
         );
-      } else if (smallest < TARGET_RECOMMENDED_PX) {
+      } else if (!touch && smallest < TARGET_RECOMMENDED_PX) {
         findings.push(
           makeFinding({
             ruleId: "a11y.target-under-recommended",
@@ -332,8 +336,8 @@ export function evaluateAccessibility(input: AccessibilityInput): AccessibilityR
             severity: "low",
             confidence: 0.7,
             summary: `Target "${target.label ?? target.id}" is ${Math.round(target.width)}×${Math.round(target.height)}, under the ${TARGET_RECOMMENDED_PX}px recommendation`,
-            rationale: "It clears the AA minimum but not the comfortable size for a dense control-heavy screen.",
-            evidence: ev(rev, target.id, `${Math.round(target.width)}x${Math.round(target.height)}`),
+            rationale: `It clears the ${TARGET_MIN_PX}px AA minimum on ${targetPlatform} but not the comfortable size for a dense control-heavy screen.`,
+            evidence: ev(rev, target.id, `${Math.round(target.width)}x${Math.round(target.height)} floor=${TARGET_MIN_PX} recommended=${TARGET_RECOMMENDED_PX} platform=${targetPlatform}`),
             affectedNodeIds: [target.id],
             suggestedFix: `Consider ${TARGET_RECOMMENDED_PX}px where spacing allows.`,
             verification: "Confirm the interactive bounds in the built prototype.",
@@ -490,6 +494,31 @@ const INTERACTIVE_NAME = /\b(button|btn|icon|tab|link|control|toggle|checkbox|ra
  */
 const STATE_WORD = /\b(offline|online|error|fail|pass|ready|queued|connected|disconnected|disabled|selected|success|warning)\b/i;
 
+/** Control kinds that are commonly labelled above or below themselves. */
+const TOGGLE_NAME = /toggle|switch|checkbox|radio/i;
+
+/**
+ * Whether a control carries a name, inside it or beside it.
+ *
+ * A direct child TEXT is the obvious case. But a toggle/switch/checkbox is
+ * usually labelled ABOVE or BELOW itself inside the same row component, so
+ * that label is a sibling, not a child. This mirrors the geometry rules.ts
+ * uses for the same problem: adjacent text within a short vertical distance
+ * names the control.
+ */
+function hasAccessibleName(n: NodeMetrics, nodes: readonly NodeMetrics[]): boolean {
+  if (nodes.some((s) => s.parentId === n.id && s.type === "TEXT" && (s.text?.content ?? "").trim().length > 0)) return true;
+  if (!TOGGLE_NAME.test(n.name ?? "") || !n.parentId) return false;
+
+  for (const s of nodes) {
+    if (s.id === n.id || s.parentId !== n.parentId) continue;
+    if (s.type !== "TEXT" || (s.text?.content ?? "").trim().length === 0) continue;
+    const verticalGap = Math.max(0, Math.max(n.y - (s.y + s.h), s.y - (n.y + n.h)));
+    if (verticalGap <= Math.max(n.h, s.h) * 1.5) return true;
+  }
+  return false;
+}
+
 /**
  * Builds the evaluator's input from the plugin's measured node tree.
  *
@@ -499,7 +528,7 @@ const STATE_WORD = /\b(offline|online|error|fail|pass|ready|queued|connected|dis
  * else is omitted on purpose, so the evaluator's `notChecked` list says what
  * could not be verified rather than silently evaluating nothing.
  */
-export function accessibilityInputFromMetrics(report: MetricsReport, revisionId: string): AccessibilityInput {
+export function accessibilityInputFromMetrics(report: MetricsReport, revisionId: string, platform?: Platform): AccessibilityInput {
   const nodes = report.nodes.filter((n) => n.visible);
   const typeById = new Map(nodes.map((n) => [n.id, n.type] as const));
 
@@ -539,7 +568,7 @@ export function accessibilityInputFromMetrics(report: MetricsReport, revisionId:
         }
       }
     } else if (INTERACTIVE_TYPES.has(n.type) && INTERACTIVE_NAME.test(n.name ?? "") && n.w >= 8 && n.h >= 8) {
-      const hasLabel = nodes.some((s) => s.parentId === n.id && s.type === "TEXT" && (s.text?.content ?? "").trim().length > 0);
+      const hasLabel = hasAccessibleName(n, nodes);
       targets.push({ id: n.id, label: n.name, width: n.w, height: n.h });
       controls.push({ id: n.id, label: n.name, hasAccessibleName: hasLabel });
     }
@@ -600,6 +629,7 @@ export function accessibilityInputFromMetrics(report: MetricsReport, revisionId:
 
   return {
     revisionId,
+    ...(platform !== undefined ? { platform } : {}),
     texts: texts.length > 0 ? texts : undefined,
     nonText: nonText.length > 0 ? nonText : undefined,
     stateIndicators: stateIndicators.length > 0 ? stateIndicators : undefined,

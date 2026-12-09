@@ -61,6 +61,76 @@ export function classifyInformation(items: string[]): ClassifiedInfo[] {
   return items.map((text) => ({ text, kind: classifyInfoItem(text) }));
 }
 
+/**
+ * The kind of product surface a brief is asking for.
+ *
+ * Decision classification answers "what is the user doing"; the surface answers
+ * "what kind of page is this". They are deliberately separate: "choose a privacy
+ * setting" classifies as a selection, but a consumer settings page is a single
+ * content column with sections, not a navigation rail beside a comparison table
+ * and an inspector. The surface only shapes the shell; the decision still shapes
+ * the content.
+ */
+export type ProductSurface =
+  | "settings"
+  | "onboarding"
+  | "pricing"
+  | "marketing"
+  | "dashboard"
+  | "form"
+  | "mobile";
+
+export interface SurfaceInference {
+  surface: ProductSurface | null;
+  /** Why the surface was chosen, in the words that matched. Always explainable. */
+  because: string;
+}
+
+/**
+ * Surface vocabulary, checked most-specific first.
+ *
+ * Deliberately narrow: each rule needs a word that names the surface, not a word
+ * that merely co-occurs with one. "Settings" is a surface; "set" is a verb and is
+ * not in the pattern. When nothing matches the surface is `null` and every
+ * existing decision-led behaviour is preserved.
+ */
+const SURFACE_RULES: Array<{ surface: ProductSurface; pattern: RegExp; why: string }> = [
+  { surface: "onboarding", pattern: /\b(onboard\w*|sign[ -]?up|welcome|getting started|first run|walkthrough|setup wizard)\b/i, why: "names a first-run journey" },
+  { surface: "settings", pattern: /\b(settings?|preferences?|privacy|notifications?|permissions?|security settings?|profile settings?|account settings?)\b/i, why: "names account or product settings" },
+  { surface: "pricing", pattern: /\b(pricing|subscriptions?|billing|paywall)\b/i, why: "names plans, pricing or billing" },
+  { surface: "marketing", pattern: /\b(landing|marketing|homepage|hero section|waitlist|newsletter)\b/i, why: "names a marketing page" },
+  { surface: "form", pattern: /\b(form|checkout|contact form|survey|questionnaire|intake)\b/i, why: "names a data-entry form" },
+  { surface: "dashboard", pattern: /\b(dashboard|workspace|admin|console|overview|analytics)\b/i, why: "names an app workspace" },
+];
+
+/**
+ * Infers a product surface from the decision, goal and artefact.
+ *
+ * Conservative and explainable by construction: it returns the first rule whose
+ * word actually appears, with that word quoted, or `null` with the reason that
+ * nothing matched. It never overrides the decision classification.
+ */
+export function inferProductSurface(input: {
+  primaryDecision: string;
+  goal?: string;
+  artefact?: string;
+}): SurfaceInference {
+  if (input.artefact === "mobile") {
+    return { surface: "mobile", because: "the brief names a mobile artefact" };
+  }
+  if (input.artefact === "landing") {
+    return { surface: "marketing", because: "the brief names a landing artefact" };
+  }
+  const text = [input.primaryDecision, input.goal ?? ""].join(" ");
+  for (const rule of SURFACE_RULES) {
+    const match = text.match(rule.pattern);
+    if (match) {
+      return { surface: rule.surface, because: `'${match[0]}' ${rule.why}` };
+    }
+  }
+  return { surface: null, because: "no product-surface words in the decision or goal" };
+}
+
 export interface DerivedRegion {
   id: string;
   role: Region["role"];
@@ -158,6 +228,12 @@ export function deriveRegions(input: {
   existingPatterns?: string[];
   pattern?: VisualPattern | null;
   components?: ComponentKnowledge[];
+  /**
+   * The inferred product surface. `null` means "explicitly none"; omitted means
+   * infer it here from the decision. The planner passes its own inference so
+   * both layers agree on one surface.
+   */
+  surface?: ProductSurface | null;
 }): { regions: DerivedRegion[]; derivation: Derivation } | null {
   const classified = classifyInformation(input.info);
   const known = classified.filter((i) => i.kind !== "unknown");
@@ -168,6 +244,23 @@ export function deriveRegions(input: {
   const components = input.components ?? [];
   const regions: DerivedRegion[] = [];
   const kind = input.decisionKind;
+  const surface =
+    input.surface !== undefined
+      ? input.surface
+      : inferProductSurface({ primaryDecision: input.primaryDecision }).surface;
+  // A navigation rail is app-workspace chrome. Settings, onboarding, marketing,
+  // pricing and form surfaces are content pages: they read in one column, and a
+  // rail beside them is the app-shell reflex the surface names away. `null`
+  // (no surface) keeps the historical behaviour.
+  const allowNav = surface === null || surface === "dashboard";
+  const addNav = (width: number, because = "orientation"): void => {
+    if (!allowNav) return;
+    regions.push({
+      id: "nav", role: "navigation", composition: "instrument", width, height: "fill", grow: 0,
+      because,
+      infoKinds: [],
+    });
+  };
 
   if (kind === "topology") {
     regions.push({
@@ -191,11 +284,7 @@ export function deriveRegions(input: {
       });
     }
   } else if (kind === "select" || kind === "compare") {
-    regions.push({
-      id: "nav", role: "navigation", composition: "instrument", width: 240, height: "fill", grow: 0,
-      because: "orientation: where am I in the product",
-      infoKinds: [],
-    });
+    addNav(240, "orientation: where am I in the product");
     regions.push({
       id: "header", role: "header", composition: "editorial", width: "fill", height: 72, grow: 0, padding: 24,
       because: `the decision, stated: "${input.primaryDecision}"`,
@@ -231,11 +320,7 @@ export function deriveRegions(input: {
       infoKinds: ["event", "detail"],
     });
   } else if (kind === "configure") {
-    regions.push({
-      id: "nav", role: "navigation", composition: "instrument", width: 240, height: "fill", grow: 0,
-      because: "orientation",
-      infoKinds: [],
-    });
+    addNav(240);
     regions.push({
       id: "form", role: "content", composition: "editorial", width: 480, height: "fill", grow: 0, gap: 16, padding: 24,
       because: `the controls (${cite(classified, ["setting"])}), in one column so their order reads as a sequence`,
@@ -250,11 +335,7 @@ export function deriveRegions(input: {
     // Provider/endpoint/profile concepts, not generic settings: a provider
     // list beside an endpoint detail pane, with connection state visible. A
     // form would hide which provider each value belongs to.
-    regions.push({
-      id: "nav", role: "navigation", composition: "instrument", width: 240, height: "fill", grow: 0,
-      because: "orientation",
-      infoKinds: [],
-    });
+    addNav(240);
     regions.push({
       id: "providers", role: "content", composition: "table", width: 420, height: "fill", grow: 0, gap: 12, padding: 24,
       because: `the providers (${cite(classified, ["option"])}), each showing connection state at a glance`,
@@ -266,11 +347,7 @@ export function deriveRegions(input: {
       infoKinds: ["detail", "setting"],
     });
   } else if (kind === "explore") {
-    regions.push({
-      id: "nav", role: "navigation", composition: "instrument", width: 240, height: "fill", grow: 0,
-      because: "orientation",
-      infoKinds: [],
-    });
+    addNav(240);
     regions.push({
       id: "filters", role: "header", composition: "editorial", width: "fill", height: 64, grow: 0, padding: 16,
       because: `narrowing (${cite(classified, ["attribute", "option"])}) before listing`,
@@ -283,11 +360,7 @@ export function deriveRegions(input: {
     });
   } else {
     // inspect / author and anything else: subject first, context beside it.
-    regions.push({
-      id: "nav", role: "navigation", composition: "instrument", width: 208, height: "fill", grow: 0,
-      because: "orientation",
-      infoKinds: [],
-    });
+    addNav(208);
     regions.push({
       id: "subject", role: "primary-visual", composition: "canvas", width: "fill", height: "fill", grow: 2, gap: 24, padding: 32,
       because: `the thing being understood (${cite(classified, ["option", "detail", "attribute"])}), given the most room`,

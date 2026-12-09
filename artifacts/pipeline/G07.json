@@ -407,7 +407,7 @@
         "interaction": "read the readouts that support the diagram",
         "why": "the readouts, summaries and activity that support the diagram without competing with it",
         "autoLayout": false,
-        "columns": 5
+        "columns": 3
       }
     ],
     "content": [
@@ -678,33 +678,33 @@
       "name": "GPU memory",
       "x": 24,
       "y": 24,
-      "width": 218
+      "width": 373
     },
     {
       "type": "createText",
       "id": "slot-7-model-throughput",
       "parent": "support",
       "name": "model throughput",
-      "x": 257.6,
+      "x": 413.33000000000004,
       "y": 24,
-      "width": 218
+      "width": 373
     },
     {
       "type": "createText",
       "id": "slot-8-recent-deploys",
       "parent": "support",
       "name": "recent deploys",
-      "x": 491.20000000000005,
+      "x": 802.6700000000001,
       "y": 24,
-      "width": 218
+      "width": 373
     },
     {
       "type": "createFrame",
       "id": "slot-5-cluster-health",
       "parent": "support",
       "name": "cluster health — Degraded",
-      "x": 724.8,
-      "y": 24,
+      "x": 24,
+      "y": 64,
       "width": 171,
       "height": 22,
       "layoutMode": "HORIZONTAL"

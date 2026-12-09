@@ -317,8 +317,8 @@ export interface ShellInput {
    * The compiler consumes this so its fit passes can keep band members growing
    * together and capped. Nothing outside `layoutRegions` needs it, so bands are
    * reported through a callback instead of changing the return shape every
-   * caller (planner, pipeline, tests) already consumes. `layoutSideRail` never
-   * reports bands: its content column stacks, it does not band.
+   * caller (planner, pipeline, tests) already consumes. `layoutSideRail` bands
+   * its content column through the same helper, so it reports bands too.
    */
   bandsOut?: (bands: readonly ResolvedBand[]) => void;
 }
@@ -636,6 +636,24 @@ function layoutSideRail(input: ShellInput, nav: Region): ResolvedRegion[] {
   const contentW = canvasW - contentX;
 
   const others = regions.filter((r) => r.id !== nav.id);
+
+  // The rail owns the left edge; the content column keeps the bands the plan
+  // declared. Without this a 360px inspector planned beside a fill canvas was
+  // stacked underneath it, so a list-detail plan rendered as a single tall
+  // column and the inspector became a bottom rail. The banding is the same
+  // helper the plain stack uses, run against the content width: no second
+  // layout algorithm, and a side-rail program bands exactly like an unrailed
+  // one does.
+  const bands = input.reflow === false ? [] : bandRunsOf(others, contentW, gutter);
+  if (bands.length > 0) {
+    const laid = layoutStackBanded({ ...input, regions: others, canvasW: contentW }, bands);
+    return [
+      // The rail is emitted first so it sits behind the content in z-order.
+      { ...nav, x: 0, y: 0, w: railW, h: canvasH },
+      ...laid.map((r) => ({ ...r, x: r.x + contentX })),
+    ];
+  }
+
   const stack = others.map((r) => ({
     id: r.id,
     grow: r.grow,

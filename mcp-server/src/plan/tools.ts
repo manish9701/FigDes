@@ -428,6 +428,7 @@ export function buildPlan(args: z.infer<typeof PlanScreenArgs>, opts: { screen?:
       applied: true,
       basis: "plan-screen",
       decisionKind: plan.intent.decisionKind,
+      ...(plan.surface !== undefined ? { surface: plan.surface.type, surfaceWhy: plan.surface.because } : {}),
       compositionHintApplied: compositionHint !== undefined,
       ...(compositionHint !== undefined ? { compositionHintWhy: hintSources.why } : {}),
       patternId: pattern?.id ?? null,

@@ -24,6 +24,12 @@ import {
 import { contrastRatio, repairTextColour, requiredRatio, round2 } from "./contrast";
 
 const BOLD_STYLES = /bold|black|heavy/i;
+/**
+ * Layer-name vocabulary for something that behaves like a control.
+ *
+ * This is a *signal*, never a verdict: a name is free text, so a rename must not
+ * be able to create or remove a finding on its own (D4). See `looksInteractive`.
+ */
 const INTERACTIVE = /button|btn|link|toggle|switch|checkbox|radio|tab|chip|cta|close|action/i;
 /** Children whose size strongly implies they are decoration, not layout. */
 const DECORATIVE = /^(LINE|VECTOR|ELLIPSE|POLYGON|STAR)$/;
@@ -91,45 +97,78 @@ const REVIEW_RULES: Array<{ name: string; fn: (n: NodeMetrics, c: Ctx) => Findin
  * Advisory severity only (`minor`/`low`): the shape is a heuristic over names
  * and aspect ratios, never proof of intent — it advises, it never blocks or
  * auto-fixes.
+ *
+ * D4: the decision is structural first. The thin-rect branch keys on the
+ * measured shape (a flat, long, unstroked, childless RECTANGLE); the name only
+ * classifies *which* line it stands in for, because a 400x1 filled rect named
+ * "Card fill" is geometrically identical to one named "Section divider" and the
+ * honest answer there is silence rather than a guess. The frame-redraw branch
+ * keys on a plain FRAME sitting beside a real INSTANCE of the same size, with
+ * the variant vocabulary used only to sharpen the wording.
  */
 const DIVIDER_ROLE = /divider|hairline|separator|\brule\b|under-?line/i;
 const CONNECTOR_ROLE = /connector|edge|link-line|arrow-line/i;
 const INSTANCE_LIKE_FRAME = /variant|state=|size=|component/i;
 
+/** A filled rectangle whose body is a drawn line: flat, long, unstroked, empty. */
+function isLineImitatingRect(n: NodeMetrics, c: Ctx): boolean {
+  if (n.type !== "RECTANGLE") return false;
+  if (n.stroke !== undefined && n.stroke !== null) return false;
+  if (n.text && n.text.content.trim().length > 0) return false;
+  if ((c.childrenOf.get(n.id) ?? []).length > 0) return false;
+  const horizontal = n.h <= 2 && n.w / Math.max(1, n.h) >= 8;
+  const vertical = n.w <= 2 && n.h / Math.max(1, n.w) >= 8;
+  return horizontal || vertical;
+}
+
 function fakePrimitive(n: NodeMetrics, c: Ctx): Finding[] {
-  const thinRect =
-    n.type === "RECTANGLE" &&
-    n.h <= 2 &&
-    n.w / Math.max(1, n.h) >= 8 &&
-    (n.stroke === undefined || n.stroke === null) &&
-    (DIVIDER_ROLE.test(n.name) || CONNECTOR_ROLE.test(n.name));
-  if (thinRect) {
-    const lineWord = CONNECTOR_ROLE.test(n.name) ? "a connector edge" : "a divider";
-    return [
-      {
-        rule: "fake-primitive",
-        confidence: "low",
-        severity: "minor",
-        title: `'${n.name}' is a ${Math.round(n.w)}×${Math.round(n.h)} filled rectangle acting as ${lineWord}`,
-        evidence: { w: Math.round(n.w), h: Math.round(n.h), role: "divider-or-connector", actual: "RECTANGLE(fill)", expected: "LINE or VECTOR(stroke)" },
-        nodeIds: [n.id],
-        guidance: `Replace with a LINE or VECTOR with a stroke: a 1px filled rect cannot take endpoints, arrowheads or vector strokes, so connectors never attach and dividers cannot join the stroke system. Advisory only — confirm the role before rebuilding.`,
-      },
-    ];
-  }
-  // A FRAME whose name carries variant/instance vocabulary but which is not
-  // an instance of anything: likely a hand-redraw of an existing component.
-  if (n.type === "FRAME" && !n.instanceOf && INSTANCE_LIKE_FRAME.test(n.name)) {
-    const siblings = n.parentId ? (c.childrenOf.get(n.parentId) ?? []) : [];
-    const instanceSibling = siblings.some((s) => s.type === "INSTANCE" && s.instanceOf);
-    if (instanceSibling) {
+  if (isLineImitatingRect(n, c)) {
+    const connector = CONNECTOR_ROLE.test(n.name);
+    const divider = DIVIDER_ROLE.test(n.name);
+    // The geometry proves "this is a line drawn as a filled rect"; the name
+    // says whether it is meant as one. Without that intent an identical 400x1
+    // rect could be a card's fill sliver, so the conservative trade is to stay
+    // silent when the name is ambiguous.
+    if (connector || divider) {
+      const lineWord = connector ? "a connector edge" : "a divider";
       return [
         {
           rule: "fake-primitive",
           confidence: "low",
           severity: "minor",
-          title: `'${n.name}' looks like a component redraw next to real instances`,
-          evidence: { actual: "FRAME", expected: "INSTANCE", siblingInstances: true },
+          title: `'${n.name}' is a ${Math.round(n.w)}×${Math.round(n.h)} filled rectangle acting as ${lineWord}`,
+          evidence: { w: Math.round(n.w), h: Math.round(n.h), role: "divider-or-connector", actual: "RECTANGLE(fill)", expected: "LINE or VECTOR(stroke)" },
+          nodeIds: [n.id],
+          guidance: `Replace with a LINE or VECTOR with a stroke: a 1px filled rect cannot take endpoints, arrowheads or vector strokes, so connectors never attach and dividers cannot join the stroke system. Advisory only — confirm the role before rebuilding.`,
+        },
+      ];
+    }
+  }
+  // A FRAME the same size as a real INSTANCE beside it, but which is not an
+  // instance of anything: likely a hand-redraw of an existing component. The
+  // structural match is what makes it suspicious; the name only decides how
+  // specific the advice can be.
+  if (n.type === "FRAME" && !n.instanceOf && n.parentId) {
+    const siblings = c.childrenOf.get(n.parentId) ?? [];
+    const instanceSibling = siblings.find((s) => s.type === "INSTANCE" && s.instanceOf);
+    const sameSize = instanceSibling !== undefined
+      && Math.abs(n.w - instanceSibling.w) <= 8
+      && Math.abs(n.h - instanceSibling.h) <= 8;
+    if (instanceSibling && sameSize) {
+      const variantNamed = INSTANCE_LIKE_FRAME.test(n.name);
+      return [
+        {
+          rule: "fake-primitive",
+          confidence: "low",
+          severity: "minor",
+          title: `'${n.name}' matches the size of the real instance beside it but is a plain frame`,
+          evidence: {
+            actual: "FRAME",
+            expected: "INSTANCE",
+            siblingInstances: true,
+            sizeMatch: `${Math.round(n.w)}x${Math.round(n.h)}`,
+            variantNamed,
+          },
           nodeIds: [n.id],
           guidance: `Prefer create_instance of the existing component over a redrawn frame, so overrides and variant links survive. Advisory only — confirm the component exists before replacing.`,
         },
@@ -850,8 +889,46 @@ function unnamedFrameChildren(n: NodeMetrics, c: Ctx): Finding[] {
 /* -------------------------------------------------------------------------- */
 
 /**
- * Below the platform's tap-target floor. "Looks interactive" is inferred from
- * the name, hence medium at most.
+ * Whether a node reads as an interactive control, inferred from geometry first.
+ *
+ * A layer name is free text: "Deploy Button" can be a caption, "Frame 12" can
+ * be the primary action. Keying the control rules on `INTERACTIVE.test(name)`
+ * meant a rename created or erased findings, which is not a property a critic
+ * should have (D4). So the name is demoted to one signal among several.
+ *
+ * A control must first have a *body*: not text, not a group, not a decorative
+ * primitive, not a rule, finite dimensions, height 16..96 and width >= 16.
+ * Then it needs at least TWO independent signals:
+ *
+ *   (a) a label      - text in its subtree, or a text sibling on its row
+ *   (b) auto-layout  - it is a layout container
+ *   (c) affordance   - a stroke, or a rounded/pill corner radius
+ *   (d) a name       - interaction vocabulary (tiebreak only)
+ *
+ * Two signals is deliberate. A plain filled rectangle with a button-ish name
+ * scores one and is NOT a control. Missing a marginal control is preferable to
+ * flagging a decorative rectangle, because a false tap-target or icon-only
+ * finding trains callers to ignore the engine.
+ */
+function looksInteractive(n: NodeMetrics, c: Ctx): boolean {
+  if (n.type === "TEXT" || n.type === "GROUP") return false;
+  if (DECORATIVE.test(n.type)) return false;
+  if (isRuleLike(n)) return false;
+  if (!Number.isFinite(n.w) || !Number.isFinite(n.h)) return false;
+  // A compact body: something you can hit, not a page region.
+  if (n.w < 16 || n.h < 16 || n.h > 96) return false;
+
+  let signals = 0;
+  if (hasVisibleLabel(n, c)) signals += 1;
+  if (n.layoutMode !== undefined && n.layoutMode !== "NONE") signals += 1;
+  if ((n.stroke !== undefined && n.stroke !== null) || (typeof n.radius === "number" && n.radius > 0)) signals += 1;
+  if (INTERACTIVE.test(n.name)) signals += 1;
+  return signals >= 2;
+}
+
+/**
+ * Below the platform's tap-target floor. The control inference is geometric
+ * (see `looksInteractive`), hence medium at most.
  *
  * The floor is platform-aware (D3): touch needs 44x44, while desktop/web only
  * requires WCAG 2.2 AA's 24x24 and treats 44 as a recommendation. A control
@@ -863,11 +940,7 @@ function unnamedFrameChildren(n: NodeMetrics, c: Ctx): Finding[] {
  * decides — a bare TEXT node has neither, so it is skipped like GROUP.
  */
 function tinyTapTarget(n: NodeMetrics, c: Ctx): Finding[] {
-  if (!INTERACTIVE.test(n.name)) return [];
-  if (DECORATIVE.test(n.type) || n.type === "GROUP" || n.type === "TEXT") return [];
-  // A rule is not a control, and a rule cannot have a too-small tap target:
-  // it has no target at all.
-  if (isRuleLike(n)) return [];
+  if (!looksInteractive(n, c)) return [];
 
   const platform = c.platform;
   const smallest = Math.min(n.w, n.h);
@@ -998,13 +1071,7 @@ function hasVisibleLabel(n: NodeMetrics, c: Ctx): boolean {
 
 /** A control with no text anywhere inside it or beside it. */
 function iconOnlyControl(n: NodeMetrics, c: Ctx): Finding[] {
-  if (!INTERACTIVE.test(n.name)) return [];
-  if (DECORATIVE.test(n.type) || n.type === "GROUP" || n.type === "TEXT") return [];
-  // A rule is not a control. A 220x3 rectangle named "Node link left" is a
-  // line the topology drew, and a 330x1 "Quick action divider" is a divider:
-  // both match the interactive *name* pattern and neither can be pressed. A
-  // control has a body.
-  if (isRuleLike(n)) return [];
+  if (!looksInteractive(n, c)) return [];
   if (hasVisibleLabel(n, c)) return [];
 
   return [
@@ -1021,11 +1088,59 @@ function iconOnlyControl(n: NodeMetrics, c: Ctx): Finding[] {
   ];
 }
 
-/** State communicated by colour alone: a status-ish node with no text. */
+/**
+ * State communicated by colour alone: a status-ish node with no text.
+ *
+ * D4: the indicator is inferred from its body first. A small box with a solid,
+ * saturated fill and no text of its own is a state swatch whether it is called
+ * "Status", "Dot" or "Ellipse 4". The old name regex still contributes, but it
+ * is one signal: a name alone cannot make a large empty frame a state
+ * indicator, and it never overrides a text label sitting beside the node.
+ */
+const STATE_NAME = /status|pill|badge|health|state|dot|indicator/i;
+
+function hexRgb(hex: string): { r: number; g: number; b: number } | null {
+  const s = hex.trim().replace(/^#/, "");
+  const value = s.length === 3 ? s.split("").map((ch) => ch + ch).join("") : s.slice(0, 6);
+  if (!/^[0-9a-f]{6}$/i.test(value)) return null;
+  const v = parseInt(value, 16);
+  return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255 };
+}
+
+/** A flat, opaque, chromatic fill — the paint a state swatch is made of. */
+function isSolidSaturatedFill(n: NodeMetrics): boolean {
+  if (typeof n.fill !== "string" || n.fill.length === 0) return false;
+  if (n.fillKind !== undefined) return false; // gradient/image, not a flat colour
+  if (typeof n.fillAlpha === "number" && n.fillAlpha < 0.9) return false;
+  const rgb = hexRgb(n.fill);
+  if (!rgb) return false;
+  const max = Math.max(rgb.r, rgb.g, rgb.b);
+  const min = Math.min(rgb.r, rgb.g, rgb.b);
+  if (max < 40) return false; // near-black, not a readable state colour
+  return (max - min) / max >= 0.2; // greys and near-whites are surfaces, not states
+}
+
+function looksLikeStateIndicator(n: NodeMetrics, c: Ctx): boolean {
+  if (n.type === "TEXT") return false;
+  if (isRuleLike(n)) return false;
+  // A node with words beside (or inside) it is not communicating by colour alone.
+  if (hasVisibleLabel(n, c)) return false;
+
+  const finite = Number.isFinite(n.w) && Number.isFinite(n.h) && n.w > 0 && n.h > 0;
+  // A dot and a pill are both "small": compact height, bounded width. A panel
+  // or a band is not, however it is named.
+  const small = finite && Math.min(n.w, n.h) >= 4 && n.h <= 48 && n.w <= 200;
+  const solid = isSolidSaturatedFill(n);
+  const empty = !subtreeHasText(n, c);
+
+  const geometric = small && solid && empty;
+  const named = STATE_NAME.test(n.name);
+  // A name still needs a body: either a small box or a solid colour to point at.
+  return geometric || (named && (small || solid));
+}
+
 function colorOnlyState(n: NodeMetrics, c: Ctx): Finding[] {
-  if (!/status|pill|badge|health|state|dot|indicator/i.test(n.name)) return [];
-  if (n.type === "TEXT") return [];
-  if (hasVisibleLabel(n, c)) return [];
+  if (!looksLikeStateIndicator(n, c)) return [];
 
   return [
     {
@@ -1148,15 +1263,46 @@ function tinyTechnicalText(n: NodeMetrics): Finding[] {
  * the warning the spec asks for: convert a cluster into a visual field, chart,
  * topology or open composition.
  *
- * Semantic exclusions (quality-reliability P0): members of topology fields,
- * inspectors, rails, panels, bands and graphs are structure, not peer cards —
- * a topology with five device tiles is not a KPI wall. Dashboard shells
- * (navigation/header/content) stay fully scrutinized: no whitelist there.
+ * Semantic exclusions (quality-reliability P0, made structural in D4): members
+ * of topology fields, inspectors, rails, panels, bands and graphs are structure,
+ * not peer cards. The old test was the container's *name*, so renaming a
+ * topology changed the verdict. Structure is durable: a field scatters card
+ * sizes and mixes non-card children (routes, labels, dots), while a KPI wall
+ * repeats equal boxes. The name is kept only to tip an ambiguous case.
  *
  * A warning, never a failure: sometimes the screen genuinely is a card grid,
  * and a critic that fails those is a critic that gets ignored.
  */
 const EXEMPT_CARD_CONTAINERS = /topolog|map|field|graph|inspector|rail|panel|band|decision|primary-visual|hero|status-rail|split-view|cluster-field|instrument-rail/i;
+
+/**
+ * Whether a container reads as structured furniture (a field, inspector, rail)
+ * rather than a wall of peer cards.
+ *
+ * Structural signals decide: card-like children of *differing* sizes mean a
+ * diagram/inspector layout, and non-card children (vectors, lines, text, dots)
+ * mean the container holds drawing, not just cards. The name only settles the
+ * ambiguous case of a small, equal-sized group inside an auto-layout row.
+ */
+function isStructureContainer(parent: NodeMetrics | undefined, children: NodeMetrics[]): boolean {
+  if (!parent) return false;
+  const cardish = children.filter(
+    (ch) => ch.w > 40 && ch.h > 24 && ((ch.stroke !== undefined && ch.stroke !== null) || (typeof ch.radius === "number" && ch.radius >= 4)),
+  );
+  const sizeBuckets = new Set(cardish.map((ch) => `${Math.round(ch.w / 8)}x${Math.round(ch.h / 8)}`));
+  const mixedSizes = cardish.length >= 2 && sizeBuckets.size >= 2;
+  // Drawing primitives (routes, rules, dots) mean the container holds a diagram,
+  // not just cards. A single heading text does not: that would exempt every
+  // dashboard whose content frame has a title above its KPI grid.
+  const hasDrawingChildren = children.some((ch) => ch.type === "VECTOR" || ch.type === "LINE" || ch.type === "ELLIPSE");
+  const autoLayout = parent.layoutMode !== undefined && parent.layoutMode !== "NONE";
+  const nameSaysStructure = EXEMPT_CARD_CONTAINERS.test(parent.name);
+
+  if (mixedSizes || hasDrawingChildren) return true;
+  // Tiebreak only: an equal-sized group is ambiguous, so a name that says
+  // field/inspector can settle it when the group is small or laid out.
+  return nameSaysStructure && (autoLayout || cardish.length <= 2);
+}
 
 function cardWall(n: NodeMetrics, c: Ctx): Finding[] {
   // One screen, one verdict: only the top-level frame is judged, so a file
@@ -1181,10 +1327,8 @@ function cardWall(n: NodeMetrics, c: Ctx): Finding[] {
       current.h > 24;
     if (isCard) {
       const parent = current.parentId ? c.byId.get(current.parentId) : undefined;
-      const containerName = parent ? parent.name : "";
-      // Structure members are not peer cards. The parent name carries the
-      // role the metrics do not model; dashboards never match this pattern.
-      if (!EXEMPT_CARD_CONTAINERS.test(containerName)) cards.push(current);
+      const siblings = parent ? (c.childrenOf.get(parent.id) ?? []) : [];
+      if (!isStructureContainer(parent, siblings)) cards.push(current);
     }
 
     const kids = c.childrenOf.get(current.id);

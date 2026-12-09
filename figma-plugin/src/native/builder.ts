@@ -309,6 +309,20 @@ function setAutoLayout(node: AnyNode, opts: StackOptions): void {
   // context does not support FILL/HUG instead of letting Figma throw.
 }
 
+/**
+ * A default layer name for an unnamed container, from its layout direction.
+ *
+ * Figma's "Frame 12" says nothing about what the node is for, and a review then
+ * has to treat every container as a default-named layer. A horizontal stack is
+ * a Row and a vertical one is a Stack, which is true regardless of what it
+ * holds. A plain frame with no direction keeps Figma's own default name.
+ */
+function defaultContainerName(direction: StackOptions["direction"]): string | undefined {
+  if (direction === "HORIZONTAL") return "Row";
+  if (direction === "VERTICAL") return "Stack";
+  return undefined;
+}
+
 function fontStyleForWeight(weight: number | undefined, fallback: string): string {
   if (weight === undefined) return fallback;
   if (weight >= 800) return "Extra Bold";
@@ -481,6 +495,12 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
   const frame = (opts: StackOptions = {}): AnyNode => {
     const node = create("frame", opts);
     if (opts.direction) setAutoLayout(node, opts);
+    // Only an unnamed auto-layout frame gets a role name; a plain frame keeps
+    // Figma's default so existing callers that expect "Frame" are unaffected.
+    if (opts.name === undefined && opts.role === undefined) {
+      const derived = defaultContainerName(opts.direction);
+      if (derived) node.name = derived;
+    }
     applyOptsSizing(node, opts);
     return node;
   };
@@ -494,6 +514,9 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     // automatic rightward root placement, exactly like every other creation.
     setCommon(node, opts, figmaApi);
     setAutoLayout(node, opts);
+    if (opts.name === undefined && opts.role === undefined) {
+      node.name = defaultContainerName(opts.direction ?? "VERTICAL") ?? node.name;
+    }
     applyOptsSizing(node, opts);
     return node;
   };

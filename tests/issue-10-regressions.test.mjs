@@ -594,7 +594,9 @@ test("P1-7: a labelled control background is not an icon-only control", () => {
 test("P1-7: an unlabelled control is still reported", () => {
   const metrics = report([
     { id: "panel", name: "Panel", type: "FRAME", visible: true, depth: 1, x: 0, y: 0, w: 400, h: 120 },
-    rect("bg", "Deploy Button", 20, 40, 140, 40, { fill: "#242521" }),
+    // A real control body: rounded, so the finding rests on geometry plus the
+    // name rather than on the name alone.
+    rect("bg", "Deploy Button", 20, 40, 140, 40, { fill: "#242521", radius: 6 }),
   ]);
   assert.equal(runRules(metrics, "review").filter((f) => f.rule === "icon-only-control").length, 1);
 });

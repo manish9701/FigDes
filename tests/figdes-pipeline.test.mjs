@@ -139,7 +139,7 @@ test("benchmark report stays honestly offline", async () => {
 test("static connector labels and plain text are not tap targets", () => {
   const label = metricNode({ id: "2:1", type: "TEXT", name: "link label latency", w: 20, h: 10 });
   const plain = metricNode({ id: "2:2", type: "TEXT", name: "caption", w: 200, h: 16 });
-  const button = metricNode({ id: "2:3", type: "FRAME", name: "close button", w: 20, h: 20 });
+  const button = metricNode({ id: "2:3", type: "FRAME", name: "close button", w: 20, h: 20, radius: 10 });
   const rules = runRules(metrics([label, plain, button]), "review").filter((f) => f.rule === "tap-target-size");
   assert.deepEqual(rules.map((f) => f.nodeIds[0]).sort(), ["2:3"]);
 });

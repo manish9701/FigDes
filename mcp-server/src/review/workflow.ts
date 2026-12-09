@@ -461,24 +461,58 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
     const result = executeRuntime(args.program);
 
     const composition = inferComposition(result.ir.regions);
+    const regions = result.ir.regions.map((r) => ({ id: r.id, role: r.role }));
+    const canvasW = canvasSize(result.ir.canvas.width, 1440);
+    const canvasH = canvasSize(result.ir.canvas.height, 900);
+    const focalId = result.ir.visualIntent?.focal;
     const report = critiqueVisual({
       boxes: result.boxes,
       operations: result.operations as never,
-      regions: result.ir.regions.map((r) => ({ id: r.id, role: r.role })),
+      regions,
       composition,
-      canvasW: canvasSize(result.ir.canvas.width, 1440),
-      canvasH: canvasSize(result.ir.canvas.height, 900),
+      canvasW,
+      canvasH,
       links: result.ir.links,
-      ...(result.ir.visualIntent?.focal !== undefined ? { focal: result.ir.visualIntent.focal } : {}),
+      ...(focalId !== undefined ? { focal: focalId } : {}),
     });
+
+    // Rubric answers localize against the PROGRAM's own region ids and boxes,
+    // through the same makeFindings the live path uses, so ids and repairs
+    // agree whichever path produced them (D1).
+    const rubricAnswered = args.rubric !== undefined;
+    const rubricFindings = args.rubric
+      ? makeFindings({
+          findings: rubricFindingInputs(args.rubric),
+          nodes: [...result.boxes.values()].map((b) => ({ id: b.id, x: b.x, y: b.y, w: b.w, h: b.h })),
+          regions: regions.map((r) => ({ id: r.id, nodeId: r.id })),
+          ...(focalId !== undefined ? { focalId } : {}),
+          canvasW,
+          canvasH,
+        })
+      : [];
 
     const gate = evaluateQualityGate(
       { verdict: report.verdict, dimensions: report.dimensions },
       {
         compositionLed: ["topology", "spatial", "diagram", "instrument"].includes(composition),
         renderReviewed: args.renderReviewed ?? false,
+        rubricAnswered,
       },
     );
+
+    /**
+     * PASS needs the visual judgement (D1): the built program rendered, the
+     * fixed rubric answered from that image, and the render marked reviewed.
+     * Structural cleanliness alone can only reach REVIEW. A FAIL is left
+     * alone: the rubric is not demanded before a blocking defect is fixed.
+     */
+    const qualityGate = gate.status === "FAIL" || (rubricAnswered && args.renderReviewed === true)
+      ? gate
+      : {
+          ...gate,
+          status: "REVIEW" as const,
+          reason: "Render the built program, answer the fixed rubric from the image, and set renderReviewed before the quality gate can pass.",
+        };
 
     // Design intelligence (§14, §16, §17): genericity as a first-class gate,
     // the four authorship dimensions, and a prioritized repair plan. Additive:
@@ -508,8 +542,11 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
     const unifiedGate = unifiedForCritique(
       "program",
       extended.dimensions as unknown as ReadonlyArray<Record<string, unknown>>,
-      [],
-      gate.renderRequired ? ["render was not visually reviewed"] : [],
+      rubricFindings,
+      [
+        ...(gate.renderRequired ? ["render was not visually reviewed"] : []),
+        ...(rubricAnswered ? [] : ["the fixed rubric was not answered from the render"]),
+      ],
     );
 
     return {
@@ -518,13 +555,15 @@ export async function critiqueVisualTool(rawArgs: unknown, registry?: any): Prom
       verdict: extended.verdict,
       dimensions: extended.dimensions,
       watchList: extended.watchList,
-      qualityGate: gate,
+      qualityGate,
       unifiedGate,
-      blockingIssues: gate.blockingIssues,
-      repairPlan: gate.repairPlan,
+      rubricFindings,
+      blockingIssues: qualityGate.blockingIssues,
+      advisoryIssues: qualityGate.advisoryIssues,
+      repairPlan: qualityGate.repairPlan,
       genericity: { score: genericity.score, blocking: genericity.blocking, findings: genericity.findings },
       prioritizedRepairs: repairs,
-      renderRequired: gate.renderRequired,
+      renderRequired: qualityGate.renderRequired,
       warnings: result.warnings,
       violations: result.violations,
       visionMerge: args.visionCriticObservations || null

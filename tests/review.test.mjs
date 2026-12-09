@@ -660,12 +660,15 @@ test("quality gate requires a render for composition-led work", () => {
   assert.equal(gate.renderRequired, true);
 });
 
-test("quality gate blocks card-wall and template warnings on composition-led screens", () => {
+test("quality gate reports card-wall and template warnings on composition-led screens as advisory, never FAIL", () => {
   const gate = evaluateQualityGate(critiqueFixture({ dimensions: [
     { dimension: "Card-wall tendency", verdict: "WATCH", evidence: "4 bordered surfaces cover 55%", suggestion: "Convert the cluster into a visual field." },
   ] }), { compositionLed: true, renderReviewed: true });
-  assert.equal(gate.status, "FAIL");
-  assert.match(gate.blockingIssues[0], /Card-wall tendency/);
+  // A WATCH is an observation, not a critic FAIL: it is worth fixing and it
+  // must never read as broken (D2).
+  assert.equal(gate.status, "REVIEW");
+  assert.equal(gate.blockingIssues.length, 0);
+  assert.match(gate.advisoryIssues[0], /Card-wall tendency/);
 });
 
 test("quality gate allows a watch item on information-led work without pretending it passed", () => {

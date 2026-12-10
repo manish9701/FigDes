@@ -387,6 +387,7 @@ create designs in your file. Mitigations:
 | `DESIGN_AGENT_PUBLIC_URL` | _(unset)_ | Fixed public endpoint. Baked into the plugin at build time |
 | `DESIGN_AGENT_JOB_DIR` | `./.figdes` | Durable state (job ledger + plan registry). Point it at a persistent disk on hosted deploys; an ephemeral disk loses retry-safety on restart |
 | `FIGDES_TOOLSET` | _(all tools)_ | `lite` registers only the loop tools (status, inspect, design system, plan, build, render, review, edit, guard) |
+| `FIGDES_STRUCTURED_ONLY` | _(off)_ | `1` sends results only in `structuredContent` (text becomes a one-line summary). Per-request override: `x-figdes-structured-only: true/false` header. Default off sends the same compact JSON in both channels, per the MCP recommendation |
 | `NODE_ENV` | — | `production` warns loudly about an open `/mcp` |
 | `ALLOWED_ORIGINS` | ChatGPT + localhost | CORS allowlist for browser MCP clients |
 

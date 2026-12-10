@@ -388,8 +388,8 @@ async function rpc(method, params = {}, { auth = true } = {}) {
 async function callTool(name, args = {}) {
   const result = await rpc("tools/call", { name, arguments: args });
   const text = result.content?.[0]?.text ?? "";
-  // Prefer structuredContent (the full payload); content.text is now only a
-  // short summary on success, so fall back to parsing it only when no
+  // Prefer structuredContent (the full payload); by default content.text now
+  // carries the same compact JSON, so fall back to parsing it only when no
   // structuredContent arrived (e.g. an error result, whose text is the message).
   let data = result.structuredContent;
   if (data === undefined) {
@@ -669,6 +669,15 @@ await check("collect_metrics returns measurements directly", async () => {
     assert.equal(data.nodeCount, 2);
     assert.equal(data.nodes[0].id, "24:1");
     assert.equal(data.nodes[1].parentId, "24:1", "real parent ids, not inferred from depth");
+  });
+
+await check("default result shape: full compact JSON in text content AND structuredContent", async () => {
+    // Regression pin: text-only clients must receive the full payload, not a
+    // one-line summary. Structured-only output is opt-in
+    // (FIGDES_STRUCTURED_ONLY / x-figdes-structured-only header).
+    const { data, text } = await callTool("collect_metrics", {});
+    const fromText = JSON.parse(text);
+    assert.deepEqual(fromText, data, "content.text parses to the same payload as structuredContent by default");
   });
 
 console.log("\n  render + components");

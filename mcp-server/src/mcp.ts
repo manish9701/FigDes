@@ -405,7 +405,7 @@ function readJsonBody(req: IncomingMessage): Promise<{ parsed: unknown; hasBody:
   });
 }
 
-function buildServer(registry: SessionRegistry, requestClient?: RequestClient): McpServer {
+function buildServer(registry: SessionRegistry, requestClient?: RequestClient, structuredOnly = false): McpServer {
   const server = new McpServer(
     // The advertised version tracks the plugin's (shared/protocol.PLUGIN_VERSION);
     // it used to lag at a hardcoded literal, so a client could not tell the
@@ -554,13 +554,21 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient): 
               structuredContent: wrapStructured(data),
             } as unknown as CallToolResult;
           }
-          // Clients that read only `content` get a SHORT text summary (tool
-          // name + summarize(data) + status/counts, one line); clients that
-          // read `structuredContent` get the full object there. The full JSON
-          // must NOT also be duplicated into content.text — clients reading
-          // both channels would pay for the same payload twice.
+          // Default (the MCP-recommended shape): the SAME compact JSON goes
+          // out as text content AND as structuredContent, so a client that
+          // reads only text still receives the full payload. An earlier
+          // dedupe sent only a summary as text and broke text-only clients —
+          // that was wrong. Clients that read structured output and are
+          // charged for both channels can opt into structured-only (see
+          // structuredOnlyForRequest): then text is a one-line summary and
+          // the full object travels only in structuredContent.
           return {
-            content: [{ type: "text" as const, text: shortTextSummary(tool.name, data) }],
+            content: [
+              {
+                type: "text" as const,
+                text: structuredOnly ? shortTextSummary(tool.name, data) : JSON.stringify(data),
+              },
+            ],
             structuredContent: wrapStructured(data),
           };
         } catch (err) {
@@ -674,10 +682,11 @@ function announce(registry: SessionRegistry, client: string, tool: string, detai
 }
 
 /**
- * The short text-channel summary for a plain (non-content-array) result:
- * tool name, then summarize(data), then — when that gave nothing — status
- * and array/number counts. One line, capped. The full payload lives only in
- * structuredContent (see the success return in buildServer).
+ * The short text-channel summary for a plain (non-content-array) result,
+ * used ONLY in structured-only mode (see structuredOnlyForRequest): tool
+ * name, then summarize(data), then — when that gave nothing — status
+ * and array/number counts. One line, capped. In the default mode the full
+ * compact JSON travels in content.text instead.
  */
 function shortTextSummary(toolName: string, data: unknown): string {
   let detail = summarize(data);
@@ -731,6 +740,27 @@ function summarize(data: unknown): string {
   return "";
 }
 
+/**
+ * Whether this request asked for structured-only output.
+ *
+ * Default is false: content.text carries the full compact JSON (the MCP
+ * spec's recommended shape for a tool that returns structured content), so
+ * text-only clients keep working. A client that reads structuredContent
+ * and does not want to pay for both channels opts in per request with the
+ * `x-figdes-structured-only: true` header, or server-wide with
+ * `FIGDES_STRUCTURED_ONLY=1`. An explicit `false`/`0` header wins over the
+ * env default, so one client on a shared deployment can still opt out.
+ *
+ * Exported for tests.
+ */
+export function structuredOnlyForRequest(headers: Record<string, string | string[] | undefined>): boolean {
+  const raw = headers["x-figdes-structured-only"];
+  const value = (Array.isArray(raw) ? raw[0] : raw)?.trim().toLowerCase();
+  if (value !== undefined && value.length > 0) return value === "true" || value === "1" || value === "yes";
+  const env = (process.env.FIGDES_STRUCTURED_ONLY ?? "").trim().toLowerCase();
+  return env === "1" || env === "true" || env === "yes";
+}
+
 export function createMcpHandler(registry: SessionRegistry): McpHandle {
   const open = new Set<StreamableHTTPServerTransport>();
 
@@ -762,7 +792,7 @@ export function createMcpHandler(registry: SessionRegistry): McpHandle {
         }
       }
 
-      const server = buildServer(registry, requestClient);
+      const server = buildServer(registry, requestClient, structuredOnlyForRequest(req.headers));
       await server.connect(transport);
 
       try {

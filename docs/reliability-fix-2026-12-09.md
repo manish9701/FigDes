@@ -50,7 +50,7 @@ the other is named below; "Open" means nothing changed.
 
 | Item | Status | Note |
 | --- | --- | --- |
-| E1 pretty-printed twice | Fixed | Text channel carries only a short summary; `structuredContent` carries the full object (no duplicated JSON for clients reading both). Compact JSON where a text payload is the handler's own (image tools). |
+| E1 pretty-printed twice | Fixed | Default follows the MCP recommendation: the same compact JSON is sent as text content AND structuredContent, so text-only clients keep working. Clients that read structured output can opt into structured-only (one-line text summary) via `FIGDES_STRUCTURED_ONLY=1` or the `x-figdes-structured-only` header. |
 | E2 `runtime_primitives` largest payload | Partial | `names`/`kind` filters and `commonArgs` landed; moving the compute-flavoured primitives into a profile pack did not. |
 | E3 tool listing cost | Fixed | Registered schemas for create_design/modify_design/update_component carry a compact operations schema (strict validation still runs in handlers) and compile_ir registers a compact IR schema; listing is ~77 KB compact. `FIGDES_TOOLSET=lite` registers the loop set. |
 | E4 plan answer repeats itself | Fixed | `plan_screen` defaults to compact (program, planId, decision, template, execution, 3-line rationale); `detail:"full"` returns the whole model. |

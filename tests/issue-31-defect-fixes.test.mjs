@@ -579,7 +579,7 @@ test("buildCompatibility compares stamps with the dirty suffix stripped", () => 
 /* Defect 4 — aliasing + pagination                                             */
 /* -------------------------------------------------------------------------- */
 
-const { normalizeAliasedToolCall } = await import("../mcp-server/dist-test/mcp/mcp.js");
+const { normalizeAliasedToolCall, structuredOnlyForRequest } = await import("../mcp-server/dist-test/mcp/mcp.js");
 
 test("prefixed client tool names are remapped; unknown suffixes are left alone", () => {
   const body = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "mcp__figma-design-agent__render_design", arguments: {} } };
@@ -601,6 +601,23 @@ test("prefixed client tool names are remapped; unknown suffixes are left alone",
   const init = { jsonrpc: "2.0", id: 5, method: "initialize", params: {} };
   normalizeAliasedToolCall(init);
   assert.equal(init.method, "initialize");
+});
+
+test("structured-only output is opt-in (header wins over env), default off", () => {
+  const saved = process.env.FIGDES_STRUCTURED_ONLY;
+  try {
+    delete process.env.FIGDES_STRUCTURED_ONLY;
+    assert.equal(structuredOnlyForRequest({}), false, "default: full JSON in text content (text-only clients keep working)");
+    assert.equal(structuredOnlyForRequest({ "x-figdes-structured-only": "true" }), true);
+    assert.equal(structuredOnlyForRequest({ "x-figdes-structured-only": "false" }), false);
+    process.env.FIGDES_STRUCTURED_ONLY = "1";
+    assert.equal(structuredOnlyForRequest({}), true, "env opts the whole deployment in");
+    assert.equal(structuredOnlyForRequest({ "x-figdes-structured-only": "false" }), false, "explicit per-request false wins over env");
+    assert.equal(structuredOnlyForRequest({ "x-figdes-structured-only": ["1"] }), true);
+  } finally {
+    if (saved === undefined) delete process.env.FIGDES_STRUCTURED_ONLY;
+    else process.env.FIGDES_STRUCTURED_ONLY = saved;
+  }
 });
 
 const { runtimeCatalogue } = await import("../mcp-server/dist-test/runtime/tools.js");

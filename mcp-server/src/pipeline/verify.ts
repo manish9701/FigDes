@@ -171,7 +171,10 @@ function plannedItemPresent(label: string, normalizedTexts: string[]): boolean {
  * (date). The transformed primitives are excluded — fitGauge splits the
  * value into verdict + detail and memoryBudget re-expresses it as figures,
  * so the stated string legitimately never appears whole; deviceNode has no
- * generic value arg and button labels are actions, not readouts.
+ * generic value arg and button labels are actions, not readouts. A joined
+ * " · "-separated value is the split-value case: every trimmed part present
+ * counts as the value present, because comparison rows render per-option
+ * cells instead of the joined string.
  */
 const VALUE_VERBATIM_PRIMITIVES = new Set(["text", "metric", "statusPill", "modelRow", "timelineEvent", "panel", "sectionHeader"]);
 
@@ -184,8 +187,16 @@ const VALUE_VERBATIM_PRIMITIVES = new Set(["text", "metric", "statusPill", "mode
  */
 function plannedItemMissingKind(item: PlannedContentItem, normalizedTexts: string[]): "label" | "value" | null {
   if (!plannedItemPresent(item.label, normalizedTexts)) return "label";
-  if (item.value !== null && VALUE_VERBATIM_PRIMITIVES.has(item.primitive) && !plannedItemPresent(item.value, normalizedTexts)) {
-    return "value";
+  if (item.value !== null && VALUE_VERBATIM_PRIMITIVES.has(item.primitive)) {
+    // Split values: a joined "A · B" value shipped as per-option cells
+    // (comparison rows) never appears whole, so every trimmed part present
+    // is the value present. The full joined string still counts when a
+    // verbatim primitive renders it as one text.
+    const parts = item.value.split("·").map((s) => s.trim()).filter(Boolean);
+    const valuePresent =
+      plannedItemPresent(item.value, normalizedTexts) ||
+      (parts.length >= 2 && parts.every((part) => plannedItemPresent(part, normalizedTexts)));
+    if (!valuePresent) return "value";
   }
   return null;
 }

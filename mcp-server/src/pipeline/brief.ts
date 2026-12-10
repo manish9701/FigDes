@@ -371,6 +371,52 @@ export function normalizeBrief(input: BriefInput, id = "brief"): {
     });
   }
 
+  /* --- comparison options and per-option values -------------------------- */
+
+  const values: Record<string, string> = {};
+  const optionValues: Record<string, string[]> = {};
+  for (const [key, value] of Object.entries(input.values ?? {})) {
+    if (Array.isArray(value)) {
+      const entries = value.filter((entry) => entry !== undefined);
+      values[key] = entries.join(" · ");
+      if (entries.length >= 1) {
+        optionValues[key] = [...entries];
+      }
+    } else {
+      values[key] = value;
+    }
+  }
+
+  const options: NormalizedBrief["options"] = [];
+  const seenOptionNames = new Set<string>();
+  for (const option of input.options ?? []) {
+    const normalized =
+      typeof option === "string"
+        ? { name: option.trim() }
+        : {
+            name: option.name.trim(),
+            ...(option.photo?.trim() ? { photo: option.photo.trim() } : {}),
+          };
+    if (normalized.name.length === 0) {
+      continue;
+    }
+    const dedupeKey = normalized.name.toLowerCase();
+    if (seenOptionNames.has(dedupeKey)) {
+      continue;
+    }
+    seenOptionNames.add(dedupeKey);
+    options.push(normalized);
+  }
+
+  if (options.length > 0) {
+    assumptions.push({
+      id: "stated-options",
+      statement: `Compared options: ${options.map((option) => option.name).join(", ")}.`,
+      source: "stated",
+      why: "Provided by the caller as the options this screen compares side by side.",
+    });
+  }
+
   const brief: NormalizedBrief = {
     id,
     product: input.product?.trim() || null,
@@ -382,7 +428,9 @@ export function normalizeBrief(input: BriefInput, id = "brief"): {
     secondaryActions,
     requiredInformation: required,
     optionalInformation: optional,
-    values: { ...(input.values ?? {}) },
+    values,
+    options,
+    optionValues,
     data: {
       mode: dataMode,
       notes: dataNotes,

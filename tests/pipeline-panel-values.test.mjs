@@ -26,6 +26,14 @@ const BRIEF = {
   viewport: { width: 1440, height: 900 },
 };
 
+/** Same inventory with no comparison intent: valued panels stay readouts. */
+const PANEL_BRIEF = {
+  ...BRIEF,
+  screen: "Shortlisted chairs",
+  purpose: "Two shortlisted chairs against your room limits",
+  primaryDecision: "decide which chair to buy",
+};
+
 function builtFor(brief) {
   const { brief: b } = normalizeBrief(brief);
   const plan = buildCompositionPlan(b);
@@ -37,8 +45,20 @@ function programFor(brief) {
   return builtFor(brief).program;
 }
 
-test("a valued panel-type item is built as a readout carrying its value", () => {
+test("valued panel-type items in a comparison brief build as comparison rows", () => {
   const program = programFor(BRIEF);
+  const comparison = program.content.find((c) => c.fn === "comparison");
+  assert.ok(comparison, "comparison intent groups valued attributes into one comparison call");
+  assert.deepEqual(comparison.args.options, [{ name: "Option 1" }, { name: "Option 2" }]);
+  assert.deepEqual(comparison.args.rows, [
+    { label: "price", v0: "$220", v1: "$240" },
+    { label: "material", v0: "Bouclé", v1: "Leather" },
+  ]);
+  assert.ok(!program.content.some((c) => c.id.endsWith("price") && c.fn === "metric"), "no per-attribute metric tile remains");
+});
+
+test("a valued panel-type item outside a comparison is built as a readout carrying its value", () => {
+  const program = programFor(PANEL_BRIEF);
   const byId = (id) => program.content.find((c) => c.id.endsWith(id));
   assert.equal(byId("price").fn, "metric");
   assert.equal(byId("price").args.label, "price");
@@ -55,14 +75,21 @@ test("an item with no stated value stays a titled panel", () => {
 
 /** Mirror of tools.ts programLabels: every string arg that can carry copy. */
 const allLabels = (program) =>
-  program.content.flatMap((c) =>
-    ["text", "label", "title", "value", "date", "detail"]
-      .map((k) => c.args[k])
-      .filter((v) => typeof v === "string" && v.length > 0),
-  );
+  program.content.flatMap((c) => {
+    const out = ["text", "label", "title", "value", "date", "detail"]
+      .map((k) => c.args?.[k])
+      .filter((v) => typeof v === "string" && v.length > 0);
+    if (Array.isArray(c.args?.options)) for (const o of c.args.options) if (typeof o?.name === "string") out.push(o.name);
+    if (Array.isArray(c.args?.rows))
+      for (const r of c.args.rows) {
+        if (typeof r?.label === "string") out.push(r.label);
+        for (const [k, v] of Object.entries(r ?? {})) if (/^v\d+$/.test(k) && typeof v === "string") out.push(v);
+      }
+    return out;
+  });
 
 test("offline verification passes when the stated values reach the program", () => {
-  const { brief, plan, program } = builtFor(BRIEF);
+  const { brief, plan, program } = builtFor(PANEL_BRIEF);
   const structure = verifyPlan(plan, brief, executeRuntime(program), allLabels(program));
   assert.ok(
     !structure.findings.some((f) => f.summary.includes("without its stated value")),
@@ -71,7 +98,7 @@ test("offline verification passes when the stated values reach the program", () 
 });
 
 test("offline verification names a valued item whose value never reached the program", () => {
-  const { brief, plan, program } = builtFor(BRIEF);
+  const { brief, plan, program } = builtFor(PANEL_BRIEF);
   // Labels only — the old panel behaviour (title shipped, value dropped).
   const labelsOnly = program.content.map((c) => String(c.args.title ?? c.args.label ?? c.args.text ?? ""));
   const structure = verifyPlan(plan, brief, executeRuntime(program), labelsOnly);
@@ -122,7 +149,7 @@ function liveEvidence(plan, { withValues }) {
 }
 
 test("live verification requires the stated value in the file's text, not only the label", () => {
-  const { plan } = builtFor(BRIEF);
+  const { plan } = builtFor(PANEL_BRIEF);
 
   const withValues = verifyLive(plan, liveEvidence(plan, { withValues: true }));
   const okCheck = withValues.checks.find((c) => c.id === "planned-content-present");

@@ -372,7 +372,22 @@ export function buildProgram(
       },
     });
 
+    // Comparison attributes group into ONE side-by-side `comparison` call
+    // instead of repeated metric tiles (which trip the guard's metric
+    // limit). Computed once per region, before iterating its slots.
+    const comparisonGroup = comparisonGroupForRegion(brief, plan, slots);
     for (const slot of slots) {
+      if (comparisonGroup !== null && comparisonGroup.slotIds.has(slot.id)) {
+        if (slot.id === comparisonGroup.firstSlotId) {
+          content.push(comparisonGroup.call);
+          const groupedRows = comparisonGroup.call.args["rows"];
+          const groupedOptions = comparisonGroup.call.args["options"];
+          notes.push(
+            `Region '${region.id}': ${Array.isArray(groupedRows) ? groupedRows.length : 0} comparison attribute(s) built as one side-by-side comparison (${Array.isArray(groupedOptions) ? groupedOptions.length : 0} options) instead of repeated metric tiles.`,
+          );
+        }
+        continue;
+      }
       const call = slotCall(slot, region, inner, brief, notes, discoveredDesignSystem);
       if (call !== null) content.push(call);
     }
@@ -751,6 +766,116 @@ function parseMemoryBudget(value: string | null): { used: number; total: number;
   const total = toGB(parseFloat(match[3]!), match[4]!);
   if (!Number.isFinite(used) || !Number.isFinite(total) || total <= 0) return null;
   return { used, total, remaining: Math.max(0, total - used), unit: "GB" };
+}
+
+/**
+ * Groups a region's comparison attributes into ONE `comparison` call.
+ *
+ * When a brief compares the same attributes across two or more options
+ * (stated options, explicit `optionValues` arrays, or one joined
+ * " · "-separated value per attribute), emitting each attribute as its own
+ * metric tile repeats the metric furniture the product guard limits — a
+ * side-by-side comparison is the honest shape for the same content. The
+ * grouped slots are emitted once, at the first grouped slot's position,
+ * under that slot's id.
+ *
+ * plan.ts's `emittedSpecFor` mirror deliberately stays per-slot
+ * (estimates taller — the safe direction); grouping is a program-build
+ * transform, so the plan's per-slot estimate never has to change.
+ *
+ * Returns null whenever the region is not a comparison or its attributes
+ * do not line up on a common option count — and on any shape surprise,
+ * never breaking `buildProgram`.
+ */
+function comparisonGroupForRegion(
+  brief: NormalizedBrief,
+  plan: CompositionPlan,
+  slots: ContentSlot[],
+): { call: ProgramCall; slotIds: Set<string>; firstSlotId: string } | null {
+  try {
+    if (!Array.isArray(slots) || slots.length === 0) return null;
+    const explicitOptions = brief.options;
+    const hasComparisonIntent =
+      (explicitOptions !== undefined && explicitOptions.length >= 2) ||
+      plan.composition === "comparison" ||
+      plan.composition === "split-view" ||
+      brief.desiredComposition === "comparison" ||
+      /compar/i.test(`${brief.screen ?? ""} ${brief.purpose ?? ""} ${brief.primaryDecision ?? ""}`);
+    if (!hasComparisonIntent) return null;
+
+    const GROUPABLE_PRIMITIVES = new Set(["metric", "panel", "sectionHeader", "modelRow"]);
+    const valuesFor = (slot: ContentSlot): string[] | null => {
+      const stated = brief.optionValues?.[slot.label];
+      if (Array.isArray(stated) && stated.length >= 2) return [...stated];
+      if (typeof slot.value === "string") {
+        const parts = slot.value.split("·").map((s) => s.trim()).filter(Boolean);
+        if (parts.length >= 2) return parts;
+      }
+      return null;
+    };
+    const candidates = slots.filter(
+      (slot) =>
+        typeof slot.value === "string" &&
+        slot.value.trim().length > 0 &&
+        GROUPABLE_PRIMITIVES.has(slot.primitive) &&
+        slot.kind !== "heading" &&
+        slot.kind !== "action",
+    );
+    if (candidates.length < 2) return null;
+    const valuesBySlotId = new Map<string, string[] | null>(candidates.map((slot) => [slot.id, valuesFor(slot)]));
+
+    let optionCount: number;
+    if (explicitOptions !== undefined && explicitOptions.length >= 2) {
+      optionCount = explicitOptions.length;
+    } else {
+      // The modal values-length among candidates: most frequent, tie → the
+      // larger count. Deterministic (counts only, no slot-order input).
+      const frequencies = new Map<number, number>();
+      for (const values of valuesBySlotId.values()) {
+        if (values === null) continue;
+        frequencies.set(values.length, (frequencies.get(values.length) ?? 0) + 1);
+      }
+      let bestLength: number | null = null;
+      let bestFrequency = 0;
+      for (const [length, frequency] of frequencies) {
+        if (frequency > bestFrequency || (frequency === bestFrequency && (bestLength === null || length > bestLength))) {
+          bestLength = length;
+          bestFrequency = frequency;
+        }
+      }
+      if (bestLength === null) return null;
+      optionCount = bestLength;
+    }
+    if (optionCount < 2) return null;
+
+    const grouped = candidates.filter((slot) => {
+      const values = valuesBySlotId.get(slot.id);
+      return values !== undefined && values !== null && values.length === optionCount;
+    });
+    if (grouped.length < 2) return null;
+
+    const options =
+      explicitOptions !== undefined && explicitOptions.length >= 2
+        ? explicitOptions.map((option) => ({ name: option.name, ...(option.photo ? { photo: option.photo } : {}) }))
+        : Array.from({ length: optionCount }, (_, i) => ({ name: `Option ${i + 1}` }));
+    const rows = grouped.map((slot) => {
+      const values = valuesBySlotId.get(slot.id) ?? [];
+      return { label: slot.label, ...Object.fromEntries(values.map((v, j) => [`v${j}`, v])) };
+    });
+    const firstGroupedSlot = grouped[0]!;
+    return {
+      call: {
+        fn: "comparison",
+        id: firstGroupedSlot.id,
+        parent: firstGroupedSlot.regionId,
+        args: { options, rows },
+      },
+      slotIds: new Set(grouped.map((slot) => slot.id)),
+      firstSlotId: firstGroupedSlot.id,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /** Turns one content slot into a runtime call. `notes` records the builder's honest decisions. */

@@ -4258,6 +4258,162 @@ function emitComponent(
       break;
     }
 
+    case "comparison": {
+      // Side-by-side comparison: one column per option (photo placeholder +
+      // name), then aligned attribute rows — one label column and one value
+      // cell per option. This is what stops comparison attributes being
+      // rendered as repeated metric tiles.
+      const L = comparisonLayout(p, box.w, grid, typeScale);
+      operations.push(
+        op({
+          type: "createFrame",
+          id: spec.id,
+          parent: parentHint,
+          name: L.title || "Comparison",
+          x: box.x,
+          y: box.y,
+          width: Math.max(80, Math.round(box.w)),
+          height: Math.max(40, Math.round(box.h || L.height)),
+          fill: str("surface", "#FFFFFF"),
+          stroke: "#E8E6DF",
+          strokeWeight: 1,
+          radius: num("radius", grid),
+          layoutMode: "VERTICAL",
+          padding: L.pad,
+          itemSpacing: L.gap,
+          clipsContent: true,
+        }),
+      );
+      if (L.title) {
+        operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: L.title, fontSize: fs(14), weight: 600, fill: dsTextColor }));
+      }
+      operations.push(
+        op({
+          type: "createFrame",
+          id: `${spec.id}-header`,
+          parent: spec.id,
+          name: "Options",
+          width: L.innerW,
+          height: L.headerH,
+          layoutMode: "HORIZONTAL",
+          padding: 0,
+          itemSpacing: L.gap,
+          fill: "#00000000",
+        }),
+      );
+      operations.push(
+        op({
+          type: "createFrame",
+          id: `${spec.id}-spacer`,
+          parent: `${spec.id}-header`,
+          name: "Row labels",
+          width: L.labelW,
+          height: L.headerH,
+          fill: "#00000000",
+        }),
+      );
+      L.options.forEach((option, i) => {
+        operations.push(
+          op({
+            type: "createFrame",
+            id: `${spec.id}-option-${i}`,
+            parent: `${spec.id}-header`,
+            name: option.name,
+            width: L.cellW,
+            height: L.headerH,
+            layoutMode: "VERTICAL",
+            padding: 0,
+            itemSpacing: Math.round(6 * typeScale),
+            fill: "#00000000",
+          }),
+        );
+        if (option.photo !== undefined) {
+          operations.push(
+            op({
+              type: "createFrame",
+              id: `${spec.id}-photo-${i}`,
+              parent: `${spec.id}-option-${i}`,
+              name: "Photo",
+              width: L.cellW,
+              height: Math.round(88 * typeScale),
+              fill: "#EDEBE4",
+              radius: grid,
+              layoutMode: "VERTICAL",
+              padding: grid,
+              clipsContent: true,
+            }),
+          );
+          operations.push(
+            op({
+              type: "createText",
+              parent: `${spec.id}-photo-${i}`,
+              name: "Photo label",
+              content: option.photo,
+              fontSize: fs(10),
+              family: "JetBrains Mono",
+              fill: "#6F716A",
+            }),
+          );
+        }
+        operations.push(
+          op({
+            type: "createText",
+            parent: `${spec.id}-option-${i}`,
+            name: "Option name",
+            content: option.name,
+            fontSize: fs(14),
+            weight: 600,
+            fill: dsTextColor,
+            width: L.cellW,
+            textAutoResize: "HEIGHT",
+          }),
+        );
+      });
+      L.rows.forEach((row, j) => {
+        operations.push(
+          op({
+            type: "createFrame",
+            id: `${spec.id}-row-${j}`,
+            parent: spec.id,
+            name: row.label,
+            width: L.innerW,
+            height: L.rowHeights[j],
+            layoutMode: "HORIZONTAL",
+            padding: 0,
+            itemSpacing: L.gap,
+            fill: "#00000000",
+          }),
+        );
+        operations.push(
+          op({
+            type: "createText",
+            parent: `${spec.id}-row-${j}`,
+            name: "Row label",
+            content: row.label,
+            fontSize: fs(12),
+            fill: "#6F716A",
+            width: L.labelW,
+            textAutoResize: "HEIGHT",
+          }),
+        );
+        row.values.forEach((value, i) => {
+          operations.push(
+            op({
+              type: "createText",
+              parent: `${spec.id}-row-${j}`,
+              name: `Value ${i + 1}`,
+              content: value,
+              fontSize: fs(13),
+              fill: dsTextColor,
+              width: L.cellW,
+              textAutoResize: "HEIGHT",
+            }),
+          );
+        });
+      });
+      break;
+    }
+
     case "topologyMap": {
       // Topology is the product's primary spatial explanation, not a generic
       // panel. Build real editable nodes and native vector relationships.
@@ -6470,6 +6626,84 @@ const FIXED_COMPONENT_HEIGHT: Record<string, number> = {
 };
 
 /**
+ * Shared layout arithmetic for the comparison component: one column per
+ * option, aligned attribute rows beneath. Both `estimateHeight` (which
+ * reserves the space) and the emitter (which draws it) read this, so the two
+ * can never disagree about the height — the trace-check rule.
+ */
+function comparisonLayout(
+  props: Record<string, unknown>,
+  width: number,
+  grid: number,
+  typeScale: number,
+): {
+  options: Array<{ name: string; photo?: string }>;
+  rows: Array<{ label: string; values: string[] }>;
+  title: string;
+  labelW: number;
+  cellW: number;
+  innerW: number;
+  pad: number;
+  gap: number;
+  headerH: number;
+  rowHeights: number[];
+  height: number;
+} {
+  const rawOptions: unknown[] = Array.isArray(props.options) ? (props.options as unknown[]) : [];
+  const options = rawOptions.slice(0, 4).map((raw, i) => {
+    const o = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const name = typeof o.name === "string" && o.name.length > 0 ? o.name : `Option ${i + 1}`;
+    const photo = typeof o.photo === "string" && o.photo.length > 0 ? o.photo : undefined;
+    return { name, ...(photo !== undefined ? { photo } : {}) };
+  });
+  if (options.length === 0) options.push({ name: "Option 1" });
+
+  const rawRows: unknown[] = Array.isArray(props.rows) ? (props.rows as unknown[]) : [];
+  const rows = rawRows.slice(0, 20).map((raw, i) => {
+    const r = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+    const label = typeof r.label === "string" && r.label.length > 0 ? r.label : `Row ${i + 1}`;
+    const values = options.map((_, j) => (typeof r[`v${j}`] === "string" ? (r[`v${j}`] as string) : "—"));
+    return { label, values };
+  });
+
+  const title = typeof props.title === "string" ? props.title : "";
+  const pad = Math.round(grid * 1.5);
+  const gap = Math.round(grid / 2);
+  const labelW = Math.max(80, Math.min(190, Math.round(width * 0.22)));
+  const innerW = Math.max(120, width - pad * 2);
+  const n = options.length;
+  const cellW = Math.max(60, Math.floor((innerW - labelW - gap * n) / n));
+
+  const nameH = Math.round(20 * typeScale);
+  const hasPhoto = options.some((o) => o.photo !== undefined);
+  const headerH = hasPhoto ? Math.round(88 * typeScale) + Math.round(6 * typeScale) + nameH : nameH;
+  const titleH = Math.round(22 * typeScale);
+
+  const lineH = Math.round(18 * typeScale);
+  const rowHeights = rows.map((row) => {
+    const labelCpl = Math.max(6, Math.floor(labelW / (12 * typeScale * 0.62)));
+    const valueCpl = Math.max(6, Math.floor(cellW / (13 * typeScale * 0.62)));
+    const labelLines = Math.max(1, Math.ceil(row.label.length / labelCpl));
+    const valueLines = row.values.reduce(
+      (max, v) => Math.max(max, Math.max(1, Math.ceil(v.length / valueCpl))),
+      1,
+    );
+    const lines = Math.max(labelLines, valueLines);
+    return Math.max(Math.round(34 * typeScale), lines * lineH + Math.round(10 * typeScale));
+  });
+
+  const height = Math.round(
+    pad * 2 +
+      (title ? titleH + gap : 0) +
+      headerH +
+      rows.length * gap +
+      rowHeights.reduce((a, h) => a + h, 0),
+  );
+
+  return { options, rows, title, labelW, cellW, innerW, pad, gap, headerH, rowHeights, height };
+}
+
+/**
  * The compiler's own content-height estimator, exported for the pipeline's
  * plan-side content-fit pass (issue #25/#28): the plan must state the room the
  * content needs with the SAME arithmetic the build will apply, or the plan's
@@ -6481,6 +6715,7 @@ export function estimateHeight(spec: ContentSpec, width: number, typeScale = 1, 
   if (spec.kind !== "text") {
     if (spec.kind === "component") {
       if (spec.type === "topologyMap") return Math.round(320 * typeScale);
+      if (spec.type === "comparison") return comparisonLayout(spec.props, width, grid, typeScale).height;
       // A hug component knows its own height exactly — it is the same number the
       // emitter will draw. Using the generic 90px estimate here is what made the
       // layout reserve 90px of column for a 36px nav item.

@@ -175,9 +175,12 @@ export const BriefInputSchema = z
      *
      * The pipeline never invents a number. Anything not named here is drawn as
      * a placeholder and marked illustrative, so a demo screen cannot be
-     * mistaken for a live one.
+     * mistaken for a live one. An array gives one value per compared option,
+     * in option order.
      */
-    values: z.record(z.string().max(160), z.string().max(120)).optional(),
+    values: z.record(z.string().max(160), z.union([z.string().max(120), z.array(z.string().max(120)).max(6)])).optional(),
+    /** The things being compared (name, optional photo source), one column each. Required to render a side-by-side comparison with named columns. */
+    options: z.array(z.union([z.string().max(120), z.object({ name: z.string().min(1).max(120), photo: z.string().max(300).optional() }).strict()])).max(4).optional(),
     /** Existing patterns in the file worth reusing. */
     existingPatterns: z.array(z.string().max(120)).max(20).optional(),
     /**
@@ -249,6 +252,14 @@ export interface NormalizedBrief {
   optionalInformation: string[];
   /** Real values, keyed by the information they belong to. */
   values: Record<string, string>;
+  /** Comparison options, normalized; empty when the brief compares nothing by name. */
+  options: Array<{ name: string; photo?: string }>;
+  /**
+   * Per-option values for items whose brief value was an array, keyed by the
+   * information text, in option order. Only items stated as arrays appear
+   * here; `values` keeps the joined ' · ' string for every existing consumer.
+   */
+  optionValues: Record<string, string[]>;
   data: {
     mode: "live" | "demo" | "unknown";
     notes: string | null;

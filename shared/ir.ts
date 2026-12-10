@@ -279,6 +279,7 @@ export const ComponentSpecSchema = z
         "memoryBudget",
         "fitGauge",
         "compatibilityMatrix",
+        "comparison",
         // Visualization + presentation engine: diagrams, charts, decks.
         "flowNode",
         "decisionDiamond",

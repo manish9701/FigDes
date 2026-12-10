@@ -26,6 +26,8 @@
     "values": {
       "cluster health": "Degraded"
     },
+    "options": [],
+    "optionValues": {},
     "data": {
       "mode": "demo",
       "notes": null,

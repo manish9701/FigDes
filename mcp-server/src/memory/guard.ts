@@ -939,12 +939,18 @@ export function snapshotFromIR(ir: {
 
   // Interactive components with no label: buttons, pills and rows that nothing
   // names. State communicated without words fails the critical-states rule.
-  const LABELLED = new Set(["metric", "statusPill", "deviceNode", "modelRow", "navItem", "button", "sectionHeader"]);
+  const LABELLED = new Set(["metric", "statusPill", "deviceNode", "modelRow", "navItem", "button", "sectionHeader", "comparison"]);
   let unlabeledComponents = 0;
   for (const node of ir.content) {
     if (node.kind !== "component" || !node.type || !LABELLED.has(node.type)) continue;
     const props = node.props ?? {};
-    const named = ["label", "title", "value"].some((k) => typeof props[k] === "string" && (props[k] as string).length > 0);
+    const named =
+      ["label", "title", "value"].some((k) => typeof props[k] === "string" && (props[k] as string).length > 0) ||
+      (node.type === "comparison" &&
+        Array.isArray(props.options) &&
+        (props.options as unknown[]).some(
+          (o) => !!o && typeof o === "object" && typeof (o as { name?: unknown }).name === "string" && ((o as { name: string }).name.length > 0),
+        ));
     if (!named) unlabeledComponents += 1;
   }
 

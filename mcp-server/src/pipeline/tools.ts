@@ -133,6 +133,29 @@ function programLabels(program: { content: Array<{ args: Record<string, unknown>
       const v = call.args[key];
       if (typeof v === "string" && v.length > 0) labels.push(v);
     }
+    // A comparison call carries its copy nested: option names up top, and
+    // per-attribute rows below (row label + one v{0..} cell per option).
+    // Names only for options — a photo is an asset, not information.
+    const options = call.args["options"];
+    if (Array.isArray(options)) {
+      for (const option of options) {
+        if (typeof option !== "object" || option === null) continue;
+        const name = (option as Record<string, unknown>)["name"];
+        if (typeof name === "string" && name.length > 0) labels.push(name);
+      }
+    }
+    const rows = call.args["rows"];
+    if (Array.isArray(rows)) {
+      for (const row of rows) {
+        if (typeof row !== "object" || row === null) continue;
+        const record = row as Record<string, unknown>;
+        const rowLabel = record["label"];
+        if (typeof rowLabel === "string" && rowLabel.length > 0) labels.push(rowLabel);
+        for (const [key, value] of Object.entries(record)) {
+          if (/^v\d+$/.test(key) && typeof value === "string" && value.length > 0) labels.push(value);
+        }
+      }
+    }
   }
   return labels;
 }
@@ -962,6 +985,38 @@ export async function designPipelineTool(
     ...(decisionRecordDrift !== null ? { decisionRecordDrift } : {}),
   };
 
+  // Nothing was built on a refused/blocked return below, so the full
+  // plan/program/visual-intelligence (art direction, alternatives, skill
+  // trace) does not travel — problems/findings/summary carry the refusal.
+  // The slim payload keeps what a caller needs to fix and retry: the brief
+  // and its assumptions/clarifications/blockers, the builder notes, a
+  // one-line-per-region plan summary, check statuses (not their detail),
+  // finding id/severity/summary/fix/nodeIds, and the measurement basis.
+  const slimCommon = {
+    brief,
+    assumptions,
+    clarifications,
+    blockers,
+    programNotes: built.notes,
+    intelligence: common.intelligence,
+    planSummary: {
+      id: plan.id,
+      composition: plan.composition,
+      canvas: plan.canvas,
+      regions: plan.regions.map((r) => ({ id: r.id, role: r.role })),
+      notPlaced: plan.notPlaced,
+    },
+    structure: {
+      status: structure.status,
+      checks: structure.checks.map((c) => ({ id: c.id, status: c.status })),
+      findings: structure.findings.map((f) => ({ id: f.id, severity: f.severity, summary: f.summary, fix: f.fix, nodeIds: f.nodeIds })),
+    },
+    applicabilityBasis,
+    measurement: common.measurement,
+    ...decisionReadback,
+    ...(decisionRecordDrift !== null ? { decisionRecordDrift } : {}),
+  };
+
   /**
    * Issue #30 — the record evidence both final report stages share: the
    * brief and its constraints, the compiled intent, the skills and their
@@ -1098,7 +1153,7 @@ export async function designPipelineTool(
       emptyRegions,
     );
     return {
-      ...common,
+      ...slimCommon,
       status: "refused",
       stage: "empty-shell",
       emptyShell: { blocking: true, emptyRegions, findings: emptyShellFindings.map((f) => f.id) },
@@ -1148,7 +1203,7 @@ export async function designPipelineTool(
       intakeGenericity.findings.map((f) => f.id),
     );
     return {
-      ...common,
+      ...slimCommon,
       status: "refused",
       stage: "genericity",
       genericity: { score: intakeGenericity.score, blocking: true, findings: intakeGenericity.findings },
@@ -1178,7 +1233,7 @@ export async function designPipelineTool(
       completenessBlockers.flatMap((f) => f.nodeIds),
     );
     return {
-      ...common,
+      ...slimCommon,
       status: "refused",
       stage: "completeness",
       completeness: { blocking: true, findings: completenessBlockers.map((f) => f.id) },
@@ -1200,7 +1255,7 @@ export async function designPipelineTool(
   });
   if (gate) {
     stage(trace, "apply-refused", "The checkpoint gate refused the build; nothing was created.");
-    return { ...common, status: "refused", gate, report: null, trace };
+    return { ...slimCommon, status: "refused", gate, report: null, trace };
   }
 
   if (!compiled.applicable) {
@@ -1212,7 +1267,7 @@ export async function designPipelineTool(
         : "The program does not resolve to a buildable screen; nothing was created.",
     );
     return {
-      ...common,
+      ...slimCommon,
       status: "blocked",
       problems: compiled.inapplicableReasons,
       applicabilityBasis,

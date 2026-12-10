@@ -48,11 +48,18 @@ function run(briefInput) {
   const compiled = executeRuntime(refined.program);
   const program = refined.measured > 0 ? refined.program : built.program;
   // Mirror of tools.ts programLabels: every string arg that can carry copy.
-  const labels = program.content.flatMap((c) =>
-    ["text", "label", "title", "value", "date", "detail"]
-      .map((k) => c.args[k])
-      .filter((v) => typeof v === "string" && v.length > 0),
-  );
+  const labels = program.content.flatMap((c) => {
+    const out = ["text", "label", "title", "value", "date", "detail"]
+      .map((k) => c.args?.[k])
+      .filter((v) => typeof v === "string" && v.length > 0);
+    if (Array.isArray(c.args?.options)) for (const o of c.args.options) if (typeof o?.name === "string") out.push(o.name);
+    if (Array.isArray(c.args?.rows))
+      for (const r of c.args.rows) {
+        if (typeof r?.label === "string") out.push(r.label);
+        for (const [k, v] of Object.entries(r ?? {})) if (/^v\d+$/.test(k) && typeof v === "string") out.push(v);
+      }
+    return out;
+  });
   const structure = verifyPlan(plan, brief, compiled, labels);
   return { brief, assumptions, clarifications, blockers, plan, built, program, compiled, structure };
 }

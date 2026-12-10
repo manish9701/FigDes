@@ -492,6 +492,12 @@ export const PRIMITIVE_ARGUMENTS: Record<string, ArgSpec[]> = {
   ],
   fitGauge: [bool("fits", "Whether the model fits."), text("verdict", "Verdict word shown in the pill.", '"Fits"'), text("detail", "Supporting line.")],
   compatibilityMatrix: [structured("rows", "object[]", "Model-by-machine rows.", '[{ "label": "llama-70b", "machine": "gpu-1", "verdict": "fits" }]')],
+  comparison: [
+    structured("options", "object[]", "Options compared, one column each: [{ name, photo? }].", '[{ "name": "Rust bouclé chair", "photo": "rust.jpg" }, { "name": "Leather chair" }]'),
+    structured("rows", "object[]", "Attribute rows: { label, v0, v1, ... } with one v{columnIndex} value per option.", '[{ "label": "price", "v0": "$220", "v1": "$240" }]'),
+    text("title", "Optional title above the columns.", '"Choose a chair"'),
+    text("surface", "Card surface."),
+  ],
 
   /* ---- logo ---- */
   logoMark: [
@@ -870,4 +876,5 @@ export const PRIMITIVE_EXAMPLES: Record<string, string> = {
   loadingState: '{ fn: "loadingState", id: "fit-check", parent: "inspector", args: { title: "Estimating memory fit", body: "Configuring… this usually takes a few seconds." } }',
   successState: '{ fn: "successState", id: "test-pass", parent: "inspector", args: { title: "Test request succeeded", body: "200 OK at 14:32", action: "Connect a client" } }',
   errorState: '{ fn: "errorState", id: "runtime-fail", parent: "inspector", args: { title: "Runtime crashed", body: "Exit code 1 at 14:31. Restarting usually clears it.", action: "Restart runtime" } }',
+  comparison: '{ fn: "comparison", id: "chairs", parent: "content", args: { title: "Choose a chair", options: [{ name: "Rust bouclé chair", photo: "rust.jpg" }, { name: "Leather chair" }], rows: [{ label: "price", v0: "$220", v1: "$240" }] } }',
 };

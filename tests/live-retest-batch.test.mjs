@@ -290,3 +290,121 @@ test("a failed auto-render is named on the payload, never silent, and never fail
   assert.notEqual(result.status, "refused", `the build itself stands: ${JSON.stringify(result.problems ?? [])}`);
   assert.match(result.render?.error ?? "", /plugin busy/, `the render failure is named: ${JSON.stringify(result.render)}`);
 });
+
+/* -------------------------------------------------------------------------- */
+/* Mobile platform inference + tappable-detection refinements                  */
+/* -------------------------------------------------------------------------- */
+
+test("a phone-sized scan root is judged by touch tap-target rules", () => {
+  const nodes = [
+    node({ id: "1:1", name: "Home", w: 390, h: 844 }),
+    node({ id: "2:1", parentId: "1:1", depth: 1, name: "Send button", x: 16, y: 700, w: 358, h: 32, radius: 8, layoutMode: "HORIZONTAL" }),
+    node({
+      id: "2:2", parentId: "2:1", depth: 2, type: "TEXT", name: "Send", x: 8, y: 8, w: 60, h: 16,
+      text: { content: "Send", length: 4, truncated: false, size: 14, family: "Inter", style: "Regular", color: "#111111", styled: true },
+    }),
+  ];
+  const inferred = byRule(runRules(metrics(nodes), "review"), "tap-target-size");
+  const hit = inferred.find((f) => f.nodeIds.includes("2:1"));
+  assert.ok(hit, "a 32px tall button on a phone screen is a touch finding");
+  assert.equal(hit.severity, "serious", "32px is below the 44px touch floor (desktop would only advise)");
+  assert.equal(hit.evidence.platform, "touch");
+
+  const explicit = byRule(runRules(metrics(nodes), "review", { platform: "desktop" }), "tap-target-size").find((f) => f.nodeIds.includes("2:1"));
+  assert.equal(explicit?.evidence.platform, "desktop", "an explicit platform still wins over inference");
+});
+
+test("a wordless logo mark is decoration, not an icon-only button", () => {
+  const findings = runRules(
+    metrics([
+      node({ id: "1:1", name: "Screen", w: 800, h: 600 }),
+      node({ id: "2:1", parentId: "1:1", depth: 1, name: "Logo", x: 16, y: 16, w: 40, h: 40, radius: 12, layoutMode: "HORIZONTAL" }),
+      node({ id: "2:2", parentId: "2:1", depth: 2, type: "VECTOR", name: "Mark", x: 4, y: 4, w: 32, h: 32 }),
+      node({ id: "3:1", parentId: "1:1", depth: 1, name: "Icon button", x: 16, y: 100, w: 40, h: 40, radius: 8, layoutMode: "HORIZONTAL" }),
+      node({ id: "3:2", parentId: "3:1", depth: 2, type: "VECTOR", name: "Plus glyph", x: 12, y: 12, w: 16, h: 16 }),
+    ]),
+    "review",
+  );
+  const iconOnly = byRule(findings, "icon-only-control");
+  assert.ok(!iconOnly.some((f) => f.nodeIds.includes("2:1")), "the logo mark carries no control signal");
+  assert.ok(iconOnly.some((f) => f.nodeIds.includes("3:1")), "a named icon button with no label still fires");
+});
+
+test("a pill eyebrow carrying a sentence is copy, not a tappable chip", () => {
+  const findings = runRules(
+    metrics([
+      node({ id: "1:1", name: "Screen", w: 390, h: 844 }),
+      node({ id: "2:1", parentId: "1:1", depth: 1, name: "Eyebrow", x: 16, y: 16, w: 190, h: 28, radius: 999, layoutMode: "HORIZONTAL" }),
+      node({
+        id: "2:2", parentId: "2:1", depth: 2, type: "TEXT", name: "Shopping, but honest", x: 12, y: 6, w: 170, h: 16,
+        text: { content: "Shopping, but honest", length: 20, truncated: false, size: 13, family: "Inter", style: "Regular", color: "#111111", styled: true },
+      }),
+    ]),
+    "review",
+  );
+  assert.ok(!byRule(findings, "tap-target-size").some((f) => f.nodeIds.includes("2:1")), "the sentence pill is a tagline, not a target");
+});
+
+/* -------------------------------------------------------------------------- */
+/* Two open sessions: most-recent default + supersede-on-register              */
+/* -------------------------------------------------------------------------- */
+
+const fakeSocket = () => {
+  const handlers = {};
+  const sent = [];
+  const sock = {
+    handlers,
+    sent,
+    closed: false,
+    on: (event, cb) => {
+      handlers[event] = cb;
+    },
+    readyState: 1,
+    OPEN: 1,
+    send: (msg) => sent.push(JSON.parse(msg)),
+    close: () => {
+      sock.closed = true;
+    },
+  };
+  return sock;
+};
+
+test("status resolution defaults to the most recent panel; same-screen duplicates resolve to the newest", async () => {
+  const { SessionRegistry: Registry } = await import("../mcp-server/dist-test/reliability/sessions.js");
+  const registry = new Registry();
+  const s1 = registry.add(fakeSocket());
+  Object.assign(s1, { fileKey: "k1", fileName: "One.fig", pageId: "p1", pageName: "Home" });
+  const s2 = registry.add(fakeSocket());
+  Object.assign(s2, { fileKey: "k2", fileName: "Two.fig", pageId: "p2", pageName: "Dash" });
+
+  assert.equal(registry.resolveForStatus(), s2, "status defaults to the most recently connected panel");
+  assert.equal(registry.resolveForStatus(s1.id), s1, "an explicit id still wins");
+  assert.throws(() => registry.resolve(), /ambiguous/, "mutating resolution still never guesses across files");
+
+  const s3 = registry.add(fakeSocket());
+  Object.assign(s3, { fileKey: "k2", fileName: "Two.fig", pageId: "p2", pageName: "Dash" });
+  // Two panels on the SAME file+page: resolve() returns the newest of that
+  // screen once the other file's panel is gone from the live set... with
+  // k1 also live it stays ambiguous across files, so drop k1 first.
+  s1.socket.readyState = 3; // CLOSED-ish: no longer reachable
+  assert.equal(registry.resolve(), s3, "same-screen duplicates resolve to the newest registration");
+});
+
+test("registering a second panel on the same screen closes the older one", async () => {
+  const { SessionRegistry: Registry } = await import("../mcp-server/dist-test/reliability/sessions.js");
+  const registry = new Registry();
+  const sock1 = fakeSocket();
+  const s1 = registry.add(sock1);
+  Object.assign(s1, { fileKey: "k1", fileName: "Home.fig", pageId: "p1", pageName: "Home" });
+
+  const sock2 = fakeSocket();
+  const s2 = registry.add(sock2);
+  Object.assign(s2, { fileKey: "k1", fileName: "Home.fig", pageId: "p1", pageName: "Home" });
+  const linked = registry.linkGeneration(s2);
+
+  assert.deepEqual(linked.superseded, [s1.id], "the older duplicate is reported superseded");
+  assert.ok(sock1.sent.some((m) => m.type === "disconnect"), "the old panel is told it was superseded");
+  assert.equal(sock1.closed, true, "the old socket is closed by the server");
+  assert.equal(registry.get(s1.id), undefined, "the old session leaves the registry");
+  assert.equal(registry.resolve(), s2, "the newest panel is the unambiguous target now");
+});

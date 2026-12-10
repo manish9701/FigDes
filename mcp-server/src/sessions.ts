@@ -1032,11 +1032,42 @@ export class SessionRegistry {
    * same-named different file can cost at most a ledger check, never a
    * blind duplicate.
    */
-  linkGeneration(session: Session): { reboundFrom?: string; readyMs?: number } {
+  linkGeneration(session: Session): { reboundFrom?: string; readyMs?: number; superseded?: string[] } {
     const reversed = [...this.recentDisconnects].reverse();
     // "Unknown file" carries no identity: two unregistered-ish sessions must
     // never be linked just because both are unknown.
     const hasRealIdentity = session.fileKey !== null || session.fileName !== "Unknown file";
+
+    // Duplicate panels on the SAME file+page: the newest registration wins
+    // and the older panel is closed by the server itself. Two live sockets
+    // for one screen made every omitted-sessionId call ambiguous (the
+    // first status check failed outright); a reopened panel is the one the
+    // user is looking at. Requires a known page — without one, sameness of
+    // page cannot be proven, so nothing is closed.
+    const superseded: string[] = [];
+    if (hasRealIdentity && (session.pageId || session.pageName)) {
+      for (const other of this.all()) {
+        if (other.id === session.id || !other.reachable || other.stableKey !== session.stableKey) continue;
+        try {
+          other.send({
+            type: "disconnect",
+            reason: "Superseded by a newer Figma panel for the same file and page. Reopen the panel to reconnect.",
+          });
+        } catch {
+          // Already gone — disposal below still cleans up.
+        }
+        other.dispose("Superseded by a newer plugin panel for the same file and page.");
+        try {
+          other.socket.close(1000, "superseded by newer panel");
+        } catch {
+          // Socket already closing.
+        }
+        this.sessions.delete(other.id);
+        this.wsToSession.delete(other.socket);
+        superseded.push(other.id);
+      }
+    }
+
     const match =
       // Exact same file+page first: a reopened plugin on the same screen is
       // unambiguously the successor, whatever the socket id changed to.
@@ -1049,7 +1080,7 @@ export class SessionRegistry {
             d.fileName !== "Unknown file" &&
             d.fileName === session.fileName),
       );
-    if (!match) return {};
+    if (!match) return superseded.length > 0 ? { superseded } : {};
     this.lineage.set(match.sessionId, { to: session.id, fileKey: session.fileKey, fileName: session.fileName, at: Date.now() });
     // The replacement is known here, so the ledger stops pointing at a socket
     // that no longer exists: resume_job can then be called without a sessionId.
@@ -1062,7 +1093,7 @@ export class SessionRegistry {
     if (idx >= 0) this.recentDisconnects.splice(idx, 1);
     const readyMs = Date.now() - match.at;
     recordReconnect(readyMs);
-    return { reboundFrom: match.sessionId, readyMs };
+    return { reboundFrom: match.sessionId, readyMs, ...(superseded.length > 0 ? { superseded } : {}) };
   }
 
   get(id: string): Session | undefined {
@@ -1118,11 +1149,38 @@ export class SessionRegistry {
     }
     if (live.length === 1) return live[0]!;
 
+    // The same file+page opened twice is ONE target with two panels: the
+    // newest registration is unambiguously the one the user is looking at,
+    // so resolve to it instead of failing every omitted-id call. Distinct
+    // files/pages stay ambiguous (SPEC §33) — never guess across files.
+    if (new Set(live.map((s) => s.stableKey)).size === 1) {
+      return [...live].reverse().sort((a, b) => b.connectedAt - a.connectedAt || b.lastSeen - a.lastSeen)[0]!;
+    }
+
     throw new Error(
       `Multiple Figma files have the plugin open, so the target is ambiguous. Pass an explicit sessionId. Open sessions:\n${live
         .map((s) => `  ${s.id}  ${s.describe()}`)
         .join("\n")}`,
     );
+  }
+
+  /**
+   * The session a read-only status check should report: explicit id when
+   * given, otherwise the most recently connected live session. Status is
+   * not a mutation, so defaulting to the newest panel cannot target the
+   * wrong file destructively — and failing the very first status check
+   * because the plugin happens to be open twice (the common case) teaches
+   * callers nothing. Mutating tools keep resolve()'s stricter policy.
+   */
+  resolveForStatus(sessionId?: string): Session {
+    if (sessionId) return this.resolve(sessionId);
+    const live = this.all().filter((s) => s.reachable);
+    if (live.length === 0) {
+      throw new Error(
+        "No Figma Design Agent plugin is connected. Open the plugin in the target Figma file and keep it running.",
+      );
+    }
+    return [...live].reverse().sort((a, b) => b.connectedAt - a.connectedAt || b.lastSeen - a.lastSeen)[0]!;
   }
 
   /**

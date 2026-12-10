@@ -39,7 +39,7 @@ class MockPlugin {
   nextId = 100;
   created = [];
 
-  async connect() {
+  async connect(identity = {}) {
     this.ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?secret=${SECRET}`);
 
     this.ws.on("message", (raw) => {
@@ -66,10 +66,10 @@ class MockPlugin {
     this.ws.send(
       JSON.stringify({
         type: "register",
-        fileKey: "abc123",
-        fileName: "Acme Labs",
-        pageId: "0:1",
-        pageName: "Dashboard",
+        fileKey: identity.fileKey ?? "abc123",
+        fileName: identity.fileName ?? "Acme Labs",
+        pageId: identity.pageId ?? "0:1",
+        pageName: identity.pageName ?? "Dashboard",
         selection: [],
         pluginVersion: "0.1.0",
         secret: SECRET,
@@ -448,6 +448,7 @@ async function main() {
 
   const plugin = new MockPlugin();
   let second = null;
+  let third = null;
 
   console.log("  security");
   await check("MCP rejects requests without the bearer secret", async () => {
@@ -1350,17 +1351,28 @@ await check("final_qa fails a screen with no focal hierarchy", async () => {
 });
 
 console.log("\n  session safety");
-  await check("refuses to guess when the target file is ambiguous", async () => {
+  await check("duplicate panels supersede; mutations still refuse cross-file ambiguity", async () => {
     second = new MockPlugin();
     await second.connect();
-    const { isError, text } = await callTool("figma_status");
-    assert.equal(isError, true);
-    assert.match(text, /ambiguous/i);
+    // Same file+page opened twice: the server closes the older panel itself
+    // and status defaults to the newest instead of failing outright.
+    const status = await callTool("figma_status");
+    assert.equal(status.isError, false, `status must not fail on a duplicate panel: ${status.text ?? ""}`);
+    assert.equal(status.data.connected, true);
+
+    // A DIFFERENT file open alongside is genuinely ambiguous for anything
+    // that acts: resolution still refuses to guess (SPEC §33).
+    third = new MockPlugin();
+    await third.connect({ fileKey: "xyz789", fileName: "Other.fig", pageId: "0:9", pageName: "Other" });
+    const inspect = await callTool("inspect_file", {});
+    assert.equal(inspect.isError, true, "cross-file ambiguity still refuses");
+    assert.match(inspect.text, /ambiguous/i);
   });
 
   console.log(`\n  ${passed} checks passed${process.exitCode ? ", some failed" : ""}\n`);
 
   second?.ws.close();
+  third?.ws.close();
   plugin.ws.close();
   server.kill();
   await sleep(100);

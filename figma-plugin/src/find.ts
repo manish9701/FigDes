@@ -114,14 +114,28 @@ const ROLES: Record<string, { description: string; match: Predicate }> = {
         }
         return { score: 0.8, reason: `role primaryAction: layer named "${ctx.name}"` };
       }
+      // A layer *named* like the button ("Send button", "Continue button")
+      // is the button itself whatever holds its label — the anchored exact
+      // list above misses every multi-word name, so without this branch a
+      // big ancestor frame that merely holds a "TRY" caption can outrank it.
+      if (ctx.type !== "TEXT" && (/\b(button|cta)\b/i.test(ctx.lower) || /^(send|deploy|continue|confirm|submit|save|post|publish|create|start|done|next|try|get started|sign in|log in|join|book|buy)\b/i.test(ctx.lower))) {
+        return ctx.height > 0 && ctx.height <= 96 && ctx.width <= 720
+          ? { score: 0.9, reason: `role primaryAction: layer named "${ctx.name}"` }
+          : { score: 0.55, reason: `role primaryAction: large container named "${ctx.name}" (not button-sized)` };
+      }
+      if (ctx.type === "TEXT" && /\bbutton\b/i.test(ctx.lower)) {
+        return { score: 0.85, reason: `role primaryAction: layer named "${ctx.name}"` };
+      }
       // A real button is usually a plain FRAME/GROUP whose label lives in a
       // child TEXT node, so the layer name carries no signal at all. Match
       // on the label it holds instead — otherwise a FRAME labelled "Send"
       // scores 0 while every COMPONENT instance named "Button" scores 1.0.
+      // The label only has to START with the verb ("TRY NOW", "Send now"):
+      // exact equality missed every suffixed call to action.
       if (ctx.type === "FRAME" || ctx.type === "GROUP" || ctx.type === "COMPONENT") {
         const label = ctx.texts
           .map((t) => t.trim())
-          .find((t) => /^(send|deploy|continue|confirm|submit|save|post|publish|create|start|done|next|sign in|log in|get started|try|join|book|buy|add to cart)$/i.test(t));
+          .find((t) => /^(send|deploy|continue|confirm|submit|save|post|publish|create|start|done|next|sign in|log in|get started|try|join|book|buy|add to cart)\b/i.test(t));
         if (label) {
           // Every ancestor of the label matches too, so size separates the
           // button from its containers: a button-sized holder scores full,

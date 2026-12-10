@@ -62,7 +62,7 @@ interface Ctx {
 export interface RuleOptions {
   /** Report scan metadata for the caller. */
   scan?: { pageLoads: number; pagesCached: boolean };
-  /** Target platform for size-based rules. Default "desktop". */
+  /** Target platform for size-based rules. Default: inferred from the scan root (phone-sized portrait ⇒ touch), else desktop. */
   platform?: TargetPlatform;
 }
 
@@ -259,9 +259,11 @@ export function runRules(metrics: MetricsReport, ruleset: RuleSet, options: Rule
     ]),
     dominantRadius: dominant(nodes.flatMap((n) => (typeof n.radius === "number" && n.radius > 0 ? [n.radius] : []))),
     radiusScale: [...new Set<number>([...RADIUS_SCALE, ...consistentRadii])].sort((a, b) => a - b),
-    // Desktop is the default because most Figma work is a web/desktop surface;
-    // a touch target has to say so explicitly.
-    platform: options.platform ?? "desktop",
+    // Platform: explicit option wins. Otherwise a phone-sized scan root
+    // (portrait, ≤500px wide — a 390px phone screen) is judged by touch
+    // rules, not desktop ones: without this, mobile screens were silently
+    // held to the 24px desktop floor instead of the 44px touch minimum.
+    platform: options.platform ?? inferPlatform(nodes),
   };
 
   const rules = ruleset === "audit" ? AUDIT_RULES : REVIEW_RULES;
@@ -313,6 +315,13 @@ export function runRules(metrics: MetricsReport, ruleset: RuleSet, options: Rule
   }
 
   return trimmed;
+}
+
+/** Touch when the scan root is a phone-sized portrait frame; desktop otherwise. */
+function inferPlatform(nodes: NodeMetrics[]): TargetPlatform {
+  const root = nodes.find((n) => n.depth === 0) ?? nodes[0];
+  if (root && root.w > 0 && root.w <= 500 && root.h > root.w) return "touch";
+  return "desktop";
 }
 
 const RULE_VERSION = "figdes-evaluator-1";
@@ -982,6 +991,29 @@ function looksInteractive(n: NodeMetrics, c: Ctx): boolean {
   // auto-layout), so a lone name or a lone affordance is not a control on
   // its own.
   const hasLabel = hasVisibleLabel(n, c);
+
+  // A wordless mark with no control name is decoration, not a control: a
+  // logo tile (radius/auto-layout affordances, vector children, no text)
+  // read as an icon-only button. Real icon-only controls carry a name
+  // signal ("Icon button", glyph names) — with neither label nor name,
+  // nothing ties the shape to an action.
+  if (!hasLabel && !hasNameSignal) return false;
+
+  // A sentence is copy, not a control label: a pill eyebrow whose only text
+  // is a clause ("Shopping, but honest") collects affordance + auto-layout
+  // + label signals yet reads as a tagline, not a tappable chip. Buttons
+  // name their action in a word or two; a comma/semicolon or a long clause
+  // is prose. A name signal still wins — a real button may carry a long
+  // label under a control name.
+  if (!hasNameSignal && hasLabel) {
+    const texts = subtreeTexts(n, c)
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0);
+    const sentenceLike =
+      texts.length > 0 && texts.every((t) => /[,;:]/.test(t) || t.split(/\s+/).length > 4);
+    if (sentenceLike) return false;
+  }
+
   const signals = [hasLabel, hasAutoLayout, hasAffordance, hasNameSignal].filter(Boolean).length;
   return signals >= 2;
 }
@@ -1038,6 +1070,22 @@ function tinyTapTarget(n: NodeMetrics, c: Ctx): Finding[] {
         `Grow the hit area to at least ${floor}x${floor} for ${platform}, or wrap the visual in an invisible frame so the target is large without changing the appearance.`,
     },
   ];
+}
+
+/** Every text content in the node's subtree (itself included). */
+function subtreeTexts(n: NodeMetrics, c: Ctx): string[] {
+  const out: string[] = [];
+  const stack: NodeMetrics[] = [n];
+  const seen = new Set<string>();
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    if (seen.has(current.id)) continue;
+    seen.add(current.id);
+    if (current.text && current.text.content.trim().length > 0) out.push(current.text.content);
+    const kids = c.childrenOf.get(current.id);
+    if (kids) stack.push(...kids);
+  }
+  return out;
 }
 
 /**

@@ -973,6 +973,29 @@ test("find_node primaryAction finds the Send button on this page, not dashboard 
   assert.equal(reply.data.matches[0].id, sendId, `the Send button leads, got: ${JSON.stringify(reply.data.matches.map((m) => `${m.name}:${m.score}`))}`);
 });
 
+test("find_node returns the 'Send button' layer, not the whole frame holding a TRY caption", async () => {
+  const { figma: f } = loadPlugin();
+  const built = await ask(f, "create_design", {
+    operations: [
+      { type: "createFrame", id: "home2", name: "Home", width: 390, height: 844 },
+      { type: "createText", id: "try", parent: "home2", content: "TRY" },
+      { type: "createFrame", id: "sendbtn", parent: "home2", name: "Send button", width: 140, height: 48 },
+      { type: "createEllipse", id: "send-icon", parent: "sendbtn", width: 20, height: 20 },
+    ],
+  });
+  assert.equal(built.ok, true, `build failed: ${built.error ?? ""}`);
+  const sendId = built.data.createdNodes.find((n) => n.temporaryId === "sendbtn")?.figmaNodeId;
+  assert.ok(sendId, "the Send button layer was created");
+
+  const reply = await ask(f, "find_node", { role: "primaryAction" });
+  assert.equal(reply.ok, true, `failed: ${reply.error ?? ""}`);
+  assert.equal(
+    reply.data.matches[0]?.id,
+    sendId,
+    `the named Send button layer leads over the TRY-holding frame, got: ${JSON.stringify(reply.data.matches.map((m) => `${m.name}:${m.score}`))}`,
+  );
+});
+
 /* -------------------------------------------------------------------------- */
 /* Component variants (spec section 2)                                         */
 /* -------------------------------------------------------------------------- */

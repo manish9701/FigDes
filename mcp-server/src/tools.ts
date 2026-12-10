@@ -1238,7 +1238,12 @@ export const TOOLS: ToolDefinition[] = [  {
       const metrics = metricsSnapshot();
       const jobs = registry.jobs.recent(10);
       try {
-        const session = registry.resolve(sessionId);
+        // Status is read-only: with several panels open it defaults to the
+        // most recent instead of failing the first check (mutating tools
+        // keep resolve()'s stricter never-guess policy).
+        const liveSessions = registry.connected();
+        const session = registry.resolveForStatus(sessionId ?? undefined);
+        const defaultedToMostRecent = sessionId === undefined && liveSessions.length > 1;
         const status = session.status();
         /**
          * The build is asked of the plugin, not read from a cache.
@@ -1274,6 +1279,12 @@ export const TOOLS: ToolDefinition[] = [  {
         return {
           ...status,
           ...(liveBuild !== null ? { build: liveBuild } : {}),
+          ...(defaultedToMostRecent
+            ? {
+                sessionSelection: "most-recent" as const,
+                openSessions: liveSessions.map((s) => ({ id: s.id, fileName: s.fileName, pageName: s.pageName, connectedAt: s.connectedAt })),
+              }
+            : {}),
           connected: true,
           sessionName: `${status.fileName} - ${status.pageName || "?"}`,
           /**

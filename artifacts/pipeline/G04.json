@@ -82,19 +82,19 @@
           "x": 0,
           "y": 0,
           "w": 390,
-          "h": 186
+          "h": 170
         },
         "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
-          "height": 186
+          "height": 170
         },
         "grow": 0,
         "padding": {
-          "top": 24,
-          "right": 24,
-          "bottom": 24,
-          "left": 24
+          "top": 16,
+          "right": 16,
+          "bottom": 16,
+          "left": 16
         },
         "gap": 16,
         "align": {
@@ -102,32 +102,26 @@
           "counter": "start"
         },
         "responsive": {
-          "priority": 4,
-          "behavior": "keeps its band; collapses first when the viewport narrows"
+          "priority": 3,
+          "behavior": "fills the space the other regions leave; collapses last"
         },
         "contentHierarchy": [
           "slot-heading-title",
           "slot-action-primary"
         ],
-        "density": "low",
+        "density": "medium",
         "relationships": [
           {
-            "id": "rel-header-subject",
-            "to": "subject",
-            "meaning": "primary surface: the thing being understood (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12), given the most room",
+            "id": "rel-header-steps",
+            "to": "steps",
+            "meaning": "supporting surface: the inputs and validation, stacked one-column: readable at arm's length, thumb-reachable, with errors inline at the control",
             "importance": "primary"
           },
           {
-            "id": "rel-header-context",
-            "to": "context",
-            "meaning": "chrome: surrounding state that gives the subject meaning (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12)",
+            "id": "rel-header-submit",
+            "to": "submit",
+            "meaning": "chrome: the commit action, pinned and always visible: on a narrow viewport the primary action disappears into a scroll if it is not pinned",
             "importance": "primary"
-          },
-          {
-            "id": "rel-header-nav",
-            "to": "nav",
-            "meaning": "chrome: orientation",
-            "importance": "secondary"
           }
         ],
         "primitives": [
@@ -137,97 +131,35 @@
         "constraints": {
           "overflow": "clip"
         },
-        "priority": 4,
+        "priority": 3,
         "interaction": "the screen's primary action, and its identity",
-        "why": "the screen's name, its task and the action it exists for: a band of its own, so the navigation rail can stay a wayfinding rail",
+        "why": "where the flow stands: one line of orientation, no rail",
         "autoLayout": false,
         "columns": 2
       },
       {
-        "id": "nav",
-        "role": "navigation",
-        "composition": "instrument",
-        "parent": null,
-        "order": 0,
-        "bounds": {
-          "x": 0,
-          "y": 218,
-          "w": 208,
-          "h": 94
-        },
-        "layoutMode": "flow-vertical",
-        "sizing": {
-          "width": 208,
-          "height": "fill"
-        },
-        "grow": 0,
-        "padding": {
-          "top": 0,
-          "right": 0,
-          "bottom": 0,
-          "left": 0
-        },
-        "gap": 16,
-        "align": {
-          "primary": "start",
-          "counter": "start"
-        },
-        "responsive": {
-          "priority": 3,
-          "behavior": "keeps its declared size; collapses first when the viewport narrows"
-        },
-        "contentHierarchy": [
-          "slot-heading-eyebrow"
-        ],
-        "density": "medium",
-        "relationships": [
-          {
-            "id": "rel-nav-subject",
-            "to": "subject",
-            "meaning": "primary surface: the thing being understood (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12), given the most room",
-            "importance": "primary"
-          },
-          {
-            "id": "rel-nav-context",
-            "to": "context",
-            "meaning": "chrome: surrounding state that gives the subject meaning (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12)",
-            "importance": "primary"
-          }
-        ],
-        "primitives": [
-          "text"
-        ],
-        "constraints": {
-          "overflow": "clip"
-        },
-        "priority": 3,
-        "interaction": "move between sections of the product",
-        "why": "orientation",
-        "autoLayout": false
-      },
-      {
-        "id": "subject",
-        "role": "primary-visual",
-        "composition": "canvas",
+        "id": "steps",
+        "role": "content",
+        "composition": "editorial",
         "parent": null,
         "order": 1,
         "bounds": {
           "x": 0,
-          "y": 344,
+          "y": 202,
           "w": 390,
-          "h": 281
+          "h": 522
         },
-        "layoutMode": "free",
+        "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
           "height": "fill"
         },
-        "grow": 2,
+        "grow": 1,
         "padding": {
-          "top": 32,
-          "right": 32,
-          "bottom": 32,
-          "left": 32
+          "top": 16,
+          "right": 16,
+          "bottom": 16,
+          "left": 16
         },
         "gap": 16,
         "align": {
@@ -240,83 +172,21 @@
         },
         "contentHierarchy": [
           "slot-heading-description",
-          "slot-3-meta-llama-llama-3-1-405b-instru"
+          "slot-3-meta-llama-llama-3-1-405b-instru",
+          "slot-4-cuda-out-of-memory-while-allocat"
         ],
         "density": "medium",
         "relationships": [
           {
-            "id": "rel-subject-context",
-            "to": "context",
-            "meaning": "chrome: surrounding state that gives the subject meaning (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12)",
+            "id": "rel-steps-submit",
+            "to": "submit",
+            "meaning": "chrome: the commit action, pinned and always visible: on a narrow viewport the primary action disappears into a scroll if it is not pinned",
             "importance": "primary"
           },
           {
-            "id": "rel-subject-nav",
-            "to": "nav",
-            "meaning": "chrome: orientation",
-            "importance": "secondary"
-          }
-        ],
-        "primitives": [
-          "text"
-        ],
-        "constraints": {
-          "overflow": "allow"
-        },
-        "priority": 1,
-        "interaction": "select and inspect what is shown here",
-        "why": "the thing being understood (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12), given the most room",
-        "autoLayout": false,
-        "columns": 1
-      },
-      {
-        "id": "context",
-        "role": "inspector",
-        "composition": "split-view",
-        "parent": null,
-        "order": 2,
-        "bounds": {
-          "x": 0,
-          "y": 657,
-          "w": 360,
-          "h": 187
-        },
-        "layoutMode": "flow-vertical",
-        "sizing": {
-          "width": 360,
-          "height": "fill"
-        },
-        "grow": 0,
-        "padding": {
-          "top": 0,
-          "right": 0,
-          "bottom": 0,
-          "left": 0
-        },
-        "gap": 16,
-        "align": {
-          "primary": "start",
-          "counter": "start"
-        },
-        "responsive": {
-          "priority": 2,
-          "behavior": "keeps its declared size; collapses first when the viewport narrows"
-        },
-        "contentHierarchy": [
-          "slot-5-cuda-out-of-memory-while-allocat"
-        ],
-        "density": "medium",
-        "relationships": [
-          {
-            "id": "rel-context-subject",
-            "to": "subject",
-            "meaning": "primary surface: the thing being understood (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12), given the most room",
-            "importance": "primary"
-          },
-          {
-            "id": "rel-context-nav",
-            "to": "nav",
-            "meaning": "chrome: orientation",
+            "id": "rel-steps-header",
+            "to": "header",
+            "meaning": "chrome: where the flow stands: one line of orientation, no rail",
             "importance": "secondary"
           }
         ],
@@ -326,11 +196,73 @@
         "constraints": {
           "overflow": "forbid"
         },
-        "priority": 2,
-        "interaction": "read the detail of the current selection, and change it",
-        "why": "surrounding state that gives the subject meaning (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12)",
+        "priority": 1,
+        "interaction": "read and act on the listed information",
+        "why": "the inputs and validation, stacked one-column: readable at arm's length, thumb-reachable, with errors inline at the control",
         "autoLayout": false,
         "columns": 1
+      },
+      {
+        "id": "submit",
+        "role": "footer",
+        "composition": "editorial",
+        "parent": null,
+        "order": 2,
+        "bounds": {
+          "x": 0,
+          "y": 756,
+          "w": 390,
+          "h": 88
+        },
+        "layoutMode": "flow-vertical",
+        "sizing": {
+          "width": "fill",
+          "height": 88
+        },
+        "grow": 0,
+        "padding": {
+          "top": 16,
+          "right": 16,
+          "bottom": 16,
+          "left": 16
+        },
+        "gap": 16,
+        "align": {
+          "primary": "start",
+          "counter": "start"
+        },
+        "responsive": {
+          "priority": 2,
+          "behavior": "fills the space the other regions leave; collapses last"
+        },
+        "contentHierarchy": [
+          "slot-fill-submit-action"
+        ],
+        "density": "medium",
+        "relationships": [
+          {
+            "id": "rel-submit-steps",
+            "to": "steps",
+            "meaning": "supporting surface: the inputs and validation, stacked one-column: readable at arm's length, thumb-reachable, with errors inline at the control",
+            "importance": "primary"
+          },
+          {
+            "id": "rel-submit-header",
+            "to": "header",
+            "meaning": "chrome: where the flow stands: one line of orientation, no rail",
+            "importance": "secondary"
+          }
+        ],
+        "primitives": [
+          "button"
+        ],
+        "constraints": {
+          "overflow": "forbid"
+        },
+        "priority": 2,
+        "interaction": null,
+        "why": "the commit action, pinned and always visible: on a narrow viewport the primary action disappears into a scroll if it is not pinned",
+        "autoLayout": true
       }
     ],
     "content": [
@@ -358,7 +290,7 @@
       },
       {
         "id": "slot-3-meta-llama-llama-3-1-405b-instru",
-        "regionId": "subject",
+        "regionId": "steps",
         "kind": "unknown",
         "label": "meta-llama/Llama-3.1-405B-Instruct-AWQ-INT4-128k-context-rev-2026-08",
         "primitive": "text",
@@ -368,71 +300,66 @@
         "illustrative": true
       },
       {
-        "id": "slot-heading-description",
-        "regionId": "subject",
-        "kind": "heading",
-        "label": "Place a very long model identifier on a cluster",
-        "primitive": "text",
-        "value": null,
-        "order": -7,
-        "because": "Names the screen and states its task in the user's words.",
-        "illustrative": true
-      },
-      {
-        "id": "slot-5-cuda-out-of-memory-while-allocat",
-        "regionId": "context",
+        "id": "slot-4-cuda-out-of-memory-while-allocat",
+        "regionId": "steps",
         "kind": "attribute",
         "label": "CUDA out of memory while allocating the sharded KV cache for shard 7 of 12",
         "primitive": "text",
         "value": null,
-        "order": 4,
+        "order": 3,
         "because": "Required for the decision: 'CUDA out of memory while allocating the sharded KV cache for shard 7 of 12'.",
         "illustrative": true
       },
       {
-        "id": "slot-heading-eyebrow",
-        "regionId": "nav",
+        "id": "slot-heading-description",
+        "regionId": "steps",
         "kind": "heading",
-        "label": "Acme Labs",
+        "label": "Place a very long model identifier on a cluster",
         "primitive": "text",
         "value": null,
-        "order": -20,
-        "because": "Names the product at the top of the rail, where the user expects to find it.",
-        "illustrative": false
+        "order": -6,
+        "because": "Names the screen and states its task in the user's words.",
+        "illustrative": true
+      },
+      {
+        "id": "slot-fill-submit-action",
+        "kind": "action",
+        "label": "Place model",
+        "primitive": "button",
+        "value": null,
+        "because": "Structural fill: the action this region exists to offer ('Place model'), because the footer would otherwise be empty.",
+        "illustrative": false,
+        "regionId": "submit",
+        "order": 10000
       }
     ],
     "focal": {
-      "id": "subject",
-      "why": "'subject' is the semantic focal for the inspect decision; geometry supports the role rather than defining it."
+      "id": "steps",
+      "why": "'steps' has the strongest visual role and enough area to carry the first read."
     },
     "hierarchy": [
       {
         "rank": 1,
-        "id": "subject",
-        "why": "primary surface: the thing being understood (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12), given the most room"
+        "id": "steps",
+        "why": "supporting surface: the inputs and validation, stacked one-column: readable at arm's length, thumb-reachable, with errors inline at the control"
       },
       {
         "rank": 2,
-        "id": "context",
-        "why": "chrome: surrounding state that gives the subject meaning (CUDA out of memory while allocating the sharded KV cache for shard 7 of 12)"
+        "id": "submit",
+        "why": "chrome: the commit action, pinned and always visible: on a narrow viewport the primary action disappears into a scroll if it is not pinned"
       },
       {
         "rank": 3,
-        "id": "nav",
-        "why": "chrome: orientation"
-      },
-      {
-        "rank": 4,
         "id": "header",
-        "why": "the screen's identity and its primary action: chrome, and never the thing the eye lands on"
+        "why": "chrome: where the flow stands: one line of orientation, no rail"
       }
     ],
     "usage": {
       "canvasArea": 329160,
-      "coveredArea": 269002,
-      "coverage": 0.8172378174747843,
+      "coveredArea": 304200,
+      "coverage": 0.9241706161137441,
       "largestEmptyBand": 0.037914691943127965,
-      "focalShare": 0.33293838862559244,
+      "focalShare": 0.6184834123222749,
       "notes": []
     }
   },
@@ -452,46 +379,37 @@
       "x": 0,
       "y": 0,
       "width": 390,
-      "height": 186
+      "height": 170
     },
     {
       "type": "createFrame",
-      "id": "nav",
+      "id": "steps",
       "parent": "root",
-      "name": "Nav",
+      "name": "Steps",
       "x": 0,
-      "y": 218,
-      "width": 208,
-      "height": 94
-    },
-    {
-      "type": "createFrame",
-      "id": "subject",
-      "parent": "root",
-      "name": "Subject",
-      "x": 0,
-      "y": 344,
+      "y": 202,
       "width": 390,
-      "height": 281
+      "height": 522
     },
     {
       "type": "createFrame",
-      "id": "context",
+      "id": "submit",
       "parent": "root",
-      "name": "Context",
+      "name": "Submit",
       "x": 0,
-      "y": 657,
-      "width": 360,
-      "height": 187
+      "y": 756,
+      "width": 390,
+      "height": 88,
+      "layoutMode": "VERTICAL"
     },
     {
       "type": "createText",
       "id": "slot-heading-title",
       "parent": "header",
       "name": "place a model on a cluster",
-      "x": 24,
-      "y": 24,
-      "width": 163
+      "x": 16,
+      "y": 16,
+      "width": 171
     },
     {
       "type": "createFrame",
@@ -499,7 +417,7 @@
       "parent": "header",
       "name": "Place model",
       "x": 203,
-      "y": 24,
+      "y": 16,
       "width": 113,
       "height": 40,
       "layoutMode": "HORIZONTAL"
@@ -511,39 +429,46 @@
     },
     {
       "type": "createText",
-      "id": "slot-heading-eyebrow",
-      "parent": "nav",
-      "name": "Acme Labs",
-      "x": 0,
-      "y": 0,
-      "width": 208
-    },
-    {
-      "type": "createText",
       "id": "slot-heading-description",
-      "parent": "subject",
+      "parent": "steps",
       "name": "Place a very long model identifier on a ",
-      "x": 32,
-      "y": 32,
-      "width": 326
+      "x": 16,
+      "y": 16,
+      "width": 358
     },
     {
       "type": "createText",
       "id": "slot-3-meta-llama-llama-3-1-405b-instru",
-      "parent": "subject",
+      "parent": "steps",
       "name": "meta-llama/Llama-3.1-405B-Instruct-AWQ-I",
-      "x": 32,
-      "y": 102,
-      "width": 326
+      "x": 16,
+      "y": 86,
+      "width": 358
     },
     {
       "type": "createText",
-      "id": "slot-5-cuda-out-of-memory-while-allocat",
-      "parent": "context",
+      "id": "slot-4-cuda-out-of-memory-while-allocat",
+      "parent": "steps",
       "name": "CUDA out of memory while allocating the ",
-      "x": 0,
-      "y": 0,
-      "width": 360
+      "x": 16,
+      "y": 145,
+      "width": 358
+    },
+    {
+      "type": "createFrame",
+      "id": "slot-fill-submit-action",
+      "parent": "submit",
+      "name": "Place model",
+      "x": 16,
+      "y": 16,
+      "width": 113,
+      "height": 40,
+      "layoutMode": "HORIZONTAL"
+    },
+    {
+      "type": "createText",
+      "parent": "slot-fill-submit-action",
+      "name": "Label"
     }
   ],
   "structuralChecks": [
@@ -551,14 +476,14 @@
       "id": "regions-built",
       "question": "Was every planned region built?",
       "status": "pass",
-      "detail": "4 region(s) built: header, nav, subject, context.",
+      "detail": "3 region(s) built: header, steps, submit.",
       "nodeIds": []
     },
     {
       "id": "regions-on-canvas",
       "question": "Is every region inside the canvas?",
       "status": "pass",
-      "detail": "All 4 region(s) are within the 390x844 canvas.",
+      "detail": "All 3 region(s) are within the 390x844 canvas.",
       "nodeIds": []
     },
     {
@@ -579,7 +504,7 @@
       "id": "planned-content-present",
       "question": "Is the planned primary content on the screen?",
       "status": "pass",
-      "detail": "All 6 planned content item(s) are present.",
+      "detail": "All 5 planned content item(s) are present.",
       "nodeIds": []
     },
     {
@@ -593,30 +518,30 @@
       "id": "focal-present",
       "question": "Is there a first thing to look at?",
       "status": "pass",
-      "detail": "The focal region is 'subject': 'subject' is the semantic focal for the inspect decision; geometry supports the role rather than defining it.",
+      "detail": "The focal region is 'steps': 'steps' has the strongest visual role and enough area to carry the first read.",
       "nodeIds": [
-        "subject"
+        "steps"
       ]
     },
     {
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 82%, largest empty band 4%, focal share 33%.",
+      "detail": "coverage 92%, largest empty band 4%, focal share 62%.",
       "nodeIds": []
     },
     {
       "id": "compiled-geometry",
       "question": "Does the resolved geometry agree with the program?",
       "status": "fail",
-      "detail": "text-truncated: Text 'slot-3-meta-llama-llama-3-1-405b-instru' is truncated at 326px: the run \"meta-llama/Llama-3.1-405B-Instruct-AWQ-INT4-128k\" measures about 534px and cannot wrap. The box holds the value, not the whole value.",
+      "detail": "text-truncated: Text 'slot-3-meta-llama-llama-3-1-405b-instru' is truncated at 358px: the run \"meta-llama/Llama-3.1-405B-Instruct-AWQ-INT4-128k\" measures about 534px and cannot wrap. The box holds the value, not the whole value.",
       "nodeIds": []
     },
     {
       "id": "auto-layout-applied",
       "question": "Were the auto-layout containers actually created as auto-layout frames?",
       "status": "pass",
-      "detail": "This screen has no region whose content could be handed to Figma's own layout.",
+      "detail": "1 region(s) built as native auto-layout containers.",
       "nodeIds": []
     },
     {
@@ -637,7 +562,7 @@
       "id": "regions-nonempty",
       "question": "Does every built region carry real content?",
       "status": "pass",
-      "detail": "Every one of the 4 planned region(s) carries content.",
+      "detail": "Every one of the 3 planned region(s) carries content.",
       "nodeIds": []
     },
     {
@@ -662,7 +587,7 @@
       "severity": "medium",
       "confidence": 0.8,
       "nodeIds": [],
-      "summary": "Text 'slot-3-meta-llama-llama-3-1-405b-instru' is truncated at 326px: the run \"meta-llama/Llama-3.1-405B-Instruct-AWQ-INT4-128k\" measures about 534px and cannot wrap. The box holds the value, not the whole value.",
+      "summary": "Text 'slot-3-meta-llama-llama-3-1-405b-instru' is truncated at 358px: the run \"meta-llama/Llama-3.1-405B-Instruct-AWQ-INT4-128k\" measures about 534px and cannot wrap. The box holds the value, not the whole value.",
       "why": "The compiler measured this as a disagreement between what was asked for and what the geometry resolves to.",
       "evidence": {
         "kind": "rule",
@@ -675,7 +600,7 @@
   "violations": [
     {
       "rule": "text-truncated",
-      "message": "Text 'slot-3-meta-llama-llama-3-1-405b-instru' is truncated at 326px: the run \"meta-llama/Llama-3.1-405B-Instruct-AWQ-INT4-128k\" measures about 534px and cannot wrap. The box holds the value, not the whole value."
+      "message": "Text 'slot-3-meta-llama-llama-3-1-405b-instru' is truncated at 358px: the run \"meta-llama/Llama-3.1-405B-Instruct-AWQ-INT4-128k\" measures about 534px and cannot wrap. The box holds the value, not the whole value."
     }
   ],
   "applicable": true,

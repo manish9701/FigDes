@@ -1759,6 +1759,7 @@ async function verifyLiveScreen(
   visual: { status: "pass" | "fail" | "review" | "indeterminate" | "not-run"; detail: string; renderRevision: string | null };
   blocked: Array<{ check: string; why: string }>;
   render: { revisionId: string | null; nodeId: string | null; detail: "low" | "high" | null; at: number } | null;
+  renderError: string | null;
   metrics: MetricsReport | null;
 }> {
   const checks: PipelineCheck[] = [];
@@ -1792,6 +1793,7 @@ async function verifyLiveScreen(
   }
 
   let render: { revisionId: string | null; nodeId: string | null; detail: "low" | "high" | null; at: number } | null = null;
+  let renderError: string | null = null;
   let screenshotAnalysis: ScreenshotAnalysis | null = null;
   // The render is bound to the revision of the screen it was taken of. The
   // plugin's render result carries no revision of its own, so the pipeline
@@ -1829,9 +1831,12 @@ async function verifyLiveScreen(
         } catch {
           screenshotAnalysis = null; // decode failure is reported as a warning, never a crash
         }
+      } else {
+        renderError = "render returned no image data";
       }
-    } catch {
+    } catch (err) {
       render = null;
+      renderError = err instanceof Error ? err.message : String(err);
     }
   }
 
@@ -1913,7 +1918,10 @@ async function verifyLiveScreen(
     blocked.push({ check: "live-structure", why: "The built frame could not be measured." });
   }
   if (render === null) {
-    blocked.push({ check: "visual-review", why: "The built frame could not be rendered." });
+    blocked.push({
+      check: "visual-review",
+      why: renderError !== null ? `The built frame could not be rendered (${renderError}).` : "The built frame could not be rendered.",
+    });
   }
 
   /**
@@ -1949,6 +1957,7 @@ async function verifyLiveScreen(
     },
     blocked,
     render,
+    renderError,
     metrics,
   };
 }

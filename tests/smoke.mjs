@@ -1083,28 +1083,29 @@ await check("plan_screen accepts an archetype instead of a decision", async () =
 });
 
 await check("design_runtime builds in chunks with per-chunk results", async () => {
-  const regions = [];
-  for (let i = 0; i < 8; i++) {
-    regions.push({ fn: "frame", id: `r${i}`, args: { width: "fill", height: "fill" } });
-  }
-  const content = [];
-  for (let i = 0; i < 8; i++) {
-    for (let j = 0; j < 10; j++) {
-      content.push({ fn: "text", id: `t${i}_${j}`, parent: `r${i}`, args: { text: `row ${i}.${j}` } });
-    }
-  }
-  // The canvas is tall enough for what the program asks for. Ten lines per
-  // region grow each to ~312px, so eight regions need ~2800px: the previous
-  // 900px canvas could not hold them and every region after the first spilled
-  // off the bottom. Nothing noticed, because nothing checked. The fixture
-  // encoded an impossible layout and the compiler drew it anyway — which is the
-  // defect issue #11 reported, not a property worth preserving.
-  //
   // Issue #29: this is a full screen (8 regions), so it plans first — the
   // plan's server-issued planId is the build's provenance. A planless screen
   // is refused now, by design.
+  //
+  // Live-retest follow-up: carrying the planId means building the issued
+  // plan's regions — a program that invents its own layout under the plan's
+  // ID is refused as plan divergence. So the chunked build uses the issued
+  // program's regions and loads content into each until the op count splits.
   const plan = (await callTool("plan_screen", { primaryDecision: "review a long board of rows" })).data;
   assert.ok(plan?.planId, "plan_screen issued a planId");
+  const regions = plan.program.regions;
+  const content = [];
+  regions.forEach((region, i) => {
+    for (let j = 0; j < 25; j++) {
+      content.push({ fn: "text", id: `t${i}_${j}`, parent: region.id, args: { text: `row ${i}.${j}` } });
+    }
+  });
+  // The canvas is tall enough for what the program asks for. Twenty-five
+  // lines per region grow each to ~700px; the previous 900px canvas could
+  // not hold them and every region after the first spilled off the bottom.
+  // Nothing noticed, because nothing checked. The fixture encoded an
+  // impossible layout and the compiler drew it anyway — which is the defect
+  // issue #11 reported, not a property worth preserving.
   const { data, isError } = await callTool("design_runtime", {
     chunked: true,
     program: { canvas: { name: "Big", width: 1440, height: 3200, grid: 8 }, regions, content, planId: plan.planId },

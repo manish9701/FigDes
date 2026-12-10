@@ -95,6 +95,10 @@ export interface SurfaceInference {
  * existing decision-led behaviour is preserved.
  */
 const SURFACE_RULES: Array<{ surface: ProductSurface; pattern: RegExp; why: string }> = [
+  // Most specific first: a phone named anywhere in the higher tiers is a
+  // mobile surface even when the same words also name settings/a form — a
+  // 390px settings page is still one column, never an app shell.
+  { surface: "mobile", pattern: /\b(mobile|phone|iphone|android|smartphone)\b/i, why: "names a phone/mobile screen" },
   { surface: "onboarding", pattern: /\b(onboard\w*|sign[ -]?up|welcome|getting started|first run|walkthrough|setup wizard)\b/i, why: "names a first-run journey" },
   { surface: "settings", pattern: /\b(settings?|preferences?|privacy|notifications?|permissions?|security settings?|profile settings?|account settings?)\b/i, why: "names account or product settings" },
   { surface: "pricing", pattern: /\b(pricing|subscriptions?|billing|paywall)\b/i, why: "names plans, pricing or billing" },
@@ -126,12 +130,30 @@ export function inferProductSurface(input: {
   name?: string;
   /** The primary object the screen is about, when the caller names one. */
   primaryObject?: string;
+  /**
+   * The caller-sized canvas, when known. A phone-sized portrait canvas is a
+   * mobile surface even when no brief word ever says "mobile"/"phone" — the
+   * viewport the caller chose already named the surface. Both dimensions
+   * must be finite numbers; a single dimension never infers anything.
+   */
+  canvasWidth?: number;
+  canvasHeight?: number;
 }): SurfaceInference {
   if (input.artefact === "mobile") {
     return { surface: "mobile", because: "the brief names a mobile artefact" };
   }
   if (input.artefact === "landing") {
     return { surface: "marketing", because: "the brief names a landing artefact" };
+  }
+  if (
+    typeof input.canvasWidth === "number" &&
+    Number.isFinite(input.canvasWidth) &&
+    typeof input.canvasHeight === "number" &&
+    Number.isFinite(input.canvasHeight) &&
+    input.canvasWidth <= 500 &&
+    input.canvasHeight > input.canvasWidth
+  ) {
+    return { surface: "mobile", because: `phone-sized canvas (${input.canvasWidth}x${input.canvasHeight})` };
   }
   const tiers = [
     [input.primaryDecision, input.goal ?? ""].join(" "),

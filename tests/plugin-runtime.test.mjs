@@ -934,6 +934,45 @@ test("find_node narrows to the named screen", async () => {
   assert.ok(reply.data.matches.length > 0);
 });
 
+test("find_node resolves a screen by top-level frame name, not only page name", async () => {
+  const { figma: f } = loadPlugin();
+  // "Dashboard" is a top-level frame on the default page, not a page name:
+  // screen resolution must find the frame instead of throwing.
+  const reply = await ask(f, "find_node", { screen: "Dashboard", name: "card" });
+  assert.equal(reply.ok, true, `failed: ${reply.error ?? ""}`);
+  assert.ok(reply.data.matches.length > 0, "the Card inside Dashboard resolves");
+  const offScreen = await ask(f, "find_node", { screen: " no-such-screen ", name: "card" });
+  assert.equal(offScreen.ok, false, "an unknown screen still fails closed");
+});
+
+test("find_node trims queries and never returns the same node twice", async () => {
+  const { figma: f } = loadPlugin();
+  const reply = await ask(f, "find_node", { name: "  card  " });
+  assert.equal(reply.ok, true, `failed: ${reply.error ?? ""}`);
+  assert.ok(reply.data.matches.length > 0);
+  const ids = reply.data.matches.map((m) => m.id);
+  assert.equal(new Set(ids).size, ids.length, `duplicate matches: ${ids.join(", ")}`);
+});
+
+test("find_node primaryAction finds the Send button on this page, not dashboard buttons elsewhere", async () => {
+  const { figma: f } = loadPlugin();
+  const built = await ask(f, "create_design", {
+    operations: [
+      { type: "createFrame", id: "home", name: "Home", width: 390, height: 844 },
+      { type: "createFrame", id: "send", parent: "home", name: "Send", width: 120, height: 44 },
+      { type: "createText", id: "send-label", parent: "send", content: "Send" },
+    ],
+  });
+  assert.equal(built.ok, true, `build failed: ${built.error ?? ""}`);
+  const sendId = built.data.createdNodes.find((n) => n.temporaryId === "send")?.figmaNodeId;
+  assert.ok(sendId, "the Send frame was created");
+
+  const reply = await ask(f, "find_node", { role: "primaryAction" });
+  assert.equal(reply.ok, true, `failed: ${reply.error ?? ""}`);
+  assert.ok(reply.data.matches.length > 0);
+  assert.equal(reply.data.matches[0].id, sendId, `the Send button leads, got: ${JSON.stringify(reply.data.matches.map((m) => `${m.name}:${m.score}`))}`);
+});
+
 /* -------------------------------------------------------------------------- */
 /* Component variants (spec section 2)                                         */
 /* -------------------------------------------------------------------------- */

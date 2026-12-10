@@ -189,11 +189,22 @@ test("hydration backfills the plan's visual intent ONLY when the caller stated n
   const fixture = planFixture();
   const { planId } = registerPlan({ fileKey: "k1", primaryDecision: "select a model", plan: fixture.plan, program: fixture.program });
 
-  // A program with its own regions and no stated intent: the plan's manner is
-  // backfilled (styleBackfilled), the plan's geometry is not imposed.
-  const backfilled = await runRuntimeTool(null, {
+  // A program whose regions diverge from the issued plan is refused outright:
+  // carrying the planId is a promise that the plan's layout is being built,
+  // so a script that ignores it cannot ride the provenance (live retest).
+  const diverged = await runRuntimeTool(null, {
     dryRun: true,
     program: { planId, canvas: { name: "S", width: 1440, height: 900 }, regions: [{ fn: "frame", id: "r1", args: { width: 800, height: 300 } }] },
+  }, undefined);
+  assert.equal(diverged.status, "refused");
+  assert.equal(diverged.refusedBy, "plan-divergence");
+  assert.match(diverged.howToProceed, /diverge/, "the refusal names the divergence and the repair");
+
+  // A program with the plan's own regions and no stated intent: the plan's
+  // manner is backfilled (styleBackfilled).
+  const backfilled = await runRuntimeTool(null, {
+    dryRun: true,
+    program: { planId, canvas: fixture.program.canvas, regions: fixture.program.regions, content: fixture.program.content },
   }, undefined);
   assert.equal(backfilled.provenance.resolved, true);
   assert.equal(backfilled.provenance.hydrated, false, "own regions are never replaced by the plan's");
@@ -204,8 +215,9 @@ test("hydration backfills the plan's visual intent ONLY when the caller stated n
     dryRun: true,
     program: {
       planId,
-      canvas: { name: "S", width: 1440, height: 900 },
-      regions: [{ fn: "frame", id: "r1", args: { width: 800, height: 300 } }],
+      canvas: fixture.program.canvas,
+      regions: fixture.program.regions,
+      content: fixture.program.content,
       visualIntent: { style: "command-deck" },
     },
   }, undefined);

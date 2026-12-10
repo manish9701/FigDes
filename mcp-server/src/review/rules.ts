@@ -808,8 +808,14 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
   // The proposal never leaves the scale. When the majority itself is off-scale,
   // matching it would move correct values onto a value the scale does not have,
   // so the nearest step wins instead.
+  //
+  // The pill sentinel 999 is likewise never a proposal TARGET, even though it
+  // stays on-scale as a value for drift detection (`onScale` treats >=24 as
+  // pill-ok, so a pill majority reads on-scale). Proposing 999 would let the
+  // auto-fix pill a composer/image block whose siblings happen to be pills —
+  // `nearestStep` already excludes 999, so it is the only safe target there.
   const majorityOnScale = onScale(majority);
-  const propose = (radius: number): number => (majorityOnScale ? majority : nearestStep(radius));
+  const propose = (radius: number): number => (majorityOnScale && majority !== 999 ? majority : nearestStep(radius));
 
   const offendersToReport = drifted.length > 0
     ? drifted
@@ -851,7 +857,9 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
         ? `Snap the off-scale values to the documented step nearest them (${offendersToReport
             .map((o) => `${o.radius}->${proposed(o.radius)}`)
             .join(", ")}).${majorityOnScale ? "" : ` The ${majority}px majority is itself off-scale, so it is not used as the target — fix it too.`}`
-        : `Align these to the ${majority}px radius their siblings use, or keep them if the difference is a deliberate hierarchy.`,
+        : majority === 999
+          ? `The majority radius is the 999px pill sentinel, which is never proposed as a target. Snap these to the nearest scale step (${offendersToReport.map((o) => `${o.radius}->${proposed(o.radius)}`).join(", ")}), or keep them if the difference is a deliberate hierarchy.`
+          : `Align these to the ${majority}px radius their siblings use, or keep them if the difference is a deliberate hierarchy.`,
     },
   ];
 }
@@ -928,21 +936,25 @@ function unnamedFrameChildren(n: NodeMetrics, c: Ctx): Finding[] {
  *
  * A control must first have a *body*: not text, not a group, not a decorative
  * primitive, not a rule, finite dimensions, height 16..96 and width >= 16.
- * Then it needs a PRIMARY signal — an interaction-vocabulary name OR
- * auto-layout — AND at least one other distinct signal:
+ * Then it needs a PRIMARY signal — an interaction-vocabulary name OR an
+ * affordance (stroke or radius>0) — AND at least two signals in total:
  *
  *   (a) a label      - text in its subtree, or a text sibling on its row
  *   (b) auto-layout  - it is a layout container
  *   (c) affordance   - a stroke, or a rounded/pill corner radius
  *   (d) a name       - interaction vocabulary
  *
- * Label + affordance alone (no name signal, no auto-layout) is NOT a
- * control: a passive table cell or card routinely has text inside a
- * stroked/rounded box, and counting just those two signals flagged every
- * such cell as a too-small tap target. The primary signal is what anchors
- * the inference; the second distinct signal corroborates it. A single
- * signal on its own is never enough either — a plain filled rectangle with
- * a button-ish name scores one and is NOT a control. Missing a marginal
+ * Auto-layout is demoted from the primary gate: it is only a corroborating
+ * signal now. Auto-layout alone is how builders wrap every label, so a
+ * passive auto-layout label wrapper with descendant text (auto-layout +
+ * label = two signals, but no name and no affordance) read as interactive
+ * and drew tap-target findings on eyebrows/labels. It is not evidence of a
+ * control. Icon-only controls still read as controls in practice because
+ * they carry a name signal or a radius/stroke affordance (plus a second
+ * signal such as auto-layout or the name). The primary signal anchors the
+ * inference; the second distinct signal corroborates it. A single signal
+ * on its own is never enough either — a plain filled rectangle with a
+ * button-ish name scores one and is NOT a control. Missing a marginal
  * control is preferable to flagging a decorative rectangle, because a
  * false tap-target or icon-only finding trains callers to ignore the engine.
  */
@@ -959,13 +971,16 @@ function looksInteractive(n: NodeMetrics, c: Ctx): boolean {
     (n.stroke !== undefined && n.stroke !== null) || (typeof n.radius === "number" && n.radius > 0);
   const hasNameSignal = INTERACTIVE.test(n.name);
 
-  // Primary gate: a name signal or auto-layout must anchor the inference.
-  // Label + affordance without either stays unflagged (passive cells/cards).
-  if (!hasNameSignal && !hasAutoLayout) return false;
+  // Primary gate: a name signal or an affordance must anchor the inference.
+  // Auto-layout alone does not anchor it — builders wrap every label in
+  // auto-layout, so auto-layout + descendant text must not read as a control
+  // (the eyebrow-label false positive). It still counts below as one of the
+  // two required signals.
+  if (!hasNameSignal && !hasAffordance) return false;
 
   // ...plus at least one other distinct signal (label / affordance / name /
-  // auto-layout), so a lone name or a lone auto-layout container is not a
-  // control on its own.
+  // auto-layout), so a lone name or a lone affordance is not a control on
+  // its own.
   const hasLabel = hasVisibleLabel(n, c);
   const signals = [hasLabel, hasAutoLayout, hasAffordance, hasNameSignal].filter(Boolean).length;
   return signals >= 2;
@@ -1958,6 +1973,30 @@ function composedRootBox(n: NodeMetrics, c: Ctx): { x: number; y: number; w: num
 }
 
 /**
+ * Two stacked headline/text lines whose line-boxes overlap only by font slack.
+ *
+ * A text node's box is its line-box (ascent + descent), not its glyph ink: two
+ * stacked lines at a tight leading routinely overlap by a few px in box terms
+ * while the ink itself never touches. That slack is not a collision, so both
+ * overlap rules skip the pair when the boxes overlap almost fully across the
+ * width (>=80% of the narrower line) but only a small fraction of a line
+ * height vertically (<=35% of the smaller font size, 2px floor). A genuine
+ * collision — overlapH a large fraction of the line height — still fires.
+ */
+function adjacentTextLines(
+  a: { w: number; h: number; text?: { size?: number | null } | null },
+  b: { w: number; h: number; text?: { size?: number | null } | null },
+  overlapW: number,
+  overlapH: number,
+): boolean {
+  const sizeA = a.text?.size;
+  const sizeB = b.text?.size;
+  if (typeof sizeA !== "number" || typeof sizeB !== "number" || !(sizeA > 0) || !(sizeB > 0)) return false;
+  if (overlapW < 0.8 * Math.min(a.w, b.w)) return false;
+  return overlapH <= Math.max(2, 0.35 * Math.min(sizeA, sizeB));
+}
+
+/**
  * Text lying over text, across subtrees (defect fix: nothing measured this).
  *
  * The live render kept showing it and no rule could see it: a "MEMORY TOO
@@ -1999,6 +2038,9 @@ function textCollision(n: NodeMetrics, c: Ctx): Finding[] {
     // An edge shared to within a pixel is how adjacent labels are built; a
     // graze narrower than that on either axis is rounding, not a collision.
     if (overlapW <= 1 || overlapH <= 1) continue;
+    // Stacked lines whose line-boxes overlap only by ascent/descent slack
+    // (few px, ink clear) are adjacent lines, not a cross-subtree collision.
+    if (adjacentTextLines({ w: a.w, h: a.h, text: n.text }, { w: b.w, h: b.h, text: s.text }, overlapW, overlapH)) continue;
     const bArea = b.w * b.h;
     if (aArea <= 0 || bArea <= 0) continue;
     const coverage = (overlapW * overlapH) / Math.min(aArea, bArea);
@@ -2092,6 +2134,10 @@ function siblingRegionOverlap(n: NodeMetrics, c: Ctx): Finding[] {
     const overlapH = Math.min(n.y + n.h, s.y + s.h) - Math.max(n.y, s.y);
     // An edge shared to within a pixel is how adjacent regions are built.
     if (overlapW <= 1 || overlapH <= 1) continue;
+
+    // Two stacked text lines overlapping only by line-box slack (ascent/
+    // descent beyond the glyph ink) are adjacent lines, not a covered region.
+    if (isText && adjacentTextLines(n, s, overlapW, overlapH)) continue;
 
     // Containment in *geometry* is not nesting in the *tree*. A card in a panel
     // is a child, and a child is never a sibling — so if one of these boxes

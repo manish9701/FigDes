@@ -200,9 +200,21 @@ function scoreComposition(ctx: Ctx): DimensionScore {
     score += 3;
     notes.push(`one focal region (${focal[0]!.id})`);
   } else if (focal.length === 0) {
-    score -= 2;
-    improve = "Give the screen one focal region: a hero or primary-visual the eye lands on first.";
-    notes.push("no focal region");
+    // No hero/primary-visual role, but a dominant attention leader still
+    // gives the eye a first landing place — scoreFocus credits it, so
+    // composition must not contradict it with "no focal region". Share the
+    // attention computation instead of re-deriving a second opinion. The
+    // leader must lead *among alternatives*: a lone region holds 100% by
+    // construction, which is a page, not a focal choice.
+    const leader = attentionShares(ctx)?.leader;
+    if (leader && ctx.regions.length >= 2 && leader.share >= 0.45) {
+      score += 3;
+      notes.push(`no hero region, but '${leader.id}' leads attention at ${Math.round(leader.share * 100)}%`);
+    } else {
+      score -= 2;
+      improve = "Give the screen one focal region: a hero or primary-visual the eye lands on first.";
+      notes.push("no focal region");
+    }
   } else {
     score -= 1;
     improve = `Two regions compete for focus (${focal.map((r) => r.id).join(", ")}). Demote one.`;
@@ -434,11 +446,16 @@ function scoreAccessibility(ctx: Ctx): DimensionScore {
  * score is the agreement between intent and measurement; without one, a clear
  * leader still scores well and a flat field does not.
  */
-function scoreFocus(ctx: Ctx, focal: string | undefined): DimensionScore {
+/**
+ * The shared attention model: each region's pull (area × upper-centre
+ * position × role) normalised to a share of 1.0, sorted descending, with the
+ * leader. Both scoreFocus and scoreComposition read this so a screen with a
+ * dominant leader cannot be credited by one dimension and penalised as
+ * "no focal region" by the other. Null when there are no region boxes.
+ */
+function attentionShares(ctx: Ctx): { shares: Array<{ id: string; pull: number; share: number }>; leader: { id: string; pull: number; share: number } } | null {
   const regionBoxes = ctx.boxes.filter((b) => ctx.regions.some((r) => r.id === b.id));
-  if (regionBoxes.length === 0) {
-    return { dimension: "Focus", score: 5, evidence: "no regions to judge" };
-  }
+  if (regionBoxes.length === 0) return null;
 
   const rolePull: Record<string, number> = { hero: 1.4, "primary-visual": 1.4, content: 1.0, secondary: 0.9, inspector: 0.7, header: 0.6, navigation: 0.5, "status-rail": 0.5, footer: 0.4, custom: 0.8 };
   const cx = ctx.canvasW / 2;
@@ -454,7 +471,15 @@ function scoreFocus(ctx: Ctx, focal: string | undefined): DimensionScore {
 
   const total = pulls.reduce((a, p) => a + p.pull, 0) || 1;
   const shares = pulls.map((p) => ({ ...p, share: p.pull / total })).sort((a, b) => b.share - a.share);
-  const leader = shares[0]!;
+  return { shares, leader: shares[0]! };
+}
+
+function scoreFocus(ctx: Ctx, focal: string | undefined): DimensionScore {
+  const attention = attentionShares(ctx);
+  if (attention === null) {
+    return { dimension: "Focus", score: 5, evidence: "no regions to judge" };
+  }
+  const { shares, leader } = attention;
   const summary = shares.map((s) => `${s.id} ${Math.round(s.share * 100)}%`).join(", ");
 
   if (focal !== undefined) {

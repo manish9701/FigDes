@@ -981,9 +981,26 @@ export interface FindingDisposition {
   note?: string;
 }
 
+/**
+ * Belt-and-braces pill guard for auto-applied fixes: a `setCornerRadius` above
+ * 100px is the pill sentinel (999) escaping a rule, never a legitimate target.
+ * The radius rule no longer proposes it, but the refine loop must never apply
+ * it to a composer/image block even if a finding arrives carrying it.
+ */
+function isUnsafePillRadiusOp(op: unknown): boolean {
+  if (!op || typeof op !== "object") return false;
+  const o = op as { type?: unknown; radius?: unknown };
+  return o.type === "setCornerRadius" && typeof o.radius === "number" && o.radius > 100;
+}
+
+/** A finding's suggested operations with any pill-sentinel radius ops removed. */
+function applicableOps(f: Finding): Finding["suggestedOperations"] {
+  return f.suggestedOperations?.filter((op) => !isUnsafePillRadiusOp(op));
+}
+
 /** One-line summary of what an operation would do, for a human to judge. */
 function describeChange(f: Finding): string | null {
-  const ops = f.suggestedOperations ?? [];
+  const ops = applicableOps(f) ?? [];
   if (ops.length === 0) return null;
   return ops
     .map((op) => {
@@ -1018,6 +1035,8 @@ function describeChange(f: Finding): string | null {
 function skipReason(f: Finding, preserve: Set<string>): string {
   if (preserve.has(f.rule)) return `rule '${f.rule}' is in preserve[]`;
   if (f.nodeIds.some((id) => preserve.has(id))) return "touches a node in preserve[]";
+  if ((f.suggestedOperations?.length ?? 0) > 0 && (applicableOps(f)?.length ?? 0) === 0)
+    return `rule '${f.rule}' proposes only a pill-sentinel corner radius (>100px) — skipped so auto-fix cannot pill the block`;
   if ((f.suggestedOperations?.length ?? 0) === 0) return `rule '${f.rule}' proposes no operation — fix it by hand`;
   return `confidence '${f.confidence}' is below the auto-apply threshold`;
 }
@@ -1355,8 +1374,10 @@ export async function refineScreenTool(session: Session | null, rawArgs: unknown
     lastFindings = findings;
 
     // Preserve list applies to node ids and to rule names: either skips a fix.
+    // A finding whose only ops are pill-sentinel radii is not actionable: it
+    // falls into `skipped` below, with skipReason naming the pill guard.
     const actionable = findings.filter(
-      (f) => !preserve.has(f.rule) && f.suggestedOperations && f.suggestedOperations.length > 0 && !f.nodeIds.some((id) => preserve.has(id)),
+      (f) => !preserve.has(f.rule) && (applicableOps(f)?.length ?? 0) > 0 && !f.nodeIds.some((id) => preserve.has(id)),
     );
     lastActionable = actionable;
     const skipped: RefineSkip[] = findings.filter((f) => !actionable.includes(f)).map((f) => ({ rule: f.rule, reason: skipReason(f, preserve) }));
@@ -1381,7 +1402,7 @@ export async function refineScreenTool(session: Session | null, rawArgs: unknown
       if (dispositions.has(key)) continue;
       dispositions.set(key, {
         rule: f.rule,
-        disposition: preserve.has(f.rule) || f.nodeIds.some((id) => preserve.has(id)) ? "blocked" : (f.suggestedOperations?.length ?? 0) === 0 ? "not-auto-fixable" : "needs-human",
+        disposition: preserve.has(f.rule) || f.nodeIds.some((id) => preserve.has(id)) ? "blocked" : (applicableOps(f)?.length ?? 0) === 0 ? "not-auto-fixable" : "needs-human",
         targets: f.nodeIds,
         proposedChange: describeChange(f),
         reason: skipReason(f, preserve),
@@ -1436,7 +1457,17 @@ export async function refineScreenTool(session: Session | null, rawArgs: unknown
       break;
     }
 
-    const operations = actionable.flatMap((f) => f.suggestedOperations ?? []);
+    // Collect the applied ops through the pill guard: any setCornerRadius
+    // with radius > 100 is dropped here (and recorded in `skipped`) even if
+    // it survived on a mixed finding alongside legitimate ops.
+    for (const f of actionable) {
+      for (const op of f.suggestedOperations ?? []) {
+        if (!isUnsafePillRadiusOp(op)) continue;
+        const radius = (op as { type?: unknown; radius?: unknown }).radius;
+        skipped.push({ rule: f.rule, reason: `skipped setCornerRadius radius ${String(radius)}px (>100) — pill sentinel is never an auto-fix target` });
+      }
+    }
+    const operations = actionable.flatMap((f) => applicableOps(f) ?? []);
     const gate = guardMutation({
       operations: operations as Array<Record<string, unknown>>,
       approved: args.approved,

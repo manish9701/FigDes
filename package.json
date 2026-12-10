@@ -54,7 +54,7 @@
     "test:review": "node --test tests/review.test.mjs",
     "test:code": "node --test tests/code.test.mjs",
     "test:ui": "node --test tests/ui.test.mjs",
-    "test:runtime": "node --test tests/runtime.test.mjs tests/plan.test.mjs",
+    "test:runtime": "node --test tests/runtime.test.mjs tests/plan.test.mjs tests/live-retest-batch.test.mjs",
     "test:issue10": "node --test tests/issue-10-regressions.test.mjs",
     "test:issue11": "node --test tests/issue-11-regressions.test.mjs tests/issue-11-live-retest.test.mjs",
     "test:invariants": "node --test tests/invariants.test.mjs",

@@ -22,7 +22,7 @@
  * slots that fill each region, so the screen is reviewable before a node
  * exists.
  */
-import { planScreen, resolveArchetype, type ScreenIntent } from "../plan/planner";
+import { artefactLayout, planScreen, resolveArchetype, type ScreenIntent } from "../plan/planner";
 import { profileForProduct } from "../memory/profiles";
 import { defaultGutter, layoutRegions, packContent } from "../runtime/layout";
 // The compiler's own estimator: the plan states the room content needs with
@@ -30,7 +30,7 @@ import { defaultGutter, layoutRegions, packContent } from "../runtime/layout";
 // compile.ts imports nothing from the pipeline, so this direction is cycle-free.
 import { estimateHeight, styleLook } from "../runtime/compile";
 import type { ContentSpec } from "../../../shared/ir";
-import { classifyInformation, classifyInfoItem, type InfoKind } from "../design/composition/derive";
+import { classifyInformation, classifyInfoItem, inferProductSurface, type InfoKind } from "../design/composition/derive";
 import { compositionHintFor, descriptorsForRequestedComposition, COMPOSITION_VOCABULARY } from "../design/skills/composition";
 import type { CompositionDescriptor } from "../design/skills/composition";
 import type { Composition } from "../runtime/layout";
@@ -339,6 +339,41 @@ export function buildCompositionPlan(
     warnings.push(steering.provenance);
   }
 
+  /**
+   * The pipeline's own surface read, with the brief's viewport as the canvas
+   * evidence: a phone-sized portrait viewport is a mobile surface even when
+   * no word in the brief says "mobile". `planScreen` receives the same
+   * dimensions through `intent.canvas` and already plans the mobile flow
+   * for such a surface; this read is the safety net for any path that still
+   * hands the pipeline a table/list-detail shell (a `table` composition, a
+   * navigation rail or an inspector) for a phone viewport — a narrow
+   * viewport is one column, never two panes. The slot assignment below maps
+   * information to regions by role, and the mobile regions keep the roles it
+   * expects (header / content / footer), so only the region shape changes.
+   */
+  const pipelineSurfaceInference = inferProductSurface({
+    primaryDecision: brief.primaryDecision,
+    goal: brief.purpose,
+    name: brief.screen,
+    canvasWidth: brief.viewport.width,
+    canvasHeight: brief.viewport.height,
+  });
+  const pipelineSurface = pipelineSurfaceInference.surface;
+  const mobileLayout = pipelineSurface === "mobile" ? artefactLayout("mobile") : null;
+  const needsMobileOverride =
+    mobileLayout !== null &&
+    plan.regions.some((r) => r.composition === "table" || r.role === "navigation" || r.role === "inspector");
+  const effectivePlanRegions =
+    needsMobileOverride && mobileLayout !== null ? mobileLayout.regions.map((r) => ({ ...r })) : plan.regions;
+  if (needsMobileOverride && mobileLayout !== null) {
+    warnings.push(
+      `Product surface 'mobile' inferred (${pipelineSurfaceInference.because}): the phone-sized canvas plans as a mobile flow (${mobileLayout.template}) — a single column — instead of the table/list-detail regions the decision shell produced.`,
+    );
+    plan.derivation.appliedGuidance.push(
+      `Pipeline mobile override (${pipelineSurfaceInference.because}): regions rebuilt from the mobile artefact layout (${mobileLayout.template}) so a phone viewport never plans as a table/list-detail.`,
+    );
+  }
+
   /* --- the screen needs somewhere to put its identity --------------------- */
 
   // The planner's shells are derived from the decision, and not every one of
@@ -351,7 +386,7 @@ export function buildCompositionPlan(
   // So the pipeline adds the band when the plan has nowhere to put the
   // identity, and re-resolves the layout with it. The composition is the
   // pipeline's job; the planner's region list is its starting point.
-  const shell = plan.regions.map((r) => ({
+  const shell = effectivePlanRegions.map((r) => ({
     id: r.id,
     role: r.role,
     composition: r.composition,
@@ -452,9 +487,31 @@ export function buildCompositionPlan(
   });
   const boxOf = new Map(laid.map((r) => [r.id, r]));
 
-  const boxes = new Map(plan.boxes.map((b) => [b.name, b]));
+  // When the mobile override fired, the planner's boxes name the replaced
+  // shell's regions; the geometry re-resolved from the mobile shell above is
+  // the geometry the regions below must carry.
+  const boxes = new Map(
+    (needsMobileOverride
+      ? laid.map((b) => ({
+          name: b.id,
+          x: b.x,
+          y: b.y,
+          w: b.w,
+          h: b.h,
+          why: effectivePlanRegions.find((r) => r.id === b.id)?.because ?? "",
+        }))
+      : plan.boxes
+    ).map((b) => [b.name, b]),
+  );
   const hierarchy = [...plan.artDirection.hierarchy];
-  const focalId = plan.artDirection.focal?.id ?? null;
+  if (needsMobileOverride) {
+    hierarchy.splice(
+      0,
+      hierarchy.length,
+      ...effectivePlanRegions.map((r, index) => ({ rank: index + 1, id: r.id, why: r.because })),
+    );
+  }
+  const focalId = needsMobileOverride ? "steps" : (plan.artDirection.focal?.id ?? null);
   if (!hasIdentityBand) {
     hierarchy.push({
       rank: hierarchy.length + 1,
@@ -465,7 +522,7 @@ export function buildCompositionPlan(
 
   /* --- regions ----------------------------------------------------------- */
 
-  const regions: RegionSpec[] = plan.regions.map((r, index) => {
+  const regions: RegionSpec[] = effectivePlanRegions.map((r, index) => {
     const box = boxes.get(r.id);
     const rank = hierarchy.find((h) => h.id === r.id)?.rank ?? index + 1;
     const width = r.width as number | "fill" | "hug";
@@ -564,7 +621,11 @@ export function buildCompositionPlan(
   // visualisation, which is what the brief asked for.
   const relationshipItems = brief.requiredInformation.filter((i) => classifyInfoItem(i) === "relationship");
   const hasDiagramRegion = regions.some((r) => r.composition === "topology" || r.composition === "spatial" || r.composition === "diagram");
-  if (relationshipItems.length > 0 && !hasDiagramRegion) {
+  // A mobile surface keeps its single column: converting the content region
+  // into a diagram plus a table 'support' region beside it would rebuild the
+  // two-pane shell the mobile flow exists to avoid. Relationship items still
+  // land in the content region through the normal role-preference placement.
+  if (relationshipItems.length > 0 && !hasDiagramRegion && pipelineSurface !== "mobile") {
     const host = regions.find((r) => r.role === "primary-visual" || r.role === "content" || r.role === "secondary");
     if (host !== undefined) {
       // The host becomes the diagram: same place on the canvas, the
@@ -950,7 +1011,9 @@ export function buildCompositionPlan(
   const empty = largestEmptyBand(regions.map((r) => r.bounds), canvas.width, canvas.height);
   /* --- the compiled intent and its focal gap-fill (issue #22) -------------- */
 
-  let compiledFocal = plan.artDirection.focal;
+  let compiledFocal = needsMobileOverride
+    ? { id: "steps", why: `Named from the mobile flow the pipeline substituted for a phone viewport (${pipelineSurfaceInference.because}): the single content column is the thing to read first.` }
+    : plan.artDirection.focal;
   let focalFilledNote: string | null = null;
   if (compiledFocal === null && intelligence !== undefined && regions.length >= 3) {
     const payload = [...hierarchy]

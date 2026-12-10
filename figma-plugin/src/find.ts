@@ -103,8 +103,35 @@ const ROLES: Record<string, { description: string; match: Predicate }> = {
           return { score: 1.0, reason: `role primaryAction: ${ctx.type.toLowerCase()} named "${ctx.name}"` };
         }
       }
-      if (/^(deploy|continue|confirm|submit|primary|cta|get started|primary action)$/.test(ctx.lower)) {
+      if (/^(deploy|continue|confirm|submit|primary|cta|get started|primary action|send|save|post|publish|create|start|done|next)$/.test(ctx.lower)) {
+        // A button-sized container carrying the exact name IS the button and
+        // outscores its own label text (which also matches here at 0.8);
+        // an oversized frame that merely shares the name is a hint at best.
+        if (ctx.type === "FRAME" || ctx.type === "GROUP" || ctx.type === "COMPONENT") {
+          return ctx.height > 0 && ctx.height <= 96 && ctx.width <= 720
+            ? { score: 0.9, reason: `role primaryAction: layer named "${ctx.name}"` }
+            : { score: 0.55, reason: `role primaryAction: large container named "${ctx.name}" (not button-sized)` };
+        }
         return { score: 0.8, reason: `role primaryAction: layer named "${ctx.name}"` };
+      }
+      // A real button is usually a plain FRAME/GROUP whose label lives in a
+      // child TEXT node, so the layer name carries no signal at all. Match
+      // on the label it holds instead — otherwise a FRAME labelled "Send"
+      // scores 0 while every COMPONENT instance named "Button" scores 1.0.
+      if (ctx.type === "FRAME" || ctx.type === "GROUP" || ctx.type === "COMPONENT") {
+        const label = ctx.texts
+          .map((t) => t.trim())
+          .find((t) => /^(send|deploy|continue|confirm|submit|save|post|publish|create|start|done|next|sign in|log in|get started|try|join|book|buy|add to cart)$/i.test(t));
+        if (label) {
+          // Every ancestor of the label matches too, so size separates the
+          // button from its containers: a button-sized holder scores full,
+          // a screen-sized ancestor (the whole Home frame also "holds" Send)
+          // scores as the weak hint it is and must not outrank the button.
+          const buttonSized = ctx.height > 0 && ctx.height <= 96 && ctx.width <= 720;
+          return buttonSized
+            ? { score: 0.9, reason: `role primaryAction: container holding "${label}"` }
+            : { score: 0.55, reason: `role primaryAction: large container holding "${label}" (not button-sized)` };
+        }
       }
       return null;
     },
@@ -411,24 +438,64 @@ export async function findNode(raw: FindNodeOptions): Promise<FindNodeResult> {
     );
   }
 
-  const nameQuery = typeof raw.name === "string" && raw.name ? raw.name.toLowerCase() : undefined;
-  const textQuery = typeof raw.text === "string" && raw.text ? raw.text.toLowerCase() : undefined;
-  const screenQuery = typeof raw.screen === "string" && raw.screen ? raw.screen.toLowerCase() : undefined;
+  const nameQuery = typeof raw.name === "string" && raw.name.trim() ? raw.name.trim().toLowerCase() : undefined;
+  const textQuery = typeof raw.text === "string" && raw.text.trim() ? raw.text.trim().toLowerCase() : undefined;
+  const screenQuery = typeof raw.screen === "string" && raw.screen.trim() ? raw.screen.trim().toLowerCase() : undefined;
 
   if (!role && !nameQuery && !textQuery) {
     throw new Error("find_node needs at least one of role, name or text. An empty query would match the whole file.");
   }
 
+  // The page the user is looking at. Guarded: some harnesses/mocks expose no
+  // `figma.currentPage` at all, and a missing preference must degrade to
+  // plain scoring, never to a thrown search.
+  let currentPageId: string | undefined;
+  try {
+    currentPageId = figma.currentPage?.id;
+  } catch {
+    currentPageId = undefined;
+  }
+  // Page owning the root currently being walked/scored; set before each root
+  // pass and read inside scoreNode for the current-page preference.
+  let currentWalkPageId: string | undefined;
+
   // A screen narrows the walk to one page or top-level frame. Resolved first so
   // a miss reports the screen rather than an empty file-wide search.
-  let roots: BaseNode[] = [...figma.root.children];
+  // Each root carries the id of the page it belongs to (itself, for a page
+  // root) so scoring can prefer the current page without re-deriving parents.
+  const allPageNodes: BaseNode[] = [...figma.root.children];
+  let rootEntries: Array<{ node: BaseNode; pageId: string | undefined; isPage: boolean }> = allPageNodes.map((node) => ({
+    node,
+    pageId: node.id,
+    isPage: true,
+  }));
   if (screenQuery) {
-    const pages = figma.root.children.filter((p) => p.name.toLowerCase().includes(screenQuery));
-    if (pages.length === 0) {
-      const names = figma.root.children.map((p) => `"${p.name}"`).join(", ");
-      throw new Error(`No page or screen matches '${raw.screen}'. Pages: ${names || "(none)"}.`);
+    const pages = allPageNodes.filter((p) => (p.name ?? "").toLowerCase().includes(screenQuery));
+    if (pages.length > 0) {
+      rootEntries = pages.map((node) => ({ node, pageId: node.id, isPage: true }));
+    } else {
+      // No page carries the name: the screen is a top-level frame on some
+      // page (e.g. screen:"Home" on a page named "Screens"). Exact frame
+      // names win over substring matches so "Home" does not also pull in
+      // "Home alt" / "Homepage hero" when a frame literally called Home exists.
+      const frameEntries: Array<{ node: BaseNode; pageId: string | undefined; isPage: boolean }> = [];
+      for (const page of allPageNodes) {
+        const frames = "children" in page && page.children ? (page.children as BaseNode[]) : [];
+        for (const frame of frames) {
+          frameEntries.push({ node: frame, pageId: page.id, isPage: false });
+        }
+      }
+      const exact = frameEntries.filter((e) => (e.node.name ?? "").toLowerCase() === screenQuery);
+      const matched = exact.length > 0 ? exact : frameEntries.filter((e) => (e.node.name ?? "").toLowerCase().includes(screenQuery));
+      if (matched.length === 0) {
+        const pageNames = allPageNodes.map((p) => `"${p.name}"`).join(", ");
+        const frameNames = [...new Set(frameEntries.map((e) => `"${e.node.name ?? ""}"`))].join(", ");
+        throw new Error(
+          `No page or screen matches '${raw.screen}'. Pages: ${pageNames || "(none)"}. Top-level frames: ${frameNames || "(none)"}.`,
+        );
+      }
+      rootEntries = matched;
     }
-    roots = pages;
   }
 
   const matches: NodeMatch[] = [];
@@ -487,6 +554,14 @@ export async function findNode(raw: FindNodeOptions): Promise<FindNodeResult> {
       }
     }
 
+    // Current-page preference: only ever a boost on an existing match, never
+    // a match on its own — otherwise every node on the current page would
+    // surface at 0.3 for a query it does not satisfy.
+    if (score > 0 && currentPageId && currentWalkPageId && currentWalkPageId === currentPageId) {
+      score += 0.3;
+      reasons.push("on current page");
+    }
+
     if (score > 0) {
       const scene = node as SceneNode;
       matches.push({
@@ -538,7 +613,14 @@ export async function findNode(raw: FindNodeOptions): Promise<FindNodeResult> {
   // exhausted budget, and is exactly how a scope resolution turns into a
   // wrong verdict.
   if (nameQuery) {
-    for (const page of roots) {
+    for (const entry of rootEntries) {
+      // The shallow pass scores a page's top-level frames. A frame root (the
+      // screen resolved to a frame) has no such pass: the deep walk scores
+      // that frame itself, and re-scanning its children here would only
+      // spend budget the walk needs.
+      if (!entry.isPage) continue;
+      const page = entry.node;
+      currentWalkPageId = entry.pageId;
       const frames = "children" in page ? (page.children as BaseNode[]) : [];
       for (const frame of frames) {
         if (scanned >= maxNodes) {
@@ -554,14 +636,31 @@ export async function findNode(raw: FindNodeOptions): Promise<FindNodeResult> {
     }
   }
 
-  for (const root of roots) walk(root, []);
+  for (const entry of rootEntries) {
+    currentWalkPageId = entry.pageId;
+    walk(entry.node, []);
+  }
+  currentWalkPageId = undefined;
 
-  matches.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+  // The shallow pass and the deep walk both score the same frame. Dedupe by
+  // id (keeping the highest score — the deep walk's entry, whose subtree
+  // texts can only add evidence) before sorting/slicing, so one node never
+  // burns two limit slots and `total` counts nodes, not sightings.
+  const byId = new Map<string, NodeMatch>();
+  for (const match of matches) {
+    const existing = byId.get(match.id);
+    if (!existing || match.score >= existing.score) {
+      byId.set(match.id, match);
+    }
+  }
+  const deduped = [...byId.values()];
+
+  deduped.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
 
   return {
     truncated,
-    total: matches.length,
-    matches: matches.slice(0, limit),
+    total: deduped.length,
+    matches: deduped.slice(0, limit),
     searched: {
       ...(raw.screen !== undefined ? { screen: raw.screen } : {}),
       ...(raw.role !== undefined ? { role: raw.role } : {}),

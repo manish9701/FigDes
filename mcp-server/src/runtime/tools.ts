@@ -495,8 +495,15 @@ export function runtimePreflightContext(
  *   the caller re-stating anything;
  * - a program with its own regions and a resolvable planId gets the plan's
  *   visualIntent backfilled ONLY when it declares none (the caller's own
- *   intent always wins), so the plan's manner is kept while its geometry is
- *   not imposed;
+ *   intent always wins), so the plan's manner is kept. Its geometry IS
+ *   enforced: when the issued plan is stored and the program carries its own
+ *   regions (and no inline plan), the program's region calls are compared
+ *   against the issued regions and every divergence (missing/added region,
+ *   width/height/grow/role/composition mismatch) is returned in `diverged`
+ *   — runRuntimeTool refuses the build on a non-empty list, so a planId can
+ *   no longer badge a script that ignores the plan's layout. Digest-only
+ *   registry entries (no stored plan) cannot be compared and are not
+ *   enforced;
  * - a program carrying a planId the server never issued (and neither an
  *   inline plan nor regions) is left as-is — runRuntimeTool refuses it: an
  *   invented id is exactly what a model that skipped plan_screen mints, and
@@ -505,7 +512,7 @@ export function runtimePreflightContext(
 export function hydratePlanFromRegistry(
   program: unknown,
   fileKey: string | null,
-): { program: unknown; planId: string | null; resolved: boolean; planStored: boolean; hydrated: boolean; styleBackfilled: boolean } {
+): { program: unknown; planId: string | null; resolved: boolean; planStored: boolean; hydrated: boolean; styleBackfilled: boolean; diverged: string[] } {
   const bare = (planId: string | null, resolved: boolean, planStored: boolean) => ({
     program,
     planId,
@@ -513,6 +520,7 @@ export function hydratePlanFromRegistry(
     planStored,
     hydrated: false,
     styleBackfilled: false,
+    diverged: [] as string[],
   });
   if (program === null || typeof program !== "object" || Array.isArray(program)) return bare(null, false, false);
   const p = program as Record<string, unknown>;
@@ -549,7 +557,98 @@ export function hydratePlanFromRegistry(
       styleBackfilled = true;
     }
   }
-  return { program: next, planId, resolved: true, planStored: issuedPlan !== null, hydrated, styleBackfilled };
+  /**
+   * Plan-divergence enforcement (the planId safeguard). Only when the planId
+   * resolved AND the issued plan is stored AND the program carries its own
+   * regions AND no inline plan: a caller who embeds another plan inline is
+   * building against that plan, not this registry entry. Digest-only
+   * entries (issuedPlan === null) cannot be compared, so nothing is enforced.
+   */
+  const diverged: string[] = [];
+  const issuedRegionsRaw: unknown =
+    issuedPlan !== null ? (issuedPlan as Record<string, unknown>)["regions"] : undefined;
+  if (issuedPlan !== null && p["plan"] === undefined && hasOwnRegions && Array.isArray(issuedRegionsRaw)) {
+    const eqDimension = (a: unknown, b: unknown): boolean => {
+      if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 0.5;
+      if (typeof a === "string" && typeof b === "string") {
+        if (a.trim().toLowerCase() === b.trim().toLowerCase()) return true;
+        const na = Number(a);
+        const nb = Number(b);
+        return a.trim() !== "" && b.trim() !== "" && Number.isFinite(na) && Number.isFinite(nb) && Math.abs(na - nb) <= 0.5;
+      }
+      // Number vs string ("fill"/"hug"/numeric): equal only when the string
+      // parses to the same number; a keyword string never equals a number.
+      const num = typeof a === "number" ? a : typeof b === "number" ? b : undefined;
+      const str = typeof a === "string" ? a : typeof b === "string" ? b : undefined;
+      if (num !== undefined && str !== undefined) {
+        const parsed = Number(str);
+        return str.trim() !== "" && Number.isFinite(parsed) && Math.abs(num - parsed) <= 0.5;
+      }
+      return String(a) === String(b);
+    };
+    const asRecord = (value: unknown): Record<string, unknown> | null =>
+      value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+    const regionIdOf = (record: Record<string, unknown>): string | null =>
+      typeof record["id"] === "string" || typeof record["id"] === "number" ? String(record["id"]) : null;
+    const programById = new Map<string, Record<string, unknown>>();
+    const programRegionRecords: Array<Record<string, unknown>> = [];
+    for (const entry of p["regions"] as unknown[]) {
+      const record = asRecord(entry);
+      if (record === null) continue;
+      programRegionRecords.push(record);
+      const id = regionIdOf(record);
+      if (id !== null && !programById.has(id)) programById.set(id, record);
+    }
+    const issuedIds = new Set<string>();
+    for (const entry of issuedRegionsRaw as unknown[]) {
+      const issued = asRecord(entry);
+      if (issued === null) continue;
+      const id = regionIdOf(issued);
+      if (id === null) continue;
+      issuedIds.add(id);
+      const match = programById.get(id);
+      if (match === undefined) {
+        diverged.push(`missing region '${id}'`);
+        continue;
+      }
+      const args = asRecord(match["args"]) ?? {};
+      // Width/height are judged only where the issued region states them: a
+      // stored payload carrying only id/role/grow has no geometry to impose.
+      if (issued["width"] !== undefined && !eqDimension(args["width"], issued["width"])) {
+        diverged.push(`region '${id}' width ${String(args["width"])} does not match planned width ${String(issued["width"])}`);
+      }
+      if (issued["height"] !== undefined && !eqDimension(args["height"], issued["height"])) {
+        diverged.push(`region '${id}' height ${String(args["height"])} does not match planned height ${String(issued["height"])}`);
+      }
+      const argGrow = args["grow"] === undefined ? 0 : Number(args["grow"]);
+      const issuedGrow =
+        issued["grow"] === undefined || issued["grow"] === null ? 0 : Number(issued["grow"]);
+      if (!(Number.isFinite(argGrow) && Number.isFinite(issuedGrow) && Math.abs(argGrow - issuedGrow) <= 0.5)) {
+        diverged.push(`region '${id}' grow ${String(args["grow"] ?? 0)} does not match planned grow ${String(issued["grow"] ?? 0)}`);
+      }
+      if (
+        args["role"] !== undefined &&
+        issued["role"] !== undefined &&
+        String(args["role"]).trim().toLowerCase() !== String(issued["role"]).trim().toLowerCase()
+      ) {
+        diverged.push(`region '${id}' role '${String(args["role"])}' does not match planned role '${String(issued["role"])}'`);
+      }
+      if (
+        args["composition"] !== undefined &&
+        issued["composition"] !== undefined &&
+        String(args["composition"]).trim().toLowerCase() !== String(issued["composition"]).trim().toLowerCase()
+      ) {
+        diverged.push(
+          `region '${id}' composition '${String(args["composition"])}' does not match planned composition '${String(issued["composition"])}'`,
+        );
+      }
+    }
+    for (const record of programRegionRecords) {
+      const id = regionIdOf(record);
+      if (id !== null && !issuedIds.has(id)) diverged.push(`added region '${id}' not in plan`);
+    }
+  }
+  return { program: next, planId, resolved: true, planStored: issuedPlan !== null, hydrated, styleBackfilled, diverged: diverged.slice(0, 12) };
 }
 
 /** No capability-claim registry ships in this build; the stage reports NOT EVALUATED (see below). */
@@ -646,6 +745,41 @@ function declaredBleedIdsOf(compiled: unknown): Set<string> {
   return out;
 }
 
+/**
+ * Auto-render of a just-built frame. design_runtime used to return the
+ * created ids and leave the render to a separate call, so callers had to
+ * remember it; a successful build now carries the low-detail render (or the
+ * named render error) on its payload. This helper never throws: a render
+ * failure is reported in `error` and must never fail the build it follows.
+ */
+export async function renderBuiltFrame(
+  session: Session,
+  nodeId: string,
+): Promise<{ nodeId: string; data?: string; format?: string; width?: number; height?: number; estimatedTokens?: number; error?: string }> {
+  try {
+    const result = (await session.request("render_node", { nodeId, maxWidth: 768, detail: "low", format: "jpg" })) as {
+      data?: unknown;
+      format?: unknown;
+      width?: unknown;
+      height?: unknown;
+      estimatedTokens?: unknown;
+    } | null;
+    if (typeof result?.data !== "string" || result.data.length === 0) {
+      return { nodeId, error: "render returned no image data" };
+    }
+    return {
+      nodeId,
+      data: result.data,
+      ...(typeof result.format === "string" ? { format: result.format } : {}),
+      ...(typeof result.width === "number" ? { width: result.width } : {}),
+      ...(typeof result.height === "number" ? { height: result.height } : {}),
+      ...(typeof result.estimatedTokens === "number" ? { estimatedTokens: result.estimatedTokens } : {}),
+    };
+  } catch (err) {
+    return { nodeId, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 export async function runRuntimeTool(
   session: Session | null,
   args: unknown,
@@ -687,6 +821,23 @@ export async function runRuntimeTool(
         "A planId alone is provenance only when the registry can produce the plan it was attached to. " +
         "Re-run plan_screen for this screen and build from its result.program (which carries the planId AND regions, style and the composition contract), " +
         "or send the actual regions you intend to build.",
+    };
+  }
+
+  // A resolved planId whose stored plan the program's own regions diverge
+  // from is the same badge trick one step further on: the id is real, the
+  // layout it vouches for is not the layout being built. Refuse before any
+  // compile or dispatch — in dry runs too, exactly like the bare-planId
+  // refusal above, because this is a provenance refusal, not a dispatch.
+  if (provenance.diverged.length > 0) {
+    return {
+      status: "refused",
+      refusedBy: "plan-divergence",
+      planRefused: true,
+      problems: provenance.diverged.map((entry) => `plan divergence: ${entry}`),
+      howToProceed:
+        `The program names planId '${provenance.planId}' but its regions diverge from the issued plan (${provenance.diverged.join("; ")}). ` +
+        "Build the issued program (result.program from plan_screen) unchanged, re-plan with plan_screen for a different layout, or omit planId to build unplanned.",
     };
   }
 
@@ -1199,6 +1350,25 @@ export async function runRuntimeTool(
     if (built.refusal !== undefined) {
       return { ...payload, ...built.refusal, ...(placement !== null ? { placement } : {}) };
     }
+    // Auto-render a completed chunked build: the root is the first created
+    // node carrying temporaryId "root" across the chunks (in order), else
+    // the first created node. An incomplete build has no whole frame to show,
+    // so it gets no render; a render failure never fails the build.
+    let chunkedRender: Awaited<ReturnType<typeof renderBuiltFrame>> | undefined;
+    if (built.completed) {
+      let rootNodeId: string | undefined;
+      let firstNodeId: string | undefined;
+      for (const chunk of built.chunks) {
+        for (const created of chunk.createdNodes as Array<{ temporaryId?: unknown; figmaNodeId?: unknown }>) {
+          if (typeof created?.figmaNodeId !== "string" || created.figmaNodeId.length === 0) continue;
+          if (firstNodeId === undefined) firstNodeId = created.figmaNodeId;
+          if (rootNodeId === undefined && created.temporaryId === "root") rootNodeId = created.figmaNodeId;
+        }
+        if (rootNodeId !== undefined) break;
+      }
+      const renderNodeId = rootNodeId ?? firstNodeId;
+      if (renderNodeId !== undefined) chunkedRender = await renderBuiltFrame(session, renderNodeId);
+    }
     return {
       ...payload,
       ...(placement !== null ? { placement } : {}),
@@ -1206,6 +1376,7 @@ export async function runRuntimeTool(
       autoChunked: chunked !== true,
       status: built.completed ? payload.status : "completed-with-failed-chunks",
       chunks: built.chunks,
+      ...(chunkedRender !== undefined ? { render: chunkedRender } : {}),
       ...verificationWorksheet(null),
     };
   }
@@ -1258,10 +1429,16 @@ export async function runRuntimeTool(
       ? transaction.createdNodes[0].figmaNodeId
       : null;
 
+  // Auto-render the built frame (success only — createdRoot set). Dry runs
+  // returned earlier and never reach here, so they never render. A render
+  // failure rides on the payload as render.error; it never fails the build.
+  const render = createdRoot !== null ? await renderBuiltFrame(session, createdRoot) : undefined;
+
   return {
     ...payload,
     ...(placement !== null ? { placement } : {}),
     transaction,
+    ...(render !== undefined ? { render } : {}),
     ...verificationWorksheet(createdRoot),
   };
 }

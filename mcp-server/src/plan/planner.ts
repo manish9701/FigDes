@@ -197,6 +197,23 @@ const DECISION_PATTERNS: Array<{ kind: DecisionKind; pattern: RegExp }> = [
     kind: "deploy",
     pattern: /\bdeploy\w*\b|\broll\s?out\b|\brollout\b|\b(?:launch|ship)\b(?=[^.!?]*\b(?:models?|clusters?|fleets?|nodes?|machines?|shards?|devices?)\b)|\b(?:models?|clusters?|fleets?|nodes?|machines?|shards?|devices?)\b(?=[^.!?]*\b(?:launch|ship)\b)/i,
   },
+  /**
+   * Asking/typing for something is authoring, not selecting. "Type a
+   * request", "ask for a design", "describe what you want" and a named
+   * composer are a user producing input in one column — checked before
+   * `select` (whose bare "which"/"what" words otherwise swallow "ask what…"
+   * and plan a comparison table) and before `explore`/`inspect`.
+   *
+   * Deliberately conservative: the verb must be paired with a request-ish
+   * object in the same clause (`[^.!?]*` never crosses a sentence), or the
+   * "type a/your/the …" shape, or the composer noun itself, or an explicit
+   * send/submit of a request/message/prompt. A bare "type" (a type of
+   * model) or asking a question with no object never fires here.
+   */
+  {
+    kind: "author",
+    pattern: /\b(?:ask|type|typing|describe|compose|dictate)\b[^.!?]*\b(?:request|prompt|message|anything|something|what|design|image|picture)\b|\btype\s+(?:a|your|the)\b|\bcomposer\b|\b(?:send|submit)\s+(?:a\s+)?(?:request|message|prompt)\b/i,
+  },
   { kind: "select", pattern: /\b(select|choose|pick|which|what model|run what|switch to)\b/i },
   /**
    * Deliberately narrow.
@@ -1123,8 +1140,27 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
     // information is deliberately not scanned — it is data, not surface.
     ...(intent.name !== undefined ? { name: intent.name } : {}),
     ...(intent.primaryObject !== undefined ? { primaryObject: intent.primaryObject } : {}),
+    // The already-resolved canvas (caller-sized, else the explicit
+    // artefact's default, else the desktop default): a phone-sized
+    // portrait canvas infers the mobile surface even when no word in the
+    // brief says "mobile"/"phone".
+    canvasWidth: width,
+    canvasHeight: height,
   });
   const surface = surfaceInference.surface;
+  /**
+   * The artefact composition this plan actually follows. An explicitly
+   * named artefact wins; otherwise a mobile SURFACE (named in the words, or
+   * inferred from a phone-sized canvas) follows the mobile artefact's
+   * single-column flow instead of a derived/shell composition — a narrow
+   * viewport is never a table or list-detail, whatever the decision verb
+   * classified as. The canvas itself is untouched: `width`/`height` above
+   * already honour a caller-sized canvas, and the mobile artefact's
+   * 390x844 default applies only through that computation when the brief
+   * explicitly named the mobile artefact.
+   */
+  const effectiveArtefact = artefact ?? (surface === "mobile" ? artefactLayout("mobile") : null);
+  const implicitMobileArtefact = artefact === null && effectiveArtefact !== null;
   // Resolved before derivation, not after: derivation needs it to know
   // whether a content surface may still plan the rail the caller explicitly
   // asked for. Resolving it only afterwards stripped nav from shells but
@@ -1172,7 +1208,9 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
    * Region source, in priority order (issue #27):
    * 1. an explicit artefact type that owns its own composition — the artefact
    *    decides, because an editorial rhythm or a mobile flow is not the
-   *    product's decision structure, whatever the decision is;
+   *    product's decision structure, whatever the decision is. A mobile
+   *    surface with no explicit artefact layout follows the mobile flow the
+   *    same way (see `effectiveArtefact`);
    * 2. the task-derived composition, which serves the actual information for
    *    the stated decision;
    * 3. the decision-kind shell, the explicit fallback when nothing is
@@ -1181,8 +1219,8 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
   let regions: PlannedRegion[];
   let derivation: Derivation;
   let regionSource: "artefact" | "derived" | "shell" = "derived";
-  if (artefact !== null) {
-    regions = artefact.regions.map((r) => ({ ...r }));
+  if (effectiveArtefact !== null) {
+    regions = effectiveArtefact.regions.map((r) => ({ ...r }));
     derivation = {
       strategy: "artefact-composition",
       pattern: patternForPlan?.id ?? null,
@@ -1190,9 +1228,13 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
       information: classifyInformation(intent.availableInformation ?? []),
       unclassified: classifyInformation(intent.availableInformation ?? []).filter((i) => i.kind === "unknown").map((i) => i.text),
       appliedGuidance: [
-        `The brief names the artefact '${intent.artefact}'; the plan follows that artefact's composition (${artefact.template}). Stated information drives the content that fills it.`,
+        implicitMobileArtefact
+          ? `Product surface 'mobile' inferred (${surfaceInference.because}): the phone-sized canvas / mobile surface plans as a mobile flow (${effectiveArtefact.template}) — a single column, never a table or list-detail composition — even though no artefact was named explicitly. Stated information drives the content that fills it.`
+          : `The brief names the artefact '${intent.artefact}'; the plan follows that artefact's composition (${effectiveArtefact.template}). Stated information drives the content that fills it.`,
       ],
-      note: artefact.why,
+      note: implicitMobileArtefact
+        ? `Mobile surface (${surfaceInference.because}): the phone-sized canvas / mobile surface plans as a mobile flow — ${effectiveArtefact.why}.`
+        : effectiveArtefact.why,
     };
     regionSource = "artefact";
   } else {
@@ -1258,7 +1300,7 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
   // comparison table and an inspector. Only applied when the caller did not ask
   // for navigation and the decision is not composition-led.
   const surfaceShellRegions =
-    artefact === null && surface !== null && !wantsNav && surfaceOwnsShell(surface, decisionKind)
+    effectiveArtefact === null && surface !== null && !wantsNav && surfaceOwnsShell(surface, decisionKind)
       ? surfaceShell(surface, decisionKind)
       : null;
   if (surfaceShellRegions !== null && surface !== null) {
@@ -1301,10 +1343,12 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
       applied: false,
       because: "",
     };
-    if (artefact !== null) {
+    if (effectiveArtefact !== null) {
       shellReuse = {
         ...base,
-        because: `existing screens use a ${shell.nav === "top" ? "top nav" : shell.nav} shell, but the '${intent.artefact}' artefact owns this composition, so it is not applied`,
+        because: implicitMobileArtefact
+          ? `existing screens use a ${shell.nav === "top" ? "top nav" : shell.nav} shell, but the inferred 'mobile' surface (${surfaceInference.because}) plans as a mobile flow, which owns this composition, so it is not applied`
+          : `existing screens use a ${shell.nav === "top" ? "top nav" : shell.nav} shell, but the '${intent.artefact}' artefact owns this composition, so it is not applied`,
       };
     } else if (surfaceShellRegions !== null && surface !== null) {
       shellReuse = {
@@ -1505,8 +1549,8 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
   ];
 
   const template: ScreenTemplate =
-    artefact !== null
-      ? { name: artefact.template, kinds: [], why: artefact.why }
+    effectiveArtefact !== null
+      ? { name: effectiveArtefact.template, kinds: [], why: effectiveArtefact.why }
       : surfaceShellRegions !== null && surface !== null
         ? { name: surfaceTemplateName(surface), kinds: [], why: `${surface} surface: ${surfaceInference.because}` }
         : templateFor(decisionKind);

@@ -160,12 +160,12 @@
           "x": 272,
           "y": 0,
           "w": 1168,
-          "h": 97
+          "h": 142
         },
         "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
-          "height": 97
+          "height": 142
         },
         "grow": 0,
         "padding": {
@@ -230,9 +230,9 @@
         "order": 2,
         "bounds": {
           "x": 272,
-          "y": 129,
+          "y": 174,
           "w": 776,
-          "h": 771
+          "h": 726
         },
         "layoutMode": "grid",
         "sizing": {
@@ -304,9 +304,9 @@
         "order": 3,
         "bounds": {
           "x": 1080,
-          "y": 129,
+          "y": 174,
           "w": 360,
-          "h": 771
+          "h": 726
         },
         "layoutMode": "flow-vertical",
         "sizing": {
@@ -329,7 +329,9 @@
           "priority": 2,
           "behavior": "keeps its declared size; collapses first when the viewport narrows"
         },
-        "contentHierarchy": [],
+        "contentHierarchy": [
+          "slot-fill-inspector-find-a-model-that-is"
+        ],
         "density": "medium",
         "relationships": [
           {
@@ -351,7 +353,9 @@
             "importance": "secondary"
           }
         ],
-        "primitives": [],
+        "primitives": [
+          "text"
+        ],
         "constraints": {
           "overflow": "forbid"
         },
@@ -366,7 +370,7 @@
         "id": "slot-heading-title",
         "regionId": "header",
         "kind": "heading",
-        "label": "Model List",
+        "label": "Find a model that is ready to run",
         "primitive": "text",
         "value": null,
         "order": -10,
@@ -377,7 +381,7 @@
         "id": "slot-heading-description",
         "regionId": "header",
         "kind": "heading",
-        "label": "Find a model that is ready to run",
+        "label": "select a model that is ready to run",
         "primitive": "text",
         "value": null,
         "order": -9,
@@ -455,6 +459,17 @@
           "error",
           "empty"
         ]
+      },
+      {
+        "id": "slot-fill-inspector-find-a-model-that-is",
+        "kind": "detail",
+        "label": "Find a model that is ready to run",
+        "primitive": "text",
+        "value": null,
+        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
+        "illustrative": true,
+        "regionId": "inspector",
+        "order": 10000
       }
     ],
     "focal": {
@@ -485,10 +500,10 @@
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 1205152,
-      "coverage": 0.9299012345679012,
+      "coveredArea": 1206592,
+      "coverage": 0.9310123456790124,
       "largestEmptyBand": 0,
-      "focalShare": 0.46164814814814814,
+      "focalShare": 0.4347037037037037,
       "notes": []
     }
   },
@@ -518,7 +533,7 @@
       "x": 272,
       "y": 0,
       "width": 1168,
-      "height": 97
+      "height": 142
     },
     {
       "type": "createFrame",
@@ -526,9 +541,9 @@
       "parent": "root",
       "name": "Content",
       "x": 272,
-      "y": 129,
+      "y": 174,
       "width": 776,
-      "height": 771
+      "height": 726
     },
     {
       "type": "createFrame",
@@ -536,9 +551,9 @@
       "parent": "root",
       "name": "Inspector",
       "x": 1080,
-      "y": 129,
+      "y": 174,
       "width": 360,
-      "height": 771
+      "height": 726
     },
     {
       "type": "createText",
@@ -553,7 +568,7 @@
       "type": "createText",
       "id": "slot-heading-title",
       "parent": "header",
-      "name": "Model List",
+      "name": "Find a model that is ready to run",
       "x": 24,
       "y": 24,
       "width": 363
@@ -562,7 +577,7 @@
       "type": "createText",
       "id": "slot-heading-description",
       "parent": "header",
-      "name": "Find a model that is ready to run",
+      "name": "select a model that is ready to run",
       "x": 402.66999999999996,
       "y": 24,
       "width": 363
@@ -664,6 +679,15 @@
       "type": "createText",
       "parent": "slot-states-empty",
       "name": "Label"
+    },
+    {
+      "type": "createText",
+      "id": "slot-fill-inspector-find-a-model-that-is",
+      "parent": "inspector",
+      "name": "Find a model that is ready to run",
+      "x": 0,
+      "y": 0,
+      "width": 360
     }
   ],
   "structuralChecks": [
@@ -715,7 +739,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 93%, largest empty band 0%, focal share 46%.",
+      "detail": "coverage 93%, largest empty band 0%, focal share 43%.",
       "nodeIds": []
     },
     {
@@ -744,6 +768,20 @@
       "question": "Do the regions fill the space they were given?",
       "status": "pass",
       "detail": "Every region with content fills the space it was given.",
+      "nodeIds": []
+    },
+    {
+      "id": "regions-nonempty",
+      "question": "Does every built region carry real content?",
+      "status": "pass",
+      "detail": "Every one of the 4 planned region(s) carries content.",
+      "nodeIds": []
+    },
+    {
+      "id": "no-placeholder-copy",
+      "question": "Is any on-screen copy placeholder text?",
+      "status": "pass",
+      "detail": "No placeholder copy on the screen.",
       "nodeIds": []
     },
     {

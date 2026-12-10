@@ -233,6 +233,88 @@ function weightToStyleName(weight: number): string {
   return "Regular";
 }
 
+/**
+ * Dominant-family discovery for `createText` ops that carry no real family
+ * choice (below). Mirrors the native builder's bounded page scan
+ * (`fileDefaults()` in native/builder.ts): a depth-first walk visiting at
+ * most 400 nodes, counting TEXT families; the winner is the most frequent
+ * family that does not look serif/display, falling back to the most
+ * frequent family overall when the page is all serif. Ties keep the first
+ * seen. The scan is feature-detected and fully try/caught — unreadable
+ * pages, missing children, or `figma.mixed` fonts yield null and the op
+ * keeps its prior family, so discovery can never fail a transaction.
+ */
+const DISCOVERY_SCAN_CAP = 400;
+const DISCOVERY_DISPLAY_RE = /serif|georgia|times|playfair|instrument|libre|merriweather|lora/i;
+let dominantFamilyPromise: Promise<string | null> | null = null;
+
+/**
+ * The scan runs once per plugin session and its promise is cached at
+ * module level, but a null (no-evidence) result is cleared in the `.then`
+ * below rather than pinned: a first transaction into an empty page must
+ * not suppress discovery for the whole session once content exists.
+ */
+function discoveredDominantFamily(): Promise<string | null> {
+  if (dominantFamilyPromise) return dominantFamilyPromise;
+  dominantFamilyPromise = (async (): Promise<string | null> => {
+    try {
+      const page = figma.currentPage as unknown as { children?: unknown } | null | undefined;
+      if (!page || !Array.isArray(page.children)) return null;
+      const counts = new Map<string, number>();
+      let visited = 0;
+      const stack: unknown[] = [];
+      const pushChildren = (node: unknown): void => {
+        try {
+          const kids = (node as { children?: unknown } | null)?.children;
+          if (!Array.isArray(kids)) return;
+          for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+        } catch {
+          /* unreadable subtree: skip it */
+        }
+      };
+      pushChildren(page);
+      while (stack.length > 0 && visited < DISCOVERY_SCAN_CAP) {
+        const node = stack.pop() as
+          | { type?: unknown; fontName?: unknown; removed?: unknown }
+          | undefined;
+        if (!node) break;
+        visited += 1;
+        try {
+          if (node.removed !== true && node.type === "TEXT") {
+            const fn = node.fontName as { family?: unknown } | null;
+            if (fn && typeof fn === "object" && typeof fn.family === "string" && fn.family.trim()) {
+              const family = fn.family.trim();
+              counts.set(family, (counts.get(family) ?? 0) + 1);
+            }
+          }
+        } catch {
+          /* one unreadable node must not abort discovery */
+        }
+        pushChildren(node);
+      }
+      const topOf = (entries: Iterable<[string, number]>): string | null => {
+        let best: { key: string; count: number } | null = null;
+        for (const [key, count] of entries) {
+          if (!best || count > best.count) best = { key, count };
+        }
+        return best?.key ?? null;
+      };
+      const bodyCounts = new Map<string, number>();
+      const displayCounts = new Map<string, number>();
+      for (const [family, count] of counts) {
+        (DISCOVERY_DISPLAY_RE.test(family) ? displayCounts : bodyCounts).set(family, count);
+      }
+      return topOf(bodyCounts) ?? topOf(counts);
+    } catch {
+      return null;
+    }
+  })().then((family) => {
+    if (family === null) dominantFamilyPromise = null;
+    return family;
+  });
+  return dominantFamilyPromise;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Layer naming + automatic text styles (file hygiene for new builds)          */
 /* -------------------------------------------------------------------------- */
@@ -1434,8 +1516,21 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
       // Guessing "SemiBold" for a font that only ships Regular would silently
       // render everything at Regular, so the real installed style wins.
       const requested = op.style ?? "Regular";
-      const style = op.weight !== undefined ? await resolveWeightStyle(op.family, op.weight, requested) : requested;
-      const font = await loadFont(op.family, style);
+      // Family fallback only: sizes, colours, naming and text-style
+      // binding below all stay exactly as the op describes. The protocol
+      // schema defaults `family` to "Inter" and the semantic compiler
+      // stamps that same "Inter" on text it emits, so at this layer an
+      // "Inter" stamp is the default, indistinguishable from an explicit
+      // Inter choice (changing the protocol is out of scope here): such
+      // ops adopt the page's discovered dominant body family when the
+      // page has one (Manrope file -> Manrope text). Any other family the
+      // op carries is explicit and always wins; no evidence -> "Inter".
+      const family =
+        op.family.trim().toLowerCase() === "inter"
+          ? ((await discoveredDominantFamily()) ?? op.family)
+          : op.family;
+      const style = op.weight !== undefined ? await resolveWeightStyle(family, op.weight, requested) : requested;
+      const font = await loadFont(family, style);
 
       const text = figma.createText();
       text.fontName = font;

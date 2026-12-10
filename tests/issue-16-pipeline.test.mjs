@@ -140,7 +140,7 @@ const DENSE_DASHBOARD = {
     "Inference queue", "Batch backlog", "Index rebuild", "Snapshot age", "Backup failures",
     "Certificate expiry", "Config drift", "Deploy frequency", "Change failure rate", "Time to restore",
   ],
-  viewport: { width: 1440, height: 900 },
+  viewport: { width: 1440, height: 1300 },
   visualDirection: "dense-admin",
 };
 

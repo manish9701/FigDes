@@ -595,6 +595,57 @@ function verificationWorksheet(createdRoot: string | null): {
   };
 }
 
+/**
+ * The dry-run trust recheck, at the tool boundary.
+ *
+ * The compiler already reports a blocking `overflow` violation for any
+ * resolved box past the canvas (see `assertResolvedGeometry` in
+ * compile.ts), and that normally settles `applicable`. This scan is the
+ * belt to that brace: it re-measures the FINAL compiled boxes — the same
+ * geometry the operations were patched to match — against the canvas, so
+ * a dry run cannot report `completed`/`applicable` over geometry a live
+ * build would draw past the page, whatever path produced the boxes. It
+ * only ever fires when the compile still claims applicable; when the
+ * compile already refused the plan its reasons stand as-is and nothing is
+ * double-reported. Deck mode is skipped (slides are not canvas geometry;
+ * the compiler asserts slide bounds itself).
+ */
+function canvasOverflowProblems(
+  boxes: Iterable<{ id: string; x: number; y: number; w: number; h: number }>,
+  canvasW: number,
+  canvasH: number,
+  excludeIds?: ReadonlySet<string>,
+): string[] {
+  const problems: string[] = [];
+  for (const box of boxes) {
+    // Declared bleeds (overflow: "allow") are advisory by contract and already
+    // surfaced via boundsAdvisories; only undeclared escapes block here.
+    if (excludeIds?.has(box.id)) continue;
+    if (!Number.isFinite(box.x) || !Number.isFinite(box.y) || !Number.isFinite(box.w) || !Number.isFinite(box.h)) continue;
+    if (box.w <= 0 || box.h <= 0) continue;
+    const edges: Array<{ name: string; by: number }> = [];
+    if (box.x < -1) edges.push({ name: "left", by: -box.x });
+    if (box.y < -1) edges.push({ name: "top", by: -box.y });
+    if (box.x + box.w > canvasW + 1) edges.push({ name: "right", by: box.x + box.w - canvasW });
+    if (box.y + box.h > canvasH + 1) edges.push({ name: "bottom", by: box.y + box.h - canvasH });
+    if (edges.length === 0) continue;
+    const worst = Math.max(...edges.map((e) => e.by));
+    problems.push(
+      `'${box.id}' extends past the ${edges.map((e) => e.name).join(" and ")} edge of the ${canvasW}x${canvasH} canvas by up to ${Math.round(worst)}px: ` +
+        `${Math.round(box.w)}x${Math.round(box.h)} at (${Math.round(box.x)}, ${Math.round(box.y)}).`,
+    );
+  }
+  return problems;
+}
+
+/** Box ids the compiled result already surfaced as declared bleeds (advisory). */
+function declaredBleedIdsOf(compiled: unknown): Set<string> {
+  const out = new Set<string>();
+  const advisories = (compiled as { boundsAdvisories?: { regions?: Array<{ children?: string[] }> } }).boundsAdvisories;
+  for (const region of advisories?.regions ?? []) for (const id of region.children ?? []) out.add(id);
+  return out;
+}
+
 export async function runRuntimeTool(
   session: Session | null,
   args: unknown,
@@ -783,12 +834,36 @@ export async function runRuntimeTool(
   // intelligence.applied:false plus a first-pass-ineligible flag, top-level
   // and inside stats where metrics consumption reads it.
   const firstPassIneligible = !intelligence.applied;
+  /**
+   * Dry-run trust: re-measure the final compiled boxes against the canvas
+   * (see `canvasOverflowProblems`). Normally a no-op — the compiler's own
+   * blocking `overflow` check has already refused such a plan — but when it
+   * fires, the payload below reports not-applicable with the same semantics
+   * in dry and live runs, so "dry run passed" guarantees the live geometry
+   * fits the page.
+   */
+  const canvasOverflow =
+    compiled.applicable && compiled.ir.canvas.deck !== true
+      ? canvasOverflowProblems(
+          compiled.boxes.values(),
+          canvasSize(compiled.ir.canvas.width, 1440),
+          canvasSize(compiled.ir.canvas.height, 900),
+          declaredBleedIdsOf(compiled),
+        )
+      : [];
+  const effectiveApplicable = compiled.applicable && canvasOverflow.length === 0;
+  const effectiveViolations =
+    canvasOverflow.length > 0
+      ? [...compiled.violations, ...canvasOverflow.map((message) => ({ rule: "overflow", message }))]
+      : compiled.violations;
+  const effectiveInapplicableReasons =
+    canvasOverflow.length > 0 ? [...compiled.inapplicableReasons, ...canvasOverflow] : compiled.inapplicableReasons;
   const payload = {
     // A plan whose geometry is not what was asked for is not "completed", and
     // it is emphatically not "applied". Three distinct states, because issue #11
     // found geometry landing off-canvas while the tool reported success.
-    status: !compiled.applicable ? "not-applicable" : compiled.violations.length > 0 ? "completed-with-violations" : "completed",
-    applicable: compiled.applicable,
+    status: !effectiveApplicable ? "not-applicable" : effectiveViolations.length > 0 ? "completed-with-violations" : "completed",
+    applicable: effectiveApplicable,
     applicabilityBasis,
     ...(textUnmeasured
       ? {
@@ -799,7 +874,7 @@ export async function runRuntimeTool(
             `this verdict, and expect the refusal reasons to change.`,
         }
       : {}),
-    ...(compiled.applicable ? {} : { inapplicableReasons: compiled.inapplicableReasons }),
+    ...(effectiveApplicable ? {} : { inapplicableReasons: effectiveInapplicableReasons }),
     dryRun: dryRun ?? false,
     stats: {
       ...compiled.stats,
@@ -875,7 +950,7 @@ export async function runRuntimeTool(
     ...(direction !== null ? { artDirection: direction } : {}),
     /** Component-reuse advisories measured from the compiled operations. */
     ...(advisories.length > 0 ? { reuse: advisories } : {}),
-    violations: compiled.violations,
+    violations: effectiveViolations,
     warnings: [
       ...compiled.warnings,
       ...intelligence.warnings,
@@ -953,17 +1028,17 @@ export async function runRuntimeTool(
      * re-sending dryRun:false — the refusal state is remembered, and the
      * caller must fix and re-run the dry run (or send a changed program).
      */
-    const blocked = !compiled.applicable || handoffFailed || capabilityTrustBlocks(capabilityTruth);
+    const blocked = !effectiveApplicable || handoffFailed || capabilityTrustBlocks(capabilityTruth);
     const dryProblems: string[] = [
-      ...(!compiled.applicable ? compiled.inapplicableReasons.slice(0, 6) : []),
+      ...(!effectiveApplicable ? effectiveInapplicableReasons.slice(0, 6) : []),
       ...(handoffFailed ? (handoff?.findings.filter((f) => f.severity === "blocking").map((f) => f.summary) ?? []).slice(0, 4) : []),
-      ...(!blocked && compiled.violations.length > 0 ? compiled.violations.slice(0, 4).map((v) => String(v)) : []),
+      ...(!blocked && effectiveViolations.length > 0 ? effectiveViolations.slice(0, 4).map((v) => String(v)) : []),
       ...(capabilityTrustBlocks(capabilityTruth) ? capabilityTruth!.findings.filter((f) => f.severity === "fail").map((f) => `${f.message} Fix: ${f.fix}`) : []),
     ].slice(0, 8);
     const jobs = registry?.jobs as unknown as { recordDryRun?: (fp: string, record: unknown) => void } | undefined;
     if (typeof jobs?.recordDryRun === "function") {
       jobs.recordDryRun(programFingerprint, {
-        status: blocked ? "not-applicable" : compiled.violations.length > 0 ? "completed-with-violations" : "completed",
+        status: blocked ? "not-applicable" : effectiveViolations.length > 0 ? "completed-with-violations" : "completed",
         applicable: !blocked,
         problems: dryProblems,
         at: Date.now(),
@@ -976,15 +1051,15 @@ export async function runRuntimeTool(
   // draw regions outside the canvas and connectors to nowhere while reporting
   // success — the exact failure issue #11 opened with. The operations are in the
   // dry-run payload above, so the plan stays inspectable and repairable.
-  if (!compiled.applicable) {
+  if (!effectiveApplicable) {
     return {
       ...payload,
       howToProceed: handoffFailed
         ? `This plan was not built: the resolved geometry is a different composition from the plan (${handoff?.findings.filter((f) => f.severity === "blocking").length ?? 0} blocking defect(s)). ` +
           `The plan's composition model is the contract — fix the named relation in the program, or change the plan and build against the changed plan. ` +
           `Re-run with dryRun:true to inspect the operations without committing.`
-        : `This plan was not built: the resolved geometry is not what the program asked for (${compiled.inapplicableReasons.length} problem(s)). Fix the causes below, or re-run with dryRun:true to inspect the operations without committing.`,
-      problems: compiled.inapplicableReasons,
+        : `This plan was not built: the resolved geometry is not what the program asked for (${effectiveInapplicableReasons.length} problem(s)). Fix the causes below, or re-run with dryRun:true to inspect the operations without committing.`,
+      problems: effectiveInapplicableReasons,
       ...(handoffFailed
         ? {
             refusedBy: "composition-handoff",
@@ -1480,14 +1555,34 @@ export function compileIrTool(args: unknown): unknown {
   const rules = [...coreRules(), ...resolveProfile({ explicit: parsed.profile }).rules];
   const guard = runGuard(rules, snapshotFromIR(parsed.ir, { composition: inferComposition(parsed.ir.regions) }));
 
+  // Same dry-run trust recheck as `design_runtime`: if the compile still
+  // claims applicable but a final box escapes the canvas, this payload says
+  // not-applicable instead of completed.
+  const canvasOverflow =
+    compiled.applicable && parsed.ir.canvas.deck !== true
+      ? canvasOverflowProblems(
+          compiled.boxes.values(),
+          canvasSize(parsed.ir.canvas.width, 1440),
+          canvasSize(parsed.ir.canvas.height, 900),
+          declaredBleedIdsOf(compiled),
+        )
+      : [];
+  const effectiveApplicable = compiled.applicable && canvasOverflow.length === 0;
+  const effectiveViolations =
+    canvasOverflow.length > 0
+      ? [...compiled.violations, ...canvasOverflow.map((message) => ({ rule: "overflow", message }))]
+      : compiled.violations;
+  const effectiveProblems =
+    canvasOverflow.length > 0 ? [...compiled.inapplicableReasons, ...canvasOverflow] : compiled.inapplicableReasons;
+
   return {
-    status: !compiled.applicable ? "not-applicable" : compiled.violations.length > 0 ? "completed-with-violations" : "completed",
-    applicable: compiled.applicable,
-    ...(compiled.applicable ? {} : { problems: compiled.inapplicableReasons }),
+    status: !effectiveApplicable ? "not-applicable" : effectiveViolations.length > 0 ? "completed-with-violations" : "completed",
+    applicable: effectiveApplicable,
+    ...(effectiveApplicable ? {} : { problems: effectiveProblems }),
     dryRun: parsed.dryRun ?? true,
     stats: compiled.stats,
     regions: compiled.regions.map((r) => ({ id: r.id, x: r.x, y: r.y, w: r.w, h: r.h })),
-    violations: compiled.violations,
+    violations: effectiveViolations,
     operations: compiled.operations,
     /** The intelligence bypass verdict: raw IR carries no plan, disclosed here. */
     intelligence,
@@ -1501,7 +1596,7 @@ export function compileIrTool(args: unknown): unknown {
       manual: guard.stats.manual,
       ...(guard.stats.rulesChecked === 0 ? { note: "no product profile resolved for this compile; nothing product-specific was checked" } : {}),
     },
-    howToProceed: compiled.applicable
+    howToProceed: effectiveApplicable
       ? undefined
       : "The resolved geometry is not what the IR asked for. Fix the problems above — an inspector off the canvas, a connector that cannot resolve, or an operation whose position disagrees with its resolved box — then compile again.",
   };

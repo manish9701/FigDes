@@ -405,6 +405,39 @@ const ICON_PATHS: Record<string, { d: string; winding?: "NONZERO" | "EVENODD"; l
   },
 };
 
+/**
+ * Font/colour defaults discovered from the current page itself (see
+ * `fileDefaults()` inside `createFigdesBuilder`). Every field is null when
+ * the page carries no usable evidence, in which case callers fall back to
+ * the historical hardcoded defaults (Inter / #242521).
+ */
+interface FileDefaults {
+  /** Most frequent non-serif/display family on the page (body copy). */
+  bodyFamily: string | null;
+  /** Most frequent serif/display family on the page, if any exists. */
+  displayFamily: string | null;
+  /**
+   * Most frequent TEXT fill colour, adopted only when it covers strictly
+   * more than 40% of sampled text fills.
+   */
+  textColor: string | null;
+  /**
+   * Most frequent non-white fill among sampled top-level frames, adopted
+   * only when it covers at least 30% of all sampled (examined) top-level
+   * frames AND is dark (relative luminance <= 0.35, so a white button
+   * label stays legible).
+   */
+  darkFill: string | null;
+}
+
+/** Family names that read as serif/display type rather than body copy. */
+const DISPLAY_FAMILY_RE = /serif|georgia|times|playfair|instrument|libre|merriweather|lora/i;
+/** Upper bound on nodes visited by one file-defaults scan. */
+const FILE_DEFAULTS_VISIT_CAP = 400;
+const TEXT_COLOR_DOMINANCE = 0.4;
+const DARK_FILL_DOMINANCE = 0.3;
+const DARK_FILL_MAX_LUMINANCE = 0.35;
+
 export interface ButtonOptions extends StackOptions {
   text: string;
   /** Text colour. */
@@ -413,7 +446,7 @@ export interface ButtonOptions extends StackOptions {
   textSize?: number;
   /** Text weight (500 Medium default). */
   weight?: number;
-  /** Optional font family (Inter default). */
+  /** Optional font family (file body family default, Inter fallback). */
   family?: string;
   /** Optional named font style (derived from weight by default). */
   style?: string;
@@ -523,6 +556,180 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
   };
 
   /**
+   * Lazily-discovered file defaults, cached as one promise per builder
+   * instance (one script run). A file built on Manrope / Instrument Serif /
+   * #171512 should not receive Inter text on a #242521 button just because
+   * those were the helpers' hardcoded defaults, so the first caller that
+   * actually needs a default scans the current page once:
+   *
+   *   - a bounded depth-first walk visits at most
+   *     `FILE_DEFAULTS_VISIT_CAP` (400) nodes and counts TEXT families plus
+   *     each text node's first visible SOLID fill;
+   *   - the body family is the most frequent family that does NOT look
+   *     serif/display (falling back to the most frequent family overall
+   *     when the page is all serif), and the display family is the most
+   *     frequent serif/display one — ties keep the first seen;
+   *   - the text colour is adopted only when the top fill covers strictly
+   *     >40% of sampled text fills;
+   *   - the dark fill is the most frequent non-white first SOLID fill of
+   *     top-level FRAMEs (first 400 children), adopted only when it covers
+   *     >=30% of all sampled top-level frames (fill-less frames included
+   *     in the denominator) and is dark (luminance <= 0.35).
+   *
+   * Explicit opts always win at the call sites; discovery only fills gaps.
+   * Everything is feature-detected and try/caught per node and overall: a
+   * page without readable children, mixed fonts (`figma.mixed`, a symbol
+   * with no family), or a throwing getter yields all-null defaults and the
+   * callers' historical hardcoded fallbacks — discovery can never fail a
+   * build. Because the scan runs before the calling helper creates its
+   * node, a build never samples its own fresh frames or text.
+   */
+  let fileDefaultsPromise: Promise<FileDefaults> | null = null;
+  const fileDefaults = (): Promise<FileDefaults> => {
+    if (fileDefaultsPromise) return fileDefaultsPromise;
+    fileDefaultsPromise = (async (): Promise<FileDefaults> => {
+      const none: FileDefaults = { bodyFamily: null, displayFamily: null, textColor: null, darkFill: null };
+      try {
+        const page: AnyNode = figmaApi?.currentPage;
+        if (!page) return none;
+
+        const toHex = (c: any): string | null => {
+          if (!c || typeof c !== "object") return null;
+          const channels = [c.r, c.g, c.b];
+          if (!channels.every((v) => typeof v === "number" && Number.isFinite(v))) return null;
+          const byte = (v: number): string =>
+            Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, "0").toUpperCase();
+          return `#${channels.map(byte).join("")}`;
+        };
+        const firstSolidHex = (node: AnyNode): string | null => {
+          const fills = node?.fills;
+          if (!Array.isArray(fills)) return null;
+          for (const p of fills as any[]) {
+            try {
+              if (!p || p.visible === false || p.opacity === 0) continue;
+              if (typeof p === "string") {
+                const c = color(p);
+                if (c) return toHex(c);
+                continue;
+              }
+              if (typeof p !== "object") continue;
+              if (p.type !== undefined && p.type !== "SOLID") continue;
+              if (typeof p.color === "string") {
+                const c = color(p.color);
+                if (c) return toHex(c);
+                continue;
+              }
+              const hex = toHex(p.color);
+              if (hex) return hex;
+            } catch {
+              /* one unreadable paint must not abort discovery */
+            }
+          }
+          return null;
+        };
+        const topCount = (counts: Map<string, number>): { key: string; count: number } | null => {
+          let best: { key: string; count: number } | null = null;
+          for (const [key, count] of counts) {
+            if (!best || count > best.count) best = { key, count };
+          }
+          return best;
+        };
+
+        const familyCounts = new Map<string, number>();
+        const textColorCounts = new Map<string, number>();
+        let textColorSamples = 0;
+        let visited = 0;
+        const stack: AnyNode[] = [];
+        const pushChildren = (node: AnyNode): void => {
+          try {
+            const kids = node?.children;
+            if (!Array.isArray(kids)) return;
+            for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+          } catch {
+            /* unreadable subtree: skip it */
+          }
+        };
+        pushChildren(page);
+        while (stack.length > 0 && visited < FILE_DEFAULTS_VISIT_CAP) {
+          const node = stack.pop();
+          if (!node) break;
+          visited += 1;
+          try {
+            if (node.removed !== true && node.type === "TEXT") {
+              const fn = node.fontName;
+              if (fn && typeof fn === "object" && typeof fn.family === "string" && fn.family.trim()) {
+                const family = fn.family.trim();
+                familyCounts.set(family, (familyCounts.get(family) ?? 0) + 1);
+              }
+              const hex = firstSolidHex(node);
+              if (hex) {
+                textColorSamples += 1;
+                textColorCounts.set(hex, (textColorCounts.get(hex) ?? 0) + 1);
+              }
+            }
+          } catch {
+            /* one unreadable node must not abort discovery */
+          }
+          pushChildren(node);
+        }
+
+        const bodyCounts = new Map<string, number>();
+        const displayCounts = new Map<string, number>();
+        for (const [family, count] of familyCounts) {
+          (DISPLAY_FAMILY_RE.test(family) ? displayCounts : bodyCounts).set(family, count);
+        }
+        const bodyTop = topCount(bodyCounts) ?? topCount(familyCounts);
+        const displayTop = topCount(displayCounts);
+        const textTop = topCount(textColorCounts);
+        const textColor =
+          textTop && textColorSamples > 0 && textTop.count / textColorSamples > TEXT_COLOR_DOMINANCE
+            ? textTop.key
+            : null;
+
+        const frameCounts = new Map<string, number>();
+        let frameSamples = 0;
+        try {
+          const topChildren = Array.isArray(page.children) ? page.children.slice(0, FILE_DEFAULTS_VISIT_CAP) : [];
+          for (const child of topChildren as AnyNode[]) {
+            try {
+              if (!child || child.type !== "FRAME" || child.removed === true) continue;
+              // Denominator is every sampled frame, fill-less ones included:
+              // the colour must cover >=30% of the sampled frames, not
+              // merely of the frames that happen to carry a fill.
+              frameSamples += 1;
+              const hex = firstSolidHex(child);
+              if (!hex) continue;
+              if (hex !== "#FFFFFF") frameCounts.set(hex, (frameCounts.get(hex) ?? 0) + 1);
+            } catch {
+              /* one unreadable frame must not abort discovery */
+            }
+          }
+        } catch {
+          /* unreadable page children: no frame evidence */
+        }
+        const frameTop = topCount(frameCounts);
+        let darkFill: string | null = null;
+        if (frameTop && frameSamples > 0 && frameTop.count / frameSamples >= DARK_FILL_DOMINANCE) {
+          const c = color(frameTop.key);
+          if (c && 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b <= DARK_FILL_MAX_LUMINANCE) {
+            darkFill = frameTop.key;
+          }
+        }
+
+        return {
+          bodyFamily: bodyTop?.key ?? null,
+          displayFamily: displayTop?.key ?? null,
+          textColor,
+          darkFill,
+        };
+      } catch {
+        return none;
+      }
+    })();
+    return fileDefaultsPromise;
+  };
+
+  /**
    * One local text style per font signature, created on first use.
    *
    * A file with 490 text nodes and zero styles cannot be restyled globally,
@@ -557,9 +764,60 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
   };
 
   const text = async (opts: TextOptions): Promise<AnyNode> => {
-    const family = opts.family ?? "Inter";
-    const style = opts.style ?? fontStyleForWeight(opts.weight, "Regular");
-    await ensureFont(figmaApi, family, style);
+    // Family resolution: an explicit family always wins. Otherwise the
+    // file's body family, with the serif/display family reserved for
+    // hero/title-sized text (size >= 28) so body copy never inherits the
+    // heading face. No evidence on the page keeps the historical "Inter".
+    // `ensureTextStyle` below is untouched: style names use this resolved
+    // family exactly as they used the hardcoded one.
+    let family: string;
+    let discoveredFamily = false;
+    let fallbackFamilies: string[] = [];
+    if (opts.family !== undefined) {
+      family = opts.family;
+    } else {
+      discoveredFamily = true;
+      const defaults = await fileDefaults();
+      const display = (opts.size ?? 16) >= 28 ? defaults.displayFamily : null;
+      family = display ?? defaults.bodyFamily ?? "Inter";
+      // If the discovered face cannot load the derived style (below), the
+      // body face and then the historical Inter default are the fallbacks.
+      fallbackFamilies = [display ? defaults.bodyFamily : null, "Inter"].filter(
+        (f): f is string => typeof f === "string" && f.length > 0 && f !== family,
+      );
+    }
+    let style = opts.style ?? fontStyleForWeight(opts.weight, "Regular");
+    if (!discoveredFamily) {
+      await ensureFont(figmaApi, family, style);
+    } else {
+      // A discovered family must never fail a build that Inter would have
+      // survived. Derived style names are Inter-shaped ("Semi Bold",
+      // "Extra Bold"): Manrope ships "SemiBold"/"ExtraBold", and serif
+      // display faces such as Instrument Serif ship Regular only. So for
+      // discovered families only, try the derived style, its spaceless
+      // variant, then Regular, and fall through to the fallback faces —
+      // an explicit family keeps the original throw-on-missing behaviour.
+      const candidates = [...new Set([style, style.replace(/\s+/g, ""), "Regular"])];
+      let loaded = false;
+      let lastError: unknown = null;
+      for (const fam of [...new Set([family, ...fallbackFamilies])]) {
+        for (const cand of candidates) {
+          try {
+            await ensureFont(figmaApi, fam, cand);
+            family = fam;
+            style = cand;
+            loaded = true;
+            break;
+          } catch (err) {
+            lastError = err;
+          }
+        }
+        if (loaded) break;
+      }
+      if (!loaded) {
+        throw lastError instanceof Error ? lastError : new Error(`FigDes text: could not load font ${family} (${style}).`);
+      }
+    }
     const node = figmaApi.createText();
     note(node.id);
     if (opts.parent) opts.parent.appendChild(node);
@@ -702,14 +960,24 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
   };
 
   /** Small muted supporting copy: size 13, weight 500, calm grey — all
-   * overridable. A convenience preset, not a theme. */
+   * overridable. A convenience preset, not a theme. Its family follows the
+   * file body family through `text()`; its fill deliberately stays the
+   * muted grey rather than adopting the dominant text colour, which is
+   * primary ink and would undo the "supporting copy" role. */
   const label = (opts: Partial<TextOptions> & { text: string }) =>
     text({ size: 13, weight: 500, fill: "#6F716A", ...opts });
 
   /** Composed button: auto-layout pill with centred text. Dark surface and
    * white label by default, matching the repo's primary component language.
-   * Returns the button frame; the text is its child. */
+   * The surface is the file's dominant dark top-level frame fill when
+   * discovery found one clearly dominant (`fileDefaults()`), else #242521;
+   * the label stays white because the adopted fill is gated dark. Returns
+   * the button frame; the text is its child. */
   const button = async (opts: ButtonOptions) => {
+    // Discover before creating the stack so the scan never samples this
+    // button itself. Only fetched when a default actually needs it (fill or
+    // the label's family); explicit opts still win at both sites below.
+    const defaults = opts.fill === undefined || opts.family === undefined ? await fileDefaults() : null;
     const node = stack({
       ...opts,
       name: opts.name ?? "Button",
@@ -719,7 +987,7 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
       align: opts.align ?? "CENTER",
       crossAlign: opts.crossAlign ?? "CENTER",
       radius: opts.radius ?? 8,
-      fill: opts.fill ?? "#242521",
+      fill: opts.fill ?? defaults?.darkFill ?? "#242521",
     });
     const textNode = await text({
       text: opts.text,
@@ -739,6 +1007,9 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
   /** Card with a header: outer auto-layout, title text, body stack for the
    * caller's content. Returns the parts; append into `body`. */
   const titledFrame = async (opts: TitledFrameOptions) => {
+    // Discovered before the frame is created, for the same reason as in
+    // `button()`: the scan must describe the file as it was, not this build.
+    const defaults = await fileDefaults();
     const frame = stack({
       ...opts,
       name: opts.name ?? opts.title,
@@ -755,7 +1026,11 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
       parent: frame,
       size: opts.titleSize ?? 14,
       weight: 600,
-      fill: "#242521",
+      // Title role qualifies for the display face at any size (the >=28
+      // rule in `text()` governs untitled text); title ink is the file's
+      // dominant text colour when clearly dominant, else #242521.
+      family: defaults.displayFamily ?? defaults.bodyFamily ?? undefined,
+      fill: defaults.textColor ?? "#242521",
     });
     title.name = "Title";
     const body = stack({

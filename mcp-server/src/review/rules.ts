@@ -49,6 +49,12 @@ interface Ctx {
   childrenOf: Map<string, NodeMetrics[]>;
   baseSpacing: number;
   dominantRadius: number | null;
+  /**
+   * The file's radius scale: the global steps (`RADIUS_SCALE`, pill sentinel
+   * included) plus every radius value used at least three times across the
+   * scanned nodes. Derived once in `runRules`.
+   */
+  radiusScale: number[];
   /** Defaults to "desktop" when the caller says nothing. */
   platform: TargetPlatform;
 }
@@ -224,6 +230,26 @@ export function runRules(metrics: MetricsReport, ruleset: RuleSet, options: Rule
     else childrenOf.set(n.parentId, [n]);
   }
 
+  // The file's own radius scale: a radius value joins the global steps when
+  // it is used consistently ACROSS the file — at least three times under at
+  // least two different parents. A value used once flags; a homogeneous
+  // sibling group at one off-scale value (six cards at 7px under one parent)
+  // is drift within a group, not a file scale, and still flags.
+  const consistentRadii: number[] = [];
+  {
+    const byValue = new Map<number, { count: number; parents: Set<string> }>();
+    for (const n of nodes) {
+      if (typeof n.radius !== "number" || n.radius <= 0) continue;
+      const entry = byValue.get(n.radius) ?? { count: 0, parents: new Set<string>() };
+      entry.count += 1;
+      entry.parents.add(n.parentId ?? "");
+      byValue.set(n.radius, entry);
+    }
+    for (const [v, e] of byValue) {
+      if (e.count >= 3 && e.parents.size >= 2) consistentRadii.push(v);
+    }
+  }
+
   const ctx: Ctx = {
     byId,
     childrenOf,
@@ -232,6 +258,7 @@ export function runRules(metrics: MetricsReport, ruleset: RuleSet, options: Rule
       ...nodes.flatMap((n) => (n.padding ? [n.padding.top, n.padding.left] : [])),
     ]),
     dominantRadius: dominant(nodes.flatMap((n) => (typeof n.radius === "number" && n.radius > 0 ? [n.radius] : []))),
+    radiusScale: [...new Set<number>([...RADIUS_SCALE, ...consistentRadii])].sort((a, b) => a - b),
     // Desktop is the default because most Figma work is a web/desktop surface;
     // a touch target has to say so explicitly.
     platform: options.platform ?? "desktop",
@@ -740,13 +767,16 @@ function siblingRadiusMismatch(n: NodeMetrics, c: Ctx): Finding[] {
    */
   /**
    * The file's own scale wins over the global default (D3): a file that
-   * consistently uses 16px radii is not drifting, it has a scale. The global
-   * steps stay available so a genuine outlier is still caught.
+   * consistently uses 16px radii is not drifting, it has a scale. The scale
+   * is derived once in `runRules` (`ctx.radiusScale`): the global steps
+   * [0, 4, 8, 12] plus the pill sentinel, plus every radius value occurring
+   * at least three times across the scanned nodes. Deriving it from ALL
+   * consistently used radii — not only the single dominant one — means a
+   * file using both 12px and 16px consistently flags neither, while a lone
+   * 16px among 12px siblings still flags as off-scale. The evidence below
+   * names this derived scale (`evidence.scale` / the title).
    */
-  const fileScale: number[] =
-    typeof c.dominantRadius === "number" && c.dominantRadius > 0 && c.dominantRadius % 4 === 0
-      ? [...new Set<number>([...RADIUS_SCALE, c.dominantRadius])].sort((a, b) => a - b)
-      : [...RADIUS_SCALE];
+  const fileScale: number[] = c.radiusScale;
   const onScale = (v: number): boolean => fileScale.some((step) => (step === 999 ? v >= 24 : Math.abs(step - v) < 0.5));
   const nearestStep = (v: number): number =>
     fileScale.filter((s) => s !== 999).reduce((best, s) => (Math.abs(s - v) < Math.abs(best - v) ? s : best), fileScale[0]!);
@@ -898,17 +928,23 @@ function unnamedFrameChildren(n: NodeMetrics, c: Ctx): Finding[] {
  *
  * A control must first have a *body*: not text, not a group, not a decorative
  * primitive, not a rule, finite dimensions, height 16..96 and width >= 16.
- * Then it needs at least TWO independent signals:
+ * Then it needs a PRIMARY signal — an interaction-vocabulary name OR
+ * auto-layout — AND at least one other distinct signal:
  *
  *   (a) a label      - text in its subtree, or a text sibling on its row
  *   (b) auto-layout  - it is a layout container
  *   (c) affordance   - a stroke, or a rounded/pill corner radius
- *   (d) a name       - interaction vocabulary (tiebreak only)
+ *   (d) a name       - interaction vocabulary
  *
- * Two signals is deliberate. A plain filled rectangle with a button-ish name
- * scores one and is NOT a control. Missing a marginal control is preferable to
- * flagging a decorative rectangle, because a false tap-target or icon-only
- * finding trains callers to ignore the engine.
+ * Label + affordance alone (no name signal, no auto-layout) is NOT a
+ * control: a passive table cell or card routinely has text inside a
+ * stroked/rounded box, and counting just those two signals flagged every
+ * such cell as a too-small tap target. The primary signal is what anchors
+ * the inference; the second distinct signal corroborates it. A single
+ * signal on its own is never enough either — a plain filled rectangle with
+ * a button-ish name scores one and is NOT a control. Missing a marginal
+ * control is preferable to flagging a decorative rectangle, because a
+ * false tap-target or icon-only finding trains callers to ignore the engine.
  */
 function looksInteractive(n: NodeMetrics, c: Ctx): boolean {
   if (n.type === "TEXT" || n.type === "GROUP") return false;
@@ -918,11 +954,20 @@ function looksInteractive(n: NodeMetrics, c: Ctx): boolean {
   // A compact body: something you can hit, not a page region.
   if (n.w < 16 || n.h < 16 || n.h > 96) return false;
 
-  let signals = 0;
-  if (hasVisibleLabel(n, c)) signals += 1;
-  if (n.layoutMode !== undefined && n.layoutMode !== "NONE") signals += 1;
-  if ((n.stroke !== undefined && n.stroke !== null) || (typeof n.radius === "number" && n.radius > 0)) signals += 1;
-  if (INTERACTIVE.test(n.name)) signals += 1;
+  const hasAutoLayout = n.layoutMode !== undefined && n.layoutMode !== "NONE";
+  const hasAffordance =
+    (n.stroke !== undefined && n.stroke !== null) || (typeof n.radius === "number" && n.radius > 0);
+  const hasNameSignal = INTERACTIVE.test(n.name);
+
+  // Primary gate: a name signal or auto-layout must anchor the inference.
+  // Label + affordance without either stays unflagged (passive cells/cards).
+  if (!hasNameSignal && !hasAutoLayout) return false;
+
+  // ...plus at least one other distinct signal (label / affordance / name /
+  // auto-layout), so a lone name or a lone auto-layout container is not a
+  // control on its own.
+  const hasLabel = hasVisibleLabel(n, c);
+  const signals = [hasLabel, hasAutoLayout, hasAffordance, hasNameSignal].filter(Boolean).length;
   return signals >= 2;
 }
 
@@ -2203,19 +2248,48 @@ function connectorEndpointAmbiguous(n: NodeMetrics, c: Ctx): Finding[] {
 }
 
 /**
+ * Node types whose position is a layout decision worth judging against the
+ * grid. Leaves, text and glyph boxes inherit subpixel offsets from their
+ * container and from text layout, so flagging every one of them floods the
+ * review (45 leaf flags on a 2px grid is the reported noise).
+ */
+const OFF_GRID_CONTAINER_TYPES = new Set(["FRAME", "COMPONENT", "INSTANCE", "GROUP", "SECTION"]);
+
+/**
+ * A node within this distance of a grid line counts as on-grid. Live
+ * geometry is measured subpixel, so demanding exact multiples flagged
+ * positions a designer would read as aligned.
+ */
+const OFF_GRID_TOLERANCE_PX = 1;
+
+/**
  * Position that does not sit on the inferred spacing grid.
  *
  * Only position is checked, never size. Content-driven elements are routinely
  * 100px or 250px wide without that being a defect, so testing w/h produced
  * noise on almost every frame. Misalignment is the real problem.
+ *
+ * Only container/region-level nodes (FRAME/COMPONENT/INSTANCE/GROUP/SECTION)
+ * are judged — not every leaf/text/glyph box. A node within
+ * `OFF_GRID_TOLERANCE_PX` (1px) of a grid line is on-grid. When the inferred
+ * base (`ctx.baseSpacing`, the dominant spacing base) is < 4px the grid is
+ * too fine to judge intent — with a 1px tolerance a 2px grid accepts
+ * everything anyway — so no node is flagged rather than flooding the review
+ * off a GCD-like minimum.
  */
 function offGridGeometry(n: NodeMetrics, c: Ctx): Finding[] {
   if (c.baseSpacing === 0 || n.depth === 0) return [];
+  if (!OFF_GRID_CONTAINER_TYPES.has(n.type)) return [];
 
   const base = c.baseSpacing;
+  if (base < 4) return [];
+
+  const onGridWithinTolerance = (value: number): boolean =>
+    Math.abs(value - Math.round(value / base) * base) <= OFF_GRID_TOLERANCE_PX;
+
   const offenders: string[] = [];
-  if (!onGrid(n.x, base)) offenders.push("x");
-  if (!onGrid(n.y, base)) offenders.push("y");
+  if (!onGridWithinTolerance(n.x)) offenders.push("x");
+  if (!onGridWithinTolerance(n.y)) offenders.push("y");
   if (offenders.length === 0) return [];
 
   return [
@@ -2224,9 +2298,9 @@ function offGridGeometry(n: NodeMetrics, c: Ctx): Finding[] {
       confidence: "medium",
       severity: "minor",
       title: `"${n.name}" is not aligned to the ${base}px grid`,
-      evidence: { x: round2(n.x), y: round2(n.y), base, offenders: offenders.join(",") },
+      evidence: { x: round2(n.x), y: round2(n.y), base, tolerance: OFF_GRID_TOLERANCE_PX, offenders: offenders.join(",") },
       nodeIds: [n.id],
-      guidance: `Snap ${offenders.join(" and ")} to the nearest multiple of ${base}px, or leave it if this element is intentionally off-grid.`,
+      guidance: `Snap ${offenders.join(" and ")} to the nearest multiple of ${base}px (within ${OFF_GRID_TOLERANCE_PX}px counts as on-grid), or leave it if this element is intentionally off-grid.`,
     },
   ];
 }

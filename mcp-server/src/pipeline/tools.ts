@@ -50,7 +50,7 @@ import type { Session, SessionRegistry } from "../sessions";
 import { BriefInputSchema } from "./contracts";
 import { normalizeBrief } from "./brief";
 import { buildCompositionPlan } from "./plan";
-import { buildProgram, applyMeasuredWidths } from "./program";
+import { buildProgram, applyMeasuredWidths, type DiscoveredDesignSystem } from "./program";
 import { verifyLive, verifyPlan, type CompiledProgram, type LiveEvidence } from "./verify";
 import { compileVisualIntent, reviewVisualIntelligence, toPipelineFinding } from "../design/skills/intent-compiler";
 import { resolveCompositionHintSources } from "../design/skills/composition";
@@ -183,6 +183,210 @@ export function compositionMatches(requested: string | null | undefined, applied
   return r === a || (COMPOSITION_ALIASES[r] ?? []).includes(a);
 }
 
+/* -------------------------------------------------------------------------- */
+/* The file's design system, discovered before the program is built           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Derives the pipeline's design-system view from an `extract_design_system`
+ * report (scope "page", the same call `plan/gate.ts` makes for existing
+ * resources). Conservative by contract: only fields the report actually
+ * evidences are returned — an undiscovered field is absent, never guessed.
+ *
+ * - `bodyFamily`: the most frequent text family (`fonts` text-node counts;
+ *   typography labels, then text-style families, as fallbacks).
+ * - `displayFamily`: a serif/display family if the file has one (by name, or
+ *   a non-body family used at display sizes in the text styles), else the
+ *   body family.
+ * - `primaryColor`: a variable named for the primary/action/button/cta role
+ *   holding a hex value; else the most frequent dark fill whose samples name
+ *   a button/action; else the most frequent dark fill seen at least twice.
+ * - `textColor`: a variable named for text/foreground/ink holding a hex
+ *   value. The report's colour census mixes fills and text fills without
+ *   distinguishing them, so no text colour is inferred from it.
+ */
+export function derivePipelineDesignSystem(report: unknown): DiscoveredDesignSystem | undefined {
+  const root = (typeof report === "object" && report !== null ? report : {}) as Record<string, unknown>;
+  const asArray = (v: unknown): Array<Record<string, unknown>> =>
+    Array.isArray(v) ? v.filter((e): e is Record<string, unknown> => typeof e === "object" && e !== null) : [];
+  const hexOf = (v: unknown): string | undefined => {
+    if (typeof v !== "string") return undefined;
+    const m = v.trim().match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/i);
+    if (!m) return undefined;
+    const rgb = m[1]!.toUpperCase();
+    return m[2] !== undefined && m[2].toUpperCase() !== "FF" ? `#${rgb}${m[2].toUpperCase()}` : `#${rgb}`;
+  };
+  const brightnessOf = (hex: string): number => {
+    const r = parseInt(hex.slice(1, 3), 16) / 255;
+    const g = parseInt(hex.slice(3, 5), 16) / 255;
+    const b = parseInt(hex.slice(5, 7), 16) / 255;
+    return 0.299 * r + 0.587 * g + 0.114 * b;
+  };
+  const usableFamily = (v: unknown): string | undefined => {
+    if (typeof v !== "string") return undefined;
+    const family = v.trim();
+    return family.length > 0 && family.toLowerCase() !== "mixed" ? family : undefined;
+  };
+  const tallyTop = (tally: Map<string, number>): string | undefined => {
+    let best: { family: string; count: number } | undefined;
+    for (const [family, count] of tally) {
+      if (
+        best === undefined ||
+        count > best.count ||
+        (count === best.count && family.toLowerCase() < best.family.toLowerCase())
+      ) {
+        best = { family, count };
+      }
+    }
+    return best?.family;
+  };
+
+  /* --- families ------------------------------------------------------------ */
+
+  const textStyles = asArray((root["styleDetails"] as Record<string, unknown> | undefined)?.["text"]);
+  const styleFamilyStats = new Map<string, { count: number; maxSize: number }>();
+  for (const style of textStyles) {
+    const family = usableFamily(style["family"]);
+    if (family === undefined) continue;
+    const size = typeof style["size"] === "number" && Number.isFinite(style["size"]) ? (style["size"] as number) : 0;
+    const hit = styleFamilyStats.get(family) ?? { count: 0, maxSize: 0 };
+    hit.count += 1;
+    hit.maxSize = Math.max(hit.maxSize, size);
+    styleFamilyStats.set(family, hit);
+  }
+
+  const bodyTally = new Map<string, number>();
+  for (const font of asArray(root["fonts"])) {
+    const family = usableFamily(font["family"]);
+    const nodes = typeof font["textNodes"] === "number" && Number.isFinite(font["textNodes"]) ? (font["textNodes"] as number) : 0;
+    if (family !== undefined && nodes > 0) bodyTally.set(family, (bodyTally.get(family) ?? 0) + nodes);
+  }
+  if (bodyTally.size === 0) {
+    // Typography labels read "Manrope SemiBold @16": family words, then the
+    // style word, then the size. Drop the size, then the trailing style word.
+    const STYLE_WORDS = new Set(["regular", "medium", "semibold", "bold", "light", "thin", "black", "extrabold", "italic", "roman", "normal"]);
+    const typoTally = new Map<string, number>();
+    for (const entry of asArray(root["typography"])) {
+      const label = typeof entry["label"] === "string" ? entry["label"] : "";
+      const count = typeof entry["count"] === "number" && Number.isFinite(entry["count"]) ? (entry["count"] as number) : 0;
+      const words = label.replace(/\s*@.*$/, "").trim().split(/\s+/).filter(Boolean);
+      if (words.length >= 2 && STYLE_WORDS.has(words[words.length - 1]!.toLowerCase())) words.pop();
+      const family = usableFamily(words.join(" "));
+      if (family !== undefined && count > 0) typoTally.set(family, (typoTally.get(family) ?? 0) + count);
+    }
+    for (const [family, count] of typoTally) bodyTally.set(family, count);
+  }
+  if (bodyTally.size === 0) {
+    for (const [family, stats] of styleFamilyStats) bodyTally.set(family, stats.count);
+  }
+  const bodyFamily = tallyTop(bodyTally);
+
+  const isDisplayish = (family: string): boolean => /serif|display|editorial/i.test(family);
+  let displayFamily: string | undefined;
+  if (bodyFamily !== undefined) {
+    const displayishTally = new Map([...bodyTally].filter(([family]) => family !== bodyFamily && isDisplayish(family)));
+    displayFamily = tallyTop(displayishTally);
+    if (displayFamily === undefined) {
+      const bySize = [...styleFamilyStats.entries()]
+        .filter(([family]) => family !== bodyFamily)
+        .sort((a, b) => b[1].maxSize - a[1].maxSize || b[1].count - a[1].count || a[0].localeCompare(b[0]));
+      const named = bySize.find(([family]) => isDisplayish(family));
+      const large = bySize.find(([, stats]) => stats.maxSize >= 28);
+      displayFamily = named?.[0] ?? large?.[0] ?? bodyFamily;
+    }
+  }
+
+  /* --- colours ------------------------------------------------------------- */
+
+  const variableHexes = new Map<string, string>();
+  const variableValues = root["variableValues"];
+  if (typeof variableValues === "object" && variableValues !== null) {
+    for (const [name, value] of Object.entries(variableValues as Record<string, unknown>)) {
+      const hex = hexOf(value);
+      if (hex !== undefined) variableHexes.set(name, hex);
+    }
+  }
+  for (const variable of asArray(root["variables"])) {
+    const name = typeof variable["name"] === "string" ? (variable["name"] as string) : "";
+    const hex = hexOf(variable["value"]);
+    if (name.length > 0 && hex !== undefined && !variableHexes.has(name)) variableHexes.set(name, hex);
+  }
+  const variableByRole = (patterns: RegExp[], excluded: RegExp): string | undefined => {
+    for (const pattern of patterns) {
+      const matches = [...variableHexes.entries()]
+        .filter(([name]) => pattern.test(name) && !excluded.test(name))
+        .sort((a, b) => a[0].localeCompare(b[0]));
+      if (matches.length > 0) return matches[0]![1];
+    }
+    return undefined;
+  };
+
+  const primaryColor =
+    variableByRole(
+      [/primary/i, /action/i, /button/i, /\bcta\b/i, /brand/i, /accent/i],
+      /text|foreground|background|surface|disabled|placeholder/i,
+    ) ?? colorFallbacks(asArray(root["colors"]), hexOf, brightnessOf);
+
+  const textColor = variableByRole(
+    [/text/i, /foreground/i, /\bink\b/i],
+    /background|primary|accent|button|disabled|placeholder|secondary|muted/i,
+  );
+
+  const discovered: DiscoveredDesignSystem = {
+    ...(bodyFamily !== undefined ? { bodyFamily } : {}),
+    ...(displayFamily !== undefined ? { displayFamily } : {}),
+    ...(primaryColor !== undefined ? { primaryColor } : {}),
+    ...(textColor !== undefined ? { textColor } : {}),
+  };
+  return Object.keys(discovered).length > 0 ? discovered : undefined;
+}
+
+/** The colour-census fallbacks for the primary (dark/action) fill. */
+function colorFallbacks(
+  colors: Array<Record<string, unknown>>,
+  hexOf: (v: unknown) => string | undefined,
+  brightnessOf: (hex: string) => number,
+): string | undefined {
+  const byHex = new Map<string, { hex: string; count: number; samples: string }>();
+  for (const entry of colors) {
+    const hex = hexOf(entry["hex"]);
+    if (hex === undefined) continue;
+    const count = typeof entry["count"] === "number" && Number.isFinite(entry["count"]) ? (entry["count"] as number) : 0;
+    const samples = Array.isArray(entry["sampleNames"]) ? entry["sampleNames"].join(" ") : "";
+    const hit = byHex.get(hex) ?? { hex, count: 0, samples: "" };
+    hit.count += count;
+    hit.samples = `${hit.samples} ${samples}`;
+    byHex.set(hex, hit);
+  }
+  const entries = [...byHex.values()];
+  const actionNamed = entries
+    .filter((e) => /button|\bcta\b|primary[\s_-]?action|action/i.test(e.samples) && brightnessOf(e.hex) < 0.55)
+    .sort((a, b) => b.count - a.count || a.hex.localeCompare(b.hex));
+  if (actionNamed.length > 0) return actionNamed[0]!.hex;
+  const dark = entries
+    .filter((e) => brightnessOf(e.hex) < 0.45 && e.count >= 2)
+    .sort((a, b) => b.count - a.count || brightnessOf(a.hex) - brightnessOf(b.hex) || a.hex.localeCompare(b.hex));
+  return dark[0]?.hex;
+}
+
+/**
+ * Reads the file's design system for this one pipeline call. Never fails the
+ * build: no session, a plugin error, or a report with nothing to derive all
+ * return undefined and the build proceeds on the runtime's defaults.
+ */
+async function fetchPipelineDesignSystem(session: Session): Promise<DiscoveredDesignSystem | undefined> {
+  try {
+    const report = await session.request("extract_design_system", {
+      scope: "page",
+      includeVariables: true,
+      includeStyles: true,
+    });
+    return derivePipelineDesignSystem(report);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * First-build completeness blockers (issue #26).
  *
@@ -203,7 +407,12 @@ export function firstBuildBlockers(
     (f) =>
       (f.id.startsWith("required-information-missing") ||
         f.id === "primary-action-missing" ||
-        f.id.startsWith("region-off-canvas")) &&
+        f.id.startsWith("region-off-canvas") ||
+        // The empty-shell classes: a region built with no content, or
+        // placeholder copy on the screen, block a first build exactly like
+        // missing required information does.
+        f.id.startsWith("region-empty") ||
+        f.id.startsWith("placeholder-copy")) &&
       (f.severity === "critical" || f.severity === "high"),
   );
   const blockingType = typeCriteria.findings.filter((f) => f.rule === "type.space.readable-labels");
@@ -466,7 +675,34 @@ export async function designPipelineTool(
 
   /* --- stage 3 + 4: the program and the offline verification -------------- */
 
-  const built = buildProgram(brief, plan, intelligence);
+  /**
+   * The file's design system, read FIRST (build mode with a live session
+   * only — plan/dry runs create nothing and must not pay for, or be gated on,
+   * a metadata round trip). The discovered families/colours ride into the
+   * built program as its top-level `designSystem` field and onto the text
+   * primitives the builder creates directly, so a file built on Manrope /
+   * Instrument Serif / #171512 gets a screen in its own system instead of the
+   * runtime defaults (Inter / #242521). Cached for this call only; a failed
+   * read proceeds without it and never fails the build.
+   */
+  const discoveredDesignSystem =
+    session !== null && mode !== "plan" && !dryRun ? await fetchPipelineDesignSystem(session) : undefined;
+  if (mode !== "plan" && !dryRun) {
+    stage(
+      trace,
+      "design-system",
+      discoveredDesignSystem !== undefined
+        ? `Read the file's design system first: ${Object.entries(discoveredDesignSystem)
+            .map(([key, value]) => `${key} '${value}'`)
+            .join(", ")}. Carried into the built program as 'designSystem'.`
+        : session !== null
+          ? "Read the file's design system first, but no families or colours could be derived from it; the program carries no 'designSystem' field and the runtime defaults apply. The build is unaffected."
+          : "No live session, so the file's design system could not be read; the program carries no 'designSystem' field.",
+      discoveredDesignSystem !== undefined ? [discoveredDesignSystem.bodyFamily ?? "", discoveredDesignSystem.displayFamily ?? ""].filter(Boolean) : [],
+    );
+  }
+
+  const built = buildProgram(brief, plan, intelligence, discoveredDesignSystem);
   // Two passes, and the first one is for the *widths*: the column a text lands
   // in depends on the region's size, and the region's size depends on the
   // content's heights. So the first compile resolves the widths, the plugin
@@ -609,6 +845,8 @@ export async function designPipelineTool(
     plan,
     program,
     programNotes: built.notes,
+    /** The file's discovered design system, when one could be read (also carried on `program.designSystem`). */
+    ...(discoveredDesignSystem !== undefined ? { designSystem: discoveredDesignSystem } : {}),
     /**
      * Design-intelligence provenance (issue #24): the pipeline is the
      * enforced-intelligence path — brief signals always select skills, the
@@ -819,6 +1057,41 @@ export async function designPipelineTool(
     throw new Error(
       "A live Figma plugin is required to build. Open the Design Agent plugin in Figma, or use mode:'plan' to produce and verify the composition without connecting.",
     );
+  }
+
+  /* --- stage 4.55: the empty-shell gate ------------------------------------ */
+
+  /**
+   * The pre-build gate for the empty-shell defect, on the verifier's own
+   * evidence: after `buildProgram` (which fills every region it can from the
+   * brief), any region still built empty in the compiled program — or any
+   * placeholder copy still on the screen — refuses the build before dispatch.
+   * The findings themselves live in `verifyPlan` (region-empty /
+   * placeholder-copy, critical/high); this gate is what stops them riding the
+   * apply as advisories, the same pattern as the completeness gate below.
+   * Returned as payload, never thrown, like every pipeline refusal.
+   */
+  const emptyShellFindings = structure.findings.filter(
+    (f) => f.id.startsWith("region-empty") || f.id.startsWith("placeholder-copy"),
+  );
+  if (emptyShellFindings.length > 0) {
+    const emptyRegions = [...new Set(emptyShellFindings.filter((f) => f.id.startsWith("region-empty")).flatMap((f) => f.nodeIds))];
+    const problems = emptyShellFindings.map((f) => `${f.summary} Fix: ${f.fix}`);
+    stage(
+      trace,
+      "empty-shell-refused",
+      `The empty-shell gate refused the build: ${emptyShellFindings.length} blocking finding(s) (${emptyShellFindings.map((f) => f.id).join(", ")}); nothing was created.`,
+      emptyRegions,
+    );
+    return {
+      ...common,
+      status: "refused",
+      stage: "empty-shell",
+      emptyShell: { blocking: true, emptyRegions, findings: emptyShellFindings.map((f) => f.id) },
+      problems,
+      note: "Nothing was created: the compiled program still contains an empty region or placeholder copy after filling, so building it would dispatch an empty shell. Fill the named regions from the brief (purpose/primary decision headline, primary action button, stated values/states/optional information) or remove them from the plan, then build again.",
+      trace,
+    };
   }
 
   /* --- stage 4.6: the genericity intake gate (issue #22 live gap) --------- */
@@ -1163,7 +1436,7 @@ export async function designPipelineTool(
 
     live.checks = [
       ...live.checks.filter((c) =>
-        !["render-freshness", "connector-endpoint-visible", "nodes-created", "live-structure", "review-rules", "live-scan-complete", "geometry-agreement"].includes(c.id),
+        !["render-freshness", "connector-endpoint-visible", "nodes-created", "live-structure", "live-regions-nonempty", "live-no-placeholder-copy", "review-rules", "live-scan-complete", "geometry-agreement"].includes(c.id),
       ),
       ...after.checks,
     ];

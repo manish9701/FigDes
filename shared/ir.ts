@@ -644,6 +644,29 @@ export const RelationSchema = z
 
 export type Relation = z.infer<typeof RelationSchema>;
 
+/**
+ * Design-system overrides (the pipeline's contract, consumed by the compiler).
+ *
+ * A file's own design system may already have decided the body and display
+ * faces and the primary/text colours; a program that carries this block asks
+ * the compiler to use those decisions wherever it would otherwise fall back
+ * to its hardcoded defaults (the Inter type scale, the #242521 action surface
+ * and text fill). Every field is optional and every override is a FALLBACK
+ * replacement only: an explicit value stated in the program (a text spec's
+ * `family`/`fill`, a component prop such as `color`/`surface`) always wins,
+ * and omitting the whole block leaves compiled output byte-identical.
+ */
+export const DesignSystemSchema = z
+  .object({
+    bodyFamily: z.string().min(1).max(200).optional().describe("Body/label font family, replacing the compiler's Inter default."),
+    displayFamily: z.string().min(1).max(200).optional().describe("Title/display font family, replacing the compiler's Inter default for display roles."),
+    primaryColor: z.string().min(1).max(64).optional().describe('Primary action surface colour (buttons), replacing the hardcoded "#242521".'),
+    textColor: z.string().min(1).max(64).optional().describe('Default text fill, replacing the hardcoded "#242521".'),
+  })
+  .strict();
+
+export type DesignSystem = z.infer<typeof DesignSystemSchema>;
+
 export const DesignIRSchema = z
   .object({
     canvas: CanvasSchema,
@@ -670,6 +693,12 @@ export const DesignIRSchema = z
      * degrades to current behaviour rather than failing.
      */
     visualIntent: VisualIntentSchema.optional(),
+    /**
+     * Design-system overrides: the file's stated families/colours, applied by
+     * the compiler only where a hardcoded default would otherwise be used.
+     * Optional; omitting it degrades to current behaviour rather than failing.
+     */
+    designSystem: DesignSystemSchema.optional(),
     /** Optional product constraints checked after compiling (spec §29, §51). */
     constraints: z
       .object({

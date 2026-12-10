@@ -387,6 +387,26 @@ function isFillWidth(r: Region): boolean {
 }
 
 /**
+ * A fixed-height, fill-width chrome band: a top nav (`header` at the shared
+ * top-nav height), a `steps` bar directly under it, a status rail or a
+ * footer. These stack as their own full-width rows BY DECLARATION — a
+ * numeric height with a fill width is a horizontal band claim, not a split.
+ * Banding must never swallow one: `header(fill,64) + form(480,fill)` would
+ * otherwise band the header beside the form at the form's full height, and
+ * `steps(fill,56) + form(480,fill)` would turn the step bar into a tall
+ * panel left of the form. Only the chrome/step roles (and the `steps` id,
+ * whose role is `secondary`) break a run this way, so ordinary
+ * fixed-height fill members of a genuine split still band as before.
+ */
+function isFullWidthBand(r: Region): boolean {
+  return (
+    typeof r.height === "number" &&
+    isFillWidth(r) &&
+    (r.role === "header" || r.role === "status-rail" || r.role === "footer" || r.role === "navigation" || r.id === "steps")
+  );
+}
+
+/**
  * The consecutive runs of regions that band side by side.
  *
  * A run starts where a fill/grow-width region is followed or preceded by
@@ -405,6 +425,7 @@ function bandRunsOf(regions: Region[], canvasW: number, gutter: number): Array<{
     let fillSeen = false;
     for (let j = i; j < regions.length; j++) {
       const r = regions[j]!;
+      if (isFullWidthBand(r)) break; // a stacked band: ends/absents itself from any run
       const numeric = typeof r.width === "number";
       if (!numeric && !isFillWidth(r)) break; // a hug-width region ends the run
       if (isFillWidth(r)) {

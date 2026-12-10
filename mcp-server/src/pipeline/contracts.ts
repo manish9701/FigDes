@@ -297,6 +297,78 @@ export interface NormalizedBrief {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Placeholder copy — shared by the builder, the planner and the verifier       */
+/* -------------------------------------------------------------------------- */
+
+/** Normalizes copy for comparison: trimmed, single-spaced, lower-cased, trailing punctuation dropped. */
+export function normalizeCopyText(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, " ").replace(/[:.!]+$/, "").trim();
+}
+
+/**
+ * Generic filler copy that says nothing: the words a template reaches for when
+ * it has no content ("Section", "Label", "Title", "Body", "Text", lorem ipsum,
+ * TODO/TBD). Exact-match after normalization, plus the lorem/TODO prefixes —
+ * a longer sentence that merely contains one of these words is real copy.
+ */
+const GENERIC_PLACEHOLDER_COPY = new Set([
+  "section",
+  "label",
+  "title",
+  "body",
+  "text",
+  "heading",
+  "header",
+  "subtitle",
+  "description",
+  "content",
+  "item",
+  "placeholder",
+  "sample text",
+  "example text",
+  "your text here",
+  "lorem ipsum",
+  "todo",
+  "tbd",
+  "untitled",
+  "untitled screen",
+  "xxx",
+  "...",
+]);
+
+/** True when a piece of copy is generic placeholder text rather than content derived from the brief. */
+export function isPlaceholderCopy(text: unknown): boolean {
+  if (typeof text !== "string") return false;
+  const n = normalizeCopyText(text);
+  if (n.length === 0) return true;
+  if (GENERIC_PLACEHOLDER_COPY.has(n)) return true;
+  if (/^lorem ipsum\b/.test(n)) return true;
+  if (/^\[?todo\b/.test(n)) return true;
+  if (/^tbd\b/.test(n)) return true;
+  return false;
+}
+
+/**
+ * True when copy is the screen name standing alone. A screen's name as the
+ * headline is placeholder behaviour — the headline slot must carry the purpose
+ * or the primary decision. The exception is a brief whose purpose/decision IS
+ * the screen name (the normalization fallbacks make them coincide): then the
+ * text carries the task itself and is not placeholder.
+ */
+export function isScreenNameAlone(
+  text: unknown,
+  brief: { screen: string; purpose?: string | null; primaryDecision?: string | null },
+): boolean {
+  if (typeof text !== "string") return false;
+  const n = normalizeCopyText(text);
+  const screen = normalizeCopyText(brief.screen ?? "");
+  if (screen.length === 0 || n !== screen) return false;
+  if (n === normalizeCopyText(brief.purpose ?? "")) return false;
+  if (n === normalizeCopyText(brief.primaryDecision ?? "")) return false;
+  return true;
+}
+
+/* -------------------------------------------------------------------------- */
 /* Stage 2 — the composition plan                                               */
 /* -------------------------------------------------------------------------- */
 

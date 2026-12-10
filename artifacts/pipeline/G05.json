@@ -99,12 +99,12 @@
           "x": 0,
           "y": 0,
           "w": 1440,
-          "h": 112
+          "h": 215
         },
         "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
-          "height": 112
+          "height": 215
         },
         "grow": 0,
         "padding": {
@@ -160,9 +160,9 @@
         "order": 1,
         "bounds": {
           "x": 0,
-          "y": 144,
+          "y": 247,
           "w": 1440,
-          "h": 756
+          "h": 653
         },
         "layoutMode": "free",
         "sizing": {
@@ -216,7 +216,7 @@
         "id": "slot-heading-title",
         "regionId": "rail",
         "kind": "heading",
-        "label": "Topology",
+        "label": "See how the cluster is wired and where the traffic goes",
         "primitive": "text",
         "value": null,
         "order": -10,
@@ -227,7 +227,7 @@
         "id": "slot-heading-description",
         "regionId": "rail",
         "kind": "heading",
-        "label": "See how the cluster is wired and where the traffic goes",
+        "label": "inspect the network topology of the fleet",
         "primitive": "text",
         "value": null,
         "order": -9,
@@ -311,7 +311,7 @@
       "coveredArea": 1249920,
       "coverage": 0.9644444444444444,
       "largestEmptyBand": 0.035555555555555556,
-      "focalShare": 0.84,
+      "focalShare": 0.7255555555555555,
       "notes": []
     }
   },
@@ -331,7 +331,7 @@
       "x": 0,
       "y": 0,
       "width": 1440,
-      "height": 112
+      "height": 215
     },
     {
       "type": "createFrame",
@@ -339,15 +339,15 @@
       "parent": "root",
       "name": "Map",
       "x": 0,
-      "y": 144,
+      "y": 247,
       "width": 1440,
-      "height": 756
+      "height": 653
     },
     {
       "type": "createText",
       "id": "slot-heading-title",
       "parent": "rail",
-      "name": "Topology",
+      "name": "See how the cluster is wired and where t",
       "x": 16,
       "y": 16,
       "width": 269
@@ -356,7 +356,7 @@
       "type": "createText",
       "id": "slot-heading-description",
       "parent": "rail",
-      "name": "See how the cluster is wired and where t",
+      "name": "inspect the network topology of the flee",
       "x": 300.8,
       "y": 16,
       "width": 269
@@ -419,7 +419,7 @@
       "x": 714.59,
       "y": 39.5,
       "width": 11,
-      "height": 129
+      "height": 232
     },
     {
       "type": "createVector",
@@ -436,8 +436,8 @@
       "id": "connector-1-label",
       "parent": "root",
       "name": "Label connect",
-      "x": 726.09,
-      "y": 74
+      "x": 726.1,
+      "y": 125.5
     },
     {
       "type": "createText",
@@ -497,14 +497,14 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 96%, largest empty band 4%, focal share 84%.",
+      "detail": "coverage 96%, largest empty band 4%, focal share 73%.",
       "nodeIds": []
     },
     {
       "id": "compiled-geometry",
       "question": "Does the resolved geometry agree with the program?",
       "status": "fail",
-      "detail": "layout: Connector 'connector-1' passes within 8px of 'slot-heading-description' on its default routing. Move the node(s) off the edge or reroute with routing:'straight'. | layout: Connector 'connector-2' is shorter than its arrowheads need, so it is drawn as a plain line without heads. Separate 'slot-6-node-topology' and 'slot-7-latency' to show direction, or set arrowEnd:false to own the plain line.",
+      "detail": "layout: Connector 'connector-2' is shorter than its arrowheads need, so it is drawn as a plain line without heads. Separate 'slot-6-node-topology' and 'slot-7-latency' to show direction, or set arrowEnd:false to own the plain line.",
       "nodeIds": []
     },
     {
@@ -529,6 +529,20 @@
       "nodeIds": []
     },
     {
+      "id": "regions-nonempty",
+      "question": "Does every built region carry real content?",
+      "status": "pass",
+      "detail": "Every one of the 2 planned region(s) carries content.",
+      "nodeIds": []
+    },
+    {
+      "id": "no-placeholder-copy",
+      "question": "Is any on-screen copy placeholder text?",
+      "status": "pass",
+      "detail": "No placeholder copy on the screen.",
+      "nodeIds": []
+    },
+    {
       "id": "product-guard",
       "question": "Does the build pass the product's own rules?",
       "status": "review",
@@ -539,21 +553,6 @@
   "findings": [
     {
       "id": "violation-layout-01",
-      "stage": "structure",
-      "severity": "medium",
-      "confidence": 0.8,
-      "nodeIds": [],
-      "summary": "Connector 'connector-1' passes within 8px of 'slot-heading-description' on its default routing. Move the node(s) off the edge or reroute with routing:'straight'.",
-      "why": "The compiler measured this as a disagreement between what was asked for and what the geometry resolves to.",
-      "evidence": {
-        "kind": "rule",
-        "detail": "rule: layout"
-      },
-      "fix": "Adjust the program so the geometry resolves as intended.",
-      "automatable": false
-    },
-    {
-      "id": "violation-layout-02",
       "stage": "structure",
       "severity": "medium",
       "confidence": 0.8,
@@ -569,10 +568,6 @@
     }
   ],
   "violations": [
-    {
-      "rule": "layout",
-      "message": "Connector 'connector-1' passes within 8px of 'slot-heading-description' on its default routing. Move the node(s) off the edge or reroute with routing:'straight'."
-    },
     {
       "rule": "layout",
       "message": "Connector 'connector-2' is shorter than its arrowheads need, so it is drawn as a plain line without heads. Separate 'slot-6-node-topology' and 'slot-7-latency' to show direction, or set arrowEnd:false to own the plain line."

@@ -27,6 +27,7 @@ import {
   ComponentSpecSchema,
   ConnectorSpecSchema,
   DesignIRSchema,
+  DesignSystemSchema,
   GradientSchema,
   InstanceSpecSchema,
   PaintStyleSpecSchema,
@@ -584,6 +585,11 @@ export const RuntimeProgramSchema = z.object({
    * at taste is worse than defaulting to it.
    */
   visualIntent: z.record(z.unknown()).optional(),
+  /**
+   * Discovered file design system (fonts/colours), forwarded into the IR so
+   * the compiler's defaults follow the file instead of Inter/#242521.
+   */
+  designSystem: DesignSystemSchema.optional(),
   /**
    * Visual IR concepts: focal, anchor, cluster, field, stage, lens, trace,
    * layer, orbit, zone. Each entry is validated individually; bad entries warn
@@ -1373,6 +1379,7 @@ case "shape": {
     tokens,
     links,
     ...(intent !== undefined ? { visualIntent: intent } : {}),
+    ...(parsedProgram.designSystem !== undefined ? { designSystem: parsedProgram.designSystem } : {}),
     ...(parsedProgram.constraints ? { constraints: parsedProgram.constraints } : {}),
   };
 

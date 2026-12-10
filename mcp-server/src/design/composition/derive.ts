@@ -148,6 +148,32 @@ export function inferProductSurface(input: {
   return { surface: null, because: "no product-surface words in the decision, goal, screen name or primary object" };
 }
 
+/**
+ * The navigation shell the file's existing screens already share, inferred
+ * from their geometry (see plan/tools.ts) or stated by the caller.
+ *
+ * `"top"` — a wide band across the top (the top nav, recorded by height),
+ * optionally with a step bar directly below it. `"side"` — a tall narrow
+ * rail at the left. `"none"` — at least two existing frames were examined
+ * and neither shell appears in a majority, so no shared nav is invented.
+ * Absent entirely means no evidence either way: the historical
+ * surface/decision-led behaviour is unchanged.
+ */
+export interface ExistingShell {
+  nav: "top" | "side" | "none";
+  topNavHeight?: number;
+  stepBar?: boolean;
+}
+
+/** The inferred shell plus the frame counts that produced it. */
+export interface ExistingShellInference extends ExistingShell {
+  framesExamined: number;
+  topNavFrames: number;
+  sideRailFrames: number;
+  stepBarFrames: number;
+  because: string;
+}
+
 export interface DerivedRegion {
   id: string;
   role: Region["role"];
@@ -261,6 +287,14 @@ export function deriveRegions(input: {
    * no surface at all (the historical decision-led behaviour).
    */
   allowNavigation?: boolean;
+  /**
+   * The shell the file's existing screens share. `"top"` drops the side
+   * rail (unless `allowNavigation` was passed explicitly true), sizes the
+   * header to the shared top nav and adds a `steps` band under it when
+   * `stepBar` is set; `"none"` likewise plans no rail. Omitted behaves
+   * exactly as before.
+   */
+  existingShell?: ExistingShell;
 }): { regions: DerivedRegion[]; derivation: Derivation } | null {
   const classified = classifyInformation(input.info);
   const known = classified.filter((i) => i.kind !== "unknown");
@@ -280,7 +314,15 @@ export function deriveRegions(input: {
   // rail beside them is the app-shell reflex the surface names away. `null`
   // (no surface) keeps the historical behaviour. An explicit navigation
   // request (the planner's `allowNavigation`) wins over the surface default.
-  const allowNav = input.allowNavigation ?? (surface === null || surface === "dashboard");
+  // Existing-shell evidence refines the default: screens that share a top
+  // nav (or share no nav at all) do not gain a side rail by surface default.
+  // An explicitly passed `allowNavigation` still wins — the planner passes
+  // false itself when the shell is top/none without an explicit side-nav
+  // request, and true when the caller asked for one.
+  const shellNav = input.existingShell?.nav;
+  const allowNav =
+    input.allowNavigation ??
+    (shellNav === "top" || shellNav === "none" ? false : surface === null || surface === "dashboard");
   const addNav = (width: number, because = "orientation"): void => {
     if (!allowNav) return;
     regions.push({
@@ -399,6 +441,52 @@ export function deriveRegions(input: {
       because: `surrounding state that gives the subject meaning (${cite(classified, ["signal", "event", "attribute"])})`,
       infoKinds: ["signal", "event"],
     });
+  }
+
+  // Existing-shell reuse, applied to the derived regions before reuse
+  // resolution so inserted chrome resolves components like any other region.
+  // A shared top nav replaces the side rail: the header carries the shared
+  // band's own height, and a shared step bar sits directly under it. The
+  // planner applies the same transform to shell-fallback regions, so this
+  // post-step is idempotent there (an existing `steps` is never duplicated).
+  if (shellNav === "top") {
+    if (!allowNav) {
+      for (let i = regions.length - 1; i >= 0; i--) {
+        if (regions[i]!.role === "navigation") regions.splice(i, 1);
+      }
+    }
+    const topHeight =
+      typeof input.existingShell?.topNavHeight === "number" && input.existingShell.topNavHeight > 0
+        ? Math.round(input.existingShell.topNavHeight)
+        : 64;
+    let header = regions.find((r) => r.id === "header");
+    if (header) {
+      header.width = "fill";
+      header.height = topHeight;
+      header.grow = 0;
+      if (!/top nav/i.test(header.because)) {
+        header.because = `${header.because} — reused top nav: the file's shared top navigation (${topHeight}px), not a side rail`;
+      }
+    } else {
+      header = {
+        id: "header", role: "header", composition: "editorial", width: "fill", height: topHeight, grow: 0, padding: 24,
+        because: `reused top nav: the file's shared top navigation (${topHeight}px), carrying the decision stated: "${input.primaryDecision}"`,
+        infoKinds: [],
+      };
+      const navIndex = regions.findIndex((r) => r.role === "navigation");
+      regions.splice(navIndex >= 0 ? navIndex + 1 : 0, 0, header);
+    }
+    if (input.existingShell?.stepBar && !regions.some((r) => r.id === "steps")) {
+      regions.splice(regions.indexOf(header) + 1, 0, {
+        id: "steps", role: "secondary", composition: "editorial", width: "fill", height: 56, grow: 0, padding: 16,
+        because: "the file's shared step bar below the top nav, reused as-is: where this screen stands in the flow, in order",
+        infoKinds: [],
+      });
+    }
+  } else if (shellNav === "none" && !allowNav) {
+    for (let i = regions.length - 1; i >= 0; i--) {
+      if (regions[i]!.role === "navigation") regions.splice(i, 1);
+    }
   }
 
   const roleForReuse = (role: string): ComponentRole => {

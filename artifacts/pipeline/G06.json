@@ -93,12 +93,12 @@
           "x": 240,
           "y": 0,
           "w": 1200,
-          "h": 97
+          "h": 142
         },
         "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
-          "height": 97
+          "height": 142
         },
         "grow": 0,
         "padding": {
@@ -118,7 +118,6 @@
         },
         "contentHierarchy": [
           "slot-heading-title",
-          "slot-heading-description",
           "slot-action-primary"
         ],
         "density": "low",
@@ -153,7 +152,7 @@
         "interaction": "the screen's primary action, and its identity",
         "why": "the screen's name, its task and the action it exists for: a band of its own, so the navigation rail can stay a wayfinding rail",
         "autoLayout": false,
-        "columns": 3
+        "columns": 2
       },
       {
         "id": "nav",
@@ -225,9 +224,9 @@
         "order": 1,
         "bounds": {
           "x": 240,
-          "y": 129,
+          "y": 174,
           "w": 808,
-          "h": 443
+          "h": 416
         },
         "layoutMode": "free",
         "sizing": {
@@ -251,7 +250,7 @@
           "behavior": "fills the space the other regions leave; collapses last"
         },
         "contentHierarchy": [
-          "slot-4-node-topology"
+          "slot-3-node-topology"
         ],
         "density": "medium",
         "relationships": [
@@ -288,9 +287,9 @@
         "order": 2,
         "bounds": {
           "x": 1080,
-          "y": 129,
+          "y": 174,
           "w": 360,
-          "h": 443
+          "h": 416
         },
         "layoutMode": "flow-vertical",
         "sizing": {
@@ -313,7 +312,9 @@
           "priority": 2,
           "behavior": "keeps its declared size; collapses first when the viewport narrows"
         },
-        "contentHierarchy": [],
+        "contentHierarchy": [
+          "slot-fill-context-operate-a-cluster-fr"
+        ],
         "density": "medium",
         "relationships": [
           {
@@ -329,7 +330,9 @@
             "importance": "secondary"
           }
         ],
-        "primitives": [],
+        "primitives": [
+          "text"
+        ],
         "constraints": {
           "overflow": "forbid"
         },
@@ -346,9 +349,9 @@
         "order": 2,
         "bounds": {
           "x": 240,
-          "y": 604,
+          "y": 622,
           "w": 1200,
-          "h": 296
+          "h": 278
         },
         "layoutMode": "grid",
         "sizing": {
@@ -372,8 +375,8 @@
           "behavior": "fills the space the diagram leaves; collapses first when the viewport narrows"
         },
         "contentHierarchy": [
-          "slot-5-cluster-health",
-          "slot-6-recent-deploys"
+          "slot-4-cluster-health",
+          "slot-5-recent-deploys"
         ],
         "density": "medium",
         "relationships": [
@@ -415,21 +418,10 @@
         "id": "slot-heading-title",
         "regionId": "header",
         "kind": "heading",
-        "label": "Cluster Console",
-        "primitive": "text",
-        "value": null,
-        "order": -10,
-        "because": "Names the screen and states its task in the user's words.",
-        "illustrative": true
-      },
-      {
-        "id": "slot-heading-description",
-        "regionId": "header",
-        "kind": "heading",
         "label": "Operate a cluster from one console",
         "primitive": "text",
         "value": null,
-        "order": -9,
+        "order": -10,
         "because": "Names the screen and states its task in the user's words.",
         "illustrative": true
       },
@@ -440,40 +432,40 @@
         "label": "Drain node",
         "primitive": "button",
         "value": null,
-        "order": -8,
+        "order": -9,
         "because": "The action the screen exists for: 'Drain node'.",
         "illustrative": true
       },
       {
-        "id": "slot-4-node-topology",
+        "id": "slot-3-node-topology",
         "regionId": "subject",
         "kind": "relationship",
         "label": "node topology",
         "primitive": "sectionHeader",
         "value": null,
-        "order": 3,
+        "order": 2,
         "because": "Required for the decision: 'node topology'.",
         "illustrative": true
       },
       {
-        "id": "slot-5-cluster-health",
+        "id": "slot-4-cluster-health",
         "regionId": "support",
         "kind": "signal",
         "label": "cluster health",
         "primitive": "statusPill",
         "value": null,
-        "order": 4,
+        "order": 3,
         "because": "Required for the decision: 'cluster health'.",
         "illustrative": true
       },
       {
-        "id": "slot-6-recent-deploys",
+        "id": "slot-5-recent-deploys",
         "regionId": "support",
         "kind": "event",
         "label": "recent deploys",
         "primitive": "timelineEvent",
         "value": null,
-        "order": 5,
+        "order": 4,
         "because": "Required for the decision: 'recent deploys'.",
         "illustrative": true
       },
@@ -487,6 +479,17 @@
         "order": -20,
         "because": "Names the product at the top of the rail, where the user expects to find it.",
         "illustrative": false
+      },
+      {
+        "id": "slot-fill-context-operate-a-cluster-fr",
+        "kind": "detail",
+        "label": "Operate a cluster from one console",
+        "primitive": "text",
+        "value": null,
+        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
+        "illustrative": true,
+        "regionId": "context",
+        "order": 10000
       }
     ],
     "focal": {
@@ -522,10 +525,10 @@
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 1176224,
-      "coverage": 0.9075802469135803,
+      "coveredArea": 1177088,
+      "coverage": 0.9082469135802469,
       "largestEmptyBand": 0,
-      "focalShare": 0.27619135802469136,
+      "focalShare": 0.25935802469135805,
       "notes": []
     }
   },
@@ -555,7 +558,7 @@
       "x": 234,
       "y": 0,
       "width": 1206,
-      "height": 96
+      "height": 144
     },
     {
       "type": "createFrame",
@@ -563,9 +566,9 @@
       "parent": "root",
       "name": "Subject",
       "x": 234,
-      "y": 120,
+      "y": 168,
       "width": 822,
-      "height": 456
+      "height": 426
     },
     {
       "type": "createFrame",
@@ -573,9 +576,9 @@
       "parent": "root",
       "name": "Context",
       "x": 1080,
-      "y": 120,
+      "y": 168,
       "width": 360,
-      "height": 456
+      "height": 426
     },
     {
       "type": "createFrame",
@@ -583,9 +586,9 @@
       "parent": "root",
       "name": "Support",
       "x": 234,
-      "y": 600,
+      "y": 618,
       "width": 1206,
-      "height": 300
+      "height": 282
     },
     {
       "type": "createText",
@@ -600,26 +603,17 @@
       "type": "createText",
       "id": "slot-heading-title",
       "parent": "header",
-      "name": "Cluster Console",
+      "name": "Operate a cluster from one console",
       "x": 24,
       "y": 24,
-      "width": 375
-    },
-    {
-      "type": "createText",
-      "id": "slot-heading-description",
-      "parent": "header",
-      "name": "Operate a cluster from one console",
-      "x": 415.33000000000004,
-      "y": 24,
-      "width": 375
+      "width": 571
     },
     {
       "type": "createFrame",
       "id": "slot-action-primary",
       "parent": "header",
       "name": "Drain node",
-      "x": 806.6700000000001,
+      "x": 611,
       "y": 24,
       "width": 97,
       "height": 40,
@@ -632,7 +626,7 @@
     },
     {
       "type": "createText",
-      "id": "slot-4-node-topology",
+      "id": "slot-3-node-topology",
       "parent": "subject",
       "name": "node topology",
       "x": 32,
@@ -640,7 +634,16 @@
     },
     {
       "type": "createText",
-      "id": "slot-6-recent-deploys",
+      "id": "slot-fill-context-operate-a-cluster-fr",
+      "parent": "context",
+      "name": "Operate a cluster from one console",
+      "x": 0,
+      "y": 0,
+      "width": 360
+    },
+    {
+      "type": "createText",
+      "id": "slot-5-recent-deploys",
       "parent": "support",
       "name": "recent deploys",
       "x": 24,
@@ -649,7 +652,7 @@
     },
     {
       "type": "createFrame",
-      "id": "slot-5-cluster-health",
+      "id": "slot-4-cluster-health",
       "parent": "support",
       "name": "cluster health",
       "x": 415.33000000000004,
@@ -660,7 +663,7 @@
     },
     {
       "type": "createText",
-      "parent": "slot-5-cluster-health",
+      "parent": "slot-4-cluster-health",
       "name": "Label"
     }
   ],
@@ -713,7 +716,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 91%, largest empty band 0%, focal share 28%.",
+      "detail": "coverage 91%, largest empty band 0%, focal share 26%.",
       "nodeIds": []
     },
     {
@@ -734,7 +737,7 @@
       "id": "plan-matches-build",
       "question": "Does the built geometry match the plan?",
       "status": "review",
-      "detail": "header: planned 1200x97, built 1206x96; subject: planned 808x443, built 822x456; context: planned 360x443, built 360x456; support: planned 1200x296, built 1206x300",
+      "detail": "header: planned 1200x142, built 1206x144; subject: planned 808x416, built 822x426; context: planned 360x416, built 360x426; support: planned 1200x278, built 1206x282",
       "nodeIds": []
     },
     {
@@ -742,6 +745,20 @@
       "question": "Do the regions fill the space they were given?",
       "status": "pass",
       "detail": "Every region with content fills the space it was given.",
+      "nodeIds": []
+    },
+    {
+      "id": "regions-nonempty",
+      "question": "Does every built region carry real content?",
+      "status": "pass",
+      "detail": "Every one of the 5 planned region(s) carries content.",
+      "nodeIds": []
+    },
+    {
+      "id": "no-placeholder-copy",
+      "question": "Is any on-screen copy placeholder text?",
+      "status": "pass",
+      "detail": "No placeholder copy on the screen.",
       "nodeIds": []
     },
     {
@@ -759,11 +776,11 @@
       "severity": "medium",
       "confidence": 0.9,
       "nodeIds": [],
-      "summary": "The build did not produce the geometry the plan promised: header: planned 1200x97, built 1206x96.",
+      "summary": "The build did not produce the geometry the plan promised: header: planned 1200x142, built 1206x144.",
       "why": "A region that had to grow to hold its content means the plan's share of the canvas was wrong, and every region below it moved.",
       "evidence": {
         "kind": "geometry",
-        "detail": "header: planned 1200x97, built 1206x96"
+        "detail": "header: planned 1200x142, built 1206x144"
       },
       "fix": "Give the region the room its content needs, or reduce what it holds.",
       "automatable": false
@@ -774,11 +791,11 @@
       "severity": "medium",
       "confidence": 0.9,
       "nodeIds": [],
-      "summary": "The build did not produce the geometry the plan promised: subject: planned 808x443, built 822x456.",
+      "summary": "The build did not produce the geometry the plan promised: subject: planned 808x416, built 822x426.",
       "why": "A region that had to grow to hold its content means the plan's share of the canvas was wrong, and every region below it moved.",
       "evidence": {
         "kind": "geometry",
-        "detail": "subject: planned 808x443, built 822x456"
+        "detail": "subject: planned 808x416, built 822x426"
       },
       "fix": "Give the region the room its content needs, or reduce what it holds.",
       "automatable": false
@@ -789,11 +806,11 @@
       "severity": "medium",
       "confidence": 0.9,
       "nodeIds": [],
-      "summary": "The build did not produce the geometry the plan promised: context: planned 360x443, built 360x456.",
+      "summary": "The build did not produce the geometry the plan promised: context: planned 360x416, built 360x426.",
       "why": "A region that had to grow to hold its content means the plan's share of the canvas was wrong, and every region below it moved.",
       "evidence": {
         "kind": "geometry",
-        "detail": "context: planned 360x443, built 360x456"
+        "detail": "context: planned 360x416, built 360x426"
       },
       "fix": "Give the region the room its content needs, or reduce what it holds.",
       "automatable": false
@@ -804,11 +821,11 @@
       "severity": "medium",
       "confidence": 0.9,
       "nodeIds": [],
-      "summary": "The build did not produce the geometry the plan promised: support: planned 1200x296, built 1206x300.",
+      "summary": "The build did not produce the geometry the plan promised: support: planned 1200x278, built 1206x282.",
       "why": "A region that had to grow to hold its content means the plan's share of the canvas was wrong, and every region below it moved.",
       "evidence": {
         "kind": "geometry",
-        "detail": "support: planned 1200x296, built 1206x300"
+        "detail": "support: planned 1200x278, built 1206x282"
       },
       "fix": "Give the region the room its content needs, or reduce what it holds.",
       "automatable": false

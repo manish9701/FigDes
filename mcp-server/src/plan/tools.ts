@@ -14,7 +14,8 @@
  * happens in a call that costs one message, not an undo.
  */
 import { z } from "zod";
-import { classifyDecision, planDeckNarrative, planScreen, archetypeFor, isActionBearing, SCREEN_ARCHETYPES, ARTEFACT_TYPES, isArtefactType, type ScreenIntent } from "./planner";
+import { classifyDecision, planDeckNarrative, planScreen, archetypeFor, isActionBearing, SCREEN_ARCHETYPES, ARTEFACT_TYPES, isArtefactType, type ExistingShell, type ScreenIntent } from "./planner";
+import type { ExistingShellInference } from "../design/composition/derive";
 import { notesForPrompt, loadMemory, projectKey } from "../memory/store";
 import { resolveProfile, type ResolvedProfile } from "../memory/profiles";
 import { bestPattern } from "../design/grammar/matcher";
@@ -169,8 +170,251 @@ export const PlanScreenArgs = z
      * regions; "product-ui" keeps the decision-led path.
      */
     artefact: z.string().max(40).optional(),
+    /**
+     * The navigation shell the file's existing screens share, stated
+     * explicitly ("top" with its height and step-bar presence, "side", or
+     * "none"). When omitted and a session is connected, plan_screen infers
+     * it from the file's top-level frames before planning; an explicit
+     * value always wins over the inference.
+     */
+    existingShell: z
+      .object({
+        nav: z.enum(["top", "side", "none"]),
+        topNavHeight: z.number().positive().max(400).optional(),
+        stepBar: z.boolean().optional(),
+      })
+      .strict()
+      .optional()
+      .describe("Shared shell of existing screens. Omitted = infer from the file (session required); inference never fails the plan."),
   })
   .strict();
+
+/* -------------------------------------------------------------------------- */
+/* Existing-shell inference from the file's top-level frames                   */
+/* -------------------------------------------------------------------------- */
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function numOrUndefined(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function median(values: number[]): number | undefined {
+  if (values.length === 0) return undefined;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[mid] : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
+
+/** At least three segments of roughly one size (within a 0.6x–1.6x band of the median). */
+function similarlySizedSegments(items: Array<{ w: number; h: number }>): boolean {
+  const usable = items.filter((i) => i.w > 0 && i.h > 0);
+  if (usable.length < 3) return false;
+  const medW = median(usable.map((i) => i.w));
+  const medH = median(usable.map((i) => i.h));
+  if (!(medW !== undefined && medW > 0 && medH !== undefined && medH > 0)) return false;
+  const count = usable.filter((i) => i.w >= medW * 0.6 && i.w <= medW * 1.6 && i.h >= medH * 0.6 && i.h <= medH * 1.6).length;
+  return count >= 3;
+}
+
+interface NormalizedChild {
+  node: Record<string, unknown>;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Pulls topLevelFrames out of an inspect_file payload, however it is wrapped. */
+function framesFromInspectResult(input: unknown): unknown[] | undefined {
+  if (Array.isArray(input)) return input;
+  if (!isRecord(input)) return undefined;
+  if (Array.isArray(input.topLevelFrames)) return input.topLevelFrames;
+  if (Array.isArray(input.frames)) return input.frames;
+  if (isRecord(input.data)) return framesFromInspectResult(input.data);
+  if (isRecord(input.result)) return framesFromInspectResult(input.result);
+  return undefined;
+}
+
+/**
+ * Infers the shell the file's existing screens share from inspected
+ * top-level frames (the session.request("inspect_file", …) result, a bare
+ * frame array, or either wrapped). Pure and total: unusable input yields
+ * `undefined` (no evidence), never a throw.
+ *
+ * Per frame, children are normalised to frame-local coordinates (the plugin
+ * reports parent-local x/y, but absolute-style coordinates are tolerated by
+ * picking whichever origin — the frame's own origin or 0 — the children's
+ * minimum sits nearer):
+ * - topNav: a child at the top (y within ~32px of the frame top), no taller
+ *   than ~128px, at least 60% of the frame width;
+ * - sideRail: a child at the left (x within ~32px), at most 320px wide and
+ *   at least 60% of the frame height;
+ * - stepBar: only under a top nav — a shallow wide band directly below it
+ *   whose segments evidence a step row (≥3 similarly-sized children, a
+ *   childCount ≥3 at depth-1 inspection, or a step/progress name), or a row
+ *   of ≥3 similarly-sized direct siblings directly below the top nav.
+ *
+ * Majority wins over frames with usable geometry and children, and at least
+ * two frames are required. A top nav is claimed only when it appears in at
+ * least half the frames AND strictly more often than a side rail — with a
+ * tied or more frequent rail the conservative answer keeps the rail shell.
+ */
+export function inferExistingShell(input: unknown): ExistingShellInference | undefined {
+  const frames = framesFromInspectResult(input);
+  if (frames === undefined) return undefined;
+
+  let examined = 0;
+  let topFrames = 0;
+  let sideFrames = 0;
+  let stepFrames = 0;
+  const topHeights: number[] = [];
+
+  for (const rawFrame of frames) {
+    if (!isRecord(rawFrame)) continue;
+    const frameW = numOrUndefined(rawFrame.width) ?? numOrUndefined(rawFrame.w);
+    const frameH = numOrUndefined(rawFrame.height) ?? numOrUndefined(rawFrame.h);
+    const rawChildren = Array.isArray(rawFrame.children) ? rawFrame.children : [];
+    if (!(frameW !== undefined && frameW > 0 && frameH !== undefined && frameH > 0) || rawChildren.length === 0) continue;
+
+    const frameX = numOrUndefined(rawFrame.x) ?? 0;
+    const frameY = numOrUndefined(rawFrame.y) ?? 0;
+    const raw = rawChildren.filter(isRecord).map((node) => ({
+      node,
+      x: numOrUndefined(node.x),
+      y: numOrUndefined(node.y),
+      w: numOrUndefined(node.width) ?? numOrUndefined(node.w) ?? 0,
+      h: numOrUndefined(node.height) ?? numOrUndefined(node.h) ?? 0,
+    }));
+    const xs = raw.filter((c) => c.x !== undefined).map((c) => c.x!);
+    const ys = raw.filter((c) => c.y !== undefined).map((c) => c.y!);
+    const minX = xs.length > 0 ? Math.min(...xs) : undefined;
+    const minY = ys.length > 0 ? Math.min(...ys) : undefined;
+    const originX = minX === undefined ? frameX : Math.abs(minX - frameX) <= Math.abs(minX) ? frameX : 0;
+    const originY = minY === undefined ? frameY : Math.abs(minY - frameY) <= Math.abs(minY) ? frameY : 0;
+    const children: NormalizedChild[] = raw.map((c) => ({
+      node: c.node,
+      x: (c.x ?? originX) - originX,
+      y: (c.y ?? originY) - originY,
+      w: c.w,
+      h: c.h,
+    }));
+
+    examined += 1;
+
+    const top = children
+      .filter((c) => c.h > 0 && c.h <= 128 && c.w >= frameW * 0.6 && c.y >= -16 && c.y <= 32)
+      .sort((a, b) => a.y - b.y || b.w - a.w)[0];
+    const side = children
+      .filter((c) => c.node !== top?.node && c.w > 0 && c.w <= 320 && c.h >= frameH * 0.6 && c.x >= -16 && c.x <= 32)
+      .sort((a, b) => a.x - b.x || b.h - a.h)[0];
+
+    if (top) {
+      topFrames += 1;
+      topHeights.push(top.h);
+    }
+    if (side) sideFrames += 1;
+
+    if (top) {
+      const topBottom = top.y + top.h;
+      // A row of similarly-sized direct siblings directly below the top nav.
+      const rowCandidates = children.filter(
+        (c) => c.node !== top.node && c.h > 0 && c.h <= 128 && c.y >= topBottom - 8 && c.y < topBottom + 96,
+      );
+      let hasStep = false;
+      for (const anchor of rowCandidates) {
+        const group = rowCandidates.filter((c) => Math.abs(c.y - anchor.y) <= 12);
+        if (group.length >= 3 && similarlySizedSegments(group)) {
+          hasStep = true;
+          break;
+        }
+      }
+      // Or one shallow wide band directly below the top nav carrying segments.
+      if (!hasStep) {
+        const bands = children.filter(
+          (c) =>
+            c.node !== top.node &&
+            c.w >= frameW * 0.6 &&
+            c.h > 0 &&
+            c.h <= 128 &&
+            c.y >= topBottom - 8 &&
+            c.y <= topBottom + 64 &&
+            c.y + c.h <= topBottom + 192,
+        );
+        for (const band of bands) {
+          const segmentChildren = Array.isArray(band.node.children) ? band.node.children.filter(isRecord) : [];
+          const segments = segmentChildren.map((s) => ({
+            w: numOrUndefined(s.width) ?? numOrUndefined(s.w) ?? 0,
+            h: numOrUndefined(s.height) ?? numOrUndefined(s.h) ?? 0,
+          }));
+          const childCount = numOrUndefined(band.node.childCount);
+          const bandName = `${typeof band.node.name === "string" ? band.node.name : ""} ${typeof band.node.id === "string" ? band.node.id : ""}`;
+          if (
+            (segments.length >= 3 && similarlySizedSegments(segments)) ||
+            // Depth-1 inspection omits the band's children but still reports
+            // how many there are: ≥3 segments under a shallow band is a step row.
+            (childCount !== undefined && childCount >= 3) ||
+            /step|progress/i.test(bandName)
+          ) {
+            hasStep = true;
+            break;
+          }
+        }
+      }
+      if (hasStep) stepFrames += 1;
+    }
+  }
+
+  if (examined < 2) return undefined;
+
+  const threshold = Math.ceil(examined / 2);
+  const topHeightMedian = median(topHeights);
+  const topStrong = topFrames >= threshold && topFrames > sideFrames;
+  const sideStrong = sideFrames >= threshold && sideFrames >= topFrames;
+  const nav: ExistingShellInference["nav"] = topStrong ? "top" : sideStrong ? "side" : "none";
+  const stepBar = nav === "top" && stepFrames >= threshold;
+  const topNavHeight = nav === "top" && topHeightMedian !== undefined ? Math.round(topHeightMedian) : undefined;
+
+  const because =
+    nav === "top"
+      ? `${topFrames} of ${examined} existing top-level frames share a top nav band${topNavHeight !== undefined ? ` (median ${topNavHeight}px)` : ""}${stepBar ? ` and ${stepFrames} share a step bar below it` : ""}; ${sideFrames} share a side rail — the top-nav majority is reused`
+      : nav === "side"
+        ? `${sideFrames} of ${examined} existing top-level frames share a side rail (${topFrames} share a top nav) — the side-rail majority is kept`
+        : `${examined} existing top-level frames examined: ${topFrames} share a top nav band and ${sideFrames} share a side rail, neither in a majority over the other — no shared navigation shell is claimed`;
+
+  return {
+    nav,
+    ...(topNavHeight !== undefined ? { topNavHeight } : {}),
+    stepBar,
+    framesExamined: examined,
+    topNavFrames: topFrames,
+    sideRailFrames: sideFrames,
+    stepBarFrames: stepFrames,
+    because,
+  };
+}
+
+/** Alias kept for callers that think in terms of the returned shellReuse receipt. */
+export const inferShellReuse = inferExistingShell;
+
+/**
+ * Best-effort session inspection for plan_screen: depth 1 (frame children
+ * only), budget 120 nodes — enough breadth for a majority over recent
+ * frames without flooding the plan call. Any failure (no session, no
+ * request method, plugin error/timeout, unusable payload) yields no hint
+ * and planning proceeds exactly as before.
+ */
+export async function inferExistingShellFromSession(session: Session | null): Promise<ExistingShellInference | undefined> {
+  if (!session || typeof session.request !== "function") return undefined;
+  try {
+    const file = await session.request("inspect_file", { depth: 1, budget: 120 });
+    return inferExistingShell(file);
+  } catch {
+    return undefined;
+  }
+}
 
 /**
  * Builds the tool result.
@@ -178,7 +422,10 @@ export const PlanScreenArgs = z
  * Kept as a separate exported function so it can be tested without a session —
  * the planner is pure and should not require a live Figma connection to exercise.
  */
-export function buildPlan(args: z.infer<typeof PlanScreenArgs>, opts: { screen?: string; notes?: string; profile?: ResolvedProfile } = {}): unknown {
+export function buildPlan(
+  args: z.infer<typeof PlanScreenArgs>,
+  opts: { screen?: string; notes?: string; profile?: ResolvedProfile; existingShell?: ExistingShell; shellInference?: ExistingShellInference } = {},
+): unknown {
   // An archetype presets the decision; anything stated explicitly wins. The
   // archetype's anti-patterns join the warnings so they are seen, not buried.
   const archetype = args.archetype !== undefined ? archetypeFor(args.archetype) : undefined;
@@ -242,6 +489,10 @@ export function buildPlan(args: z.infer<typeof PlanScreenArgs>, opts: { screen?:
     ...(profile.product !== null ? { product: profile.product } : {}),
     ...(profile.rules.length > 0 ? { rules: profile.rules } : {}),
     ...(args.artefact !== undefined ? { artefact: args.artefact } : {}),
+    // Existing-shell evidence: an explicit arg wins; the session-inferred
+    // shell arrives via opts from planScreenTool (buildPlan stays pure and
+    // session-free for its existing callers/tests).
+    ...((args.existingShell ?? opts.existingShell) !== undefined ? { existingShell: args.existingShell ?? opts.existingShell } : {}),
     // Deck format overrides any canvas size: slides are fixed 1920x1080, and a
     // custom size here would promise geometry the build cannot produce.
     ...(args.format === "deck" ? { canvas: { width: 1920, height: 1080, grid: 8 } } : args.canvas !== undefined ? { canvas: args.canvas } : {}),
@@ -252,6 +503,18 @@ export function buildPlan(args: z.infer<typeof PlanScreenArgs>, opts: { screen?:
   }
 
   const plan = planScreen(intent);
+
+  // Session-inferred shell evidence (frame counts) enriches the planner's
+  // shellReuse receipt so a caller can see the majority that chose the shell.
+  if (plan.shellReuse !== undefined && opts.shellInference !== undefined) {
+    plan.shellReuse = {
+      ...plan.shellReuse,
+      framesExamined: opts.shellInference.framesExamined,
+      topNavFrames: opts.shellInference.topNavFrames,
+      sideRailFrames: opts.shellInference.sideRailFrames,
+      stepBarFrames: opts.shellInference.stepBarFrames,
+    };
+  }
 
   // The art director's explicit rejection of generic dashboards is a build
   // instruction, not decoration. The shell for `select` (nav + header +
@@ -428,6 +691,7 @@ export function buildPlan(args: z.infer<typeof PlanScreenArgs>, opts: { screen?:
       basis: "plan-screen",
       decisionKind: plan.intent.decisionKind,
       ...(plan.surface !== undefined ? { surface: plan.surface.type, surfaceWhy: plan.surface.because } : {}),
+      ...(plan.shellReuse !== undefined ? { shell: plan.shellReuse } : {}),
       compositionHintApplied: compositionHint !== undefined,
       ...(compositionHint !== undefined ? { compositionHintWhy: hintSources.why } : {}),
       patternId: pattern?.id ?? null,
@@ -483,6 +747,13 @@ export function buildPlan(args: z.infer<typeof PlanScreenArgs>, opts: { screen?:
      * artefact that owns one (issue #27). Absent for decision-led plans.
      */
     ...(plan.artefact !== undefined ? { artefact: plan.artefact } : {}),
+
+    /**
+     * The shared shell of the file's existing screens and whether this plan
+     * reused it (top nav ± step bar vs the default side rail), with the
+     * inference counts when a session supplied them. Absent with no evidence.
+     */
+    ...(plan.shellReuse !== undefined ? { shellReuse: plan.shellReuse } : {}),
 
     /**
      * The §31 composition model. Geometry only.
@@ -786,7 +1057,19 @@ export async function planScreenTool(session: Session | null, rawArgs: unknown):
   // resolution feeds plan previews and guard runs, so the two cannot disagree.
   const profile = resolveProfile({ memory, explicit: args.profile });
 
-  const result = buildPlan(args, { notes, profile }) as Record<string, unknown>;
+  // Existing-shell reuse: before planning, inspect the file's existing
+  // top-level frames and infer the shell they share (top nav ± step bar vs
+  // side rail), so the new screen reuses the file's shell instead of
+  // defaulting to a 240px left rail. An explicit `existingShell` arg wins
+  // and skips the inspection; inspection failure/unavailability yields no
+  // hint and never fails planning.
+  const inferredShell = args.existingShell !== undefined ? undefined : await inferExistingShellFromSession(session);
+
+  const result = buildPlan(args, {
+    notes,
+    profile,
+    ...(inferredShell !== undefined ? { existingShell: inferredShell, shellInference: inferredShell } : {}),
+  }) as Record<string, unknown>;
   result["profileSource"] = profile.source;
 
   // Issue #29 — register the issued plan and stamp its id where the build
@@ -840,6 +1123,7 @@ export async function planScreenTool(session: Session | null, rawArgs: unknown):
       // The provenance receipt is small and is what proves classification ran.
       intelligence: result["intelligence"],
       ...(result["archetype"] !== undefined ? { archetype: result["archetype"] } : {}),
+      ...(result["shellReuse"] !== undefined ? { shellReuse: result["shellReuse"] } : {}),
       ...(template !== undefined ? { template } : {}),
       ...(execution !== undefined ? { execution } : {}),
       rationale: [

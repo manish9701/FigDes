@@ -30,9 +30,11 @@ import type { Region } from "../../../shared/ir";
 import type { ProductRule } from "../../../shared/memory";
 import { profileForProduct } from "../memory/profiles";
 import { bestPattern } from "../design/grammar/matcher";
-import { deriveRegions, classifyInformation, inferProductSurface, type Derivation, type ProductSurface } from "../design/composition/derive";
+import { deriveRegions, classifyInformation, inferProductSurface, type Derivation, type ExistingShell, type ProductSurface } from "../design/composition/derive";
 import { namesSpacingReason } from "../design/quality/type-criteria";
 import type { ComponentKnowledge } from "../design/system/component-intelligence";
+
+export type { ExistingShell } from "../design/composition/derive";
 
 /* -------------------------------------------------------------------------- */
 /* Intent                                                                      */
@@ -132,6 +134,14 @@ export interface ScreenIntent {
    * admin console, and the artefact decides which reading applies.
    */
   artefact?: string;
+  /**
+   * The navigation shell the file's existing screens share, inferred by the
+   * tools layer from top-level frame geometry (or stated by the caller).
+   * `"top"` reuses that top nav (+ step bar) instead of defaulting to a
+   * 240px side rail; `"side"` keeps the rail; `"none"` plans no rail.
+   * Absent means no evidence and the surface/decision-led shell is unchanged.
+   */
+  existingShell?: ExistingShell;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -400,6 +410,119 @@ export function surfaceWantsNavigation(surface: ProductSurface | null, intent: S
     ...(intent.existingPatterns ?? []),
   ].join(" ");
   return /\b(nav(?:igation)?|sidebar|side rail)\b/i.test(explicit);
+}
+
+/**
+ * Whether the caller explicitly asked for a SIDE navigation rail — the one
+ * request that overrides reused top-nav evidence. "Top nav"/"top navigation"
+ * phrases are stripped first: asking to reuse the file's top nav is not
+ * asking for a sidebar, and counting it as one would keep the very rail the
+ * evidence removes. A bare "navigation" still counts (the historical shells
+ * read it as a rail). Exported for the tools/pipeline layers.
+ */
+export function explicitSideNavigationRequest(intent: ScreenIntent): boolean {
+  const text = [
+    intent.primaryDecision,
+    intent.goal ?? "",
+    intent.name ?? "",
+    intent.primaryObject ?? "",
+    ...(intent.availableInformation ?? []),
+    ...(intent.existingPatterns ?? []),
+  ].join(" ");
+  const stripped = text.replace(/\btop[\s-]*(?:nav(?:igation)?|bar)\b/gi, " ");
+  return /\b(sidebar|side\s*rail|side\s*nav(?:igation)?|left\s*rail|nav(?:igation)?)\b/i.test(stripped);
+}
+
+/** The shared top nav's height, or the 64px fallback when none was recorded. */
+function topNavHeightFor(shell: ExistingShell): number {
+  const h = shell.topNavHeight;
+  return typeof h === "number" && Number.isFinite(h) && h > 0 ? Math.round(h) : 64;
+}
+
+/**
+ * Applies existing-shell evidence to a planned region list, whatever its
+ * source (task-derived or kind shell). Idempotent: derivation already
+ * applies the top transform, so an existing header is re-sized in place and
+ * an existing `steps` region is never duplicated.
+ *
+ * - `"top"`: no navigation side-rail region (unless the caller explicitly
+ *   asked for one); the `header` becomes the reused top nav at the shared
+ *   height, full width, first among content; a `steps` region (secondary,
+ *   56px) sits directly under it when the existing screens share a step bar.
+ * - `"side"`: unchanged — the decision shell's rail is the shared shell.
+ * - `"none"`: no rail region (unless explicitly requested).
+ */
+function applyExistingShell(
+  regions: PlannedRegion[],
+  intent: ScreenIntent,
+): { regions: PlannedRegion[]; applied: boolean; because: string } {
+  const shell = intent.existingShell;
+  if (!shell) return { regions, applied: false, because: "no existing-shell evidence" };
+  const explicitSideNav = explicitSideNavigationRequest(intent);
+
+  if (shell.nav === "side") {
+    return {
+      regions,
+      applied: true,
+      because: "existing screens share a side rail, so the decision shell's navigation rail is kept as-is",
+    };
+  }
+
+  if (shell.nav === "none") {
+    if (explicitSideNav) {
+      return {
+        regions,
+        applied: false,
+        because: "existing screens share no navigation shell, but the caller explicitly asked for a navigation rail, so it is kept",
+      };
+    }
+    const hadNav = regions.some((r) => r.role === "navigation");
+    return {
+      regions: regions.filter((r) => r.role !== "navigation"),
+      applied: hadNav,
+      because: "existing screens share no navigation shell (no top band or side rail in a majority of frames), so no side rail is planned",
+    };
+  }
+
+  // nav === "top"
+  const topHeight = topNavHeightFor(shell);
+  const out: PlannedRegion[] = explicitSideNav ? [...regions] : regions.filter((r) => r.role !== "navigation");
+  let header = out.find((r) => r.id === "header");
+  if (header) {
+    header.width = "fill";
+    header.height = topHeight;
+    header.grow = 0;
+    if (!/top nav/i.test(header.because)) {
+      header.because = `${header.because} — reused top nav: the file's shared top navigation (${topHeight}px), not a side rail`;
+    }
+    // The top nav is the first content band; a kept side rail (explicit
+    // request) stays ahead of it only in declaration order — the layout
+    // engine extracts a side rail regardless of position.
+    const at = out.indexOf(header);
+    if (at > 0) {
+      out.splice(at, 1);
+      const navIndex = out.findIndex((r) => r.role === "navigation");
+      out.splice(navIndex >= 0 ? navIndex + 1 : 0, 0, header);
+    }
+  } else {
+    header = {
+      id: "header", role: "header", composition: "editorial", width: "fill", height: topHeight, grow: 0, padding: 24,
+      because: `reused top nav: the file's shared top navigation (${topHeight}px), carrying the decision stated: "${intent.primaryDecision}"`,
+    };
+    const navIndex = out.findIndex((r) => r.role === "navigation");
+    out.splice(navIndex >= 0 ? navIndex + 1 : 0, 0, header);
+  }
+  if (shell.stepBar && !out.some((r) => r.id === "steps")) {
+    out.splice(out.indexOf(header) + 1, 0, {
+      id: "steps", role: "secondary", composition: "editorial", width: "fill", height: 56, grow: 0, padding: 16,
+      because: "the file's shared step bar below the top nav, reused as-is: where this screen stands in the flow, in order",
+    });
+  }
+  return {
+    regions: out,
+    applied: true,
+    because: `existing screens share a top nav (${topHeight}px${shell.stepBar ? ", with a step bar below it" : ""}), reused instead of the default side rail${explicitSideNav ? " — an explicit navigation request keeps its rail beside it" : ""}`,
+  };
 }
 
 /**
@@ -815,6 +938,8 @@ export interface ScreenPlan {
     product?: string;
     /** The artefact type the brief named, echoed. */
     artefact?: string;
+    /** The existing-shell evidence this plan was planned under, echoed. */
+    existingShell?: ExistingShell;
   };
   composition: Composition;
   /** The named screen template this plan follows (spec §14). */
@@ -831,6 +956,23 @@ export interface ScreenPlan {
    * artefact that owns one (issue #27). Absent for decision-led plans.
    */
   artefact?: { type: string; why: string };
+  /**
+   * The shared shell of the file's existing screens and whether this plan
+   * reused it — so a caller can see why the shell was chosen (top nav with
+   * step bar vs the default side rail). Absent when there was no evidence.
+   * The tools layer enriches it with the inference frame counts.
+   */
+  shellReuse?: {
+    nav: ExistingShell["nav"];
+    topNavHeight?: number;
+    stepBar?: boolean;
+    applied: boolean;
+    because: string;
+    framesExamined?: number;
+    topNavFrames?: number;
+    sideRailFrames?: number;
+    stepBarFrames?: number;
+  };
   /**
    * The product profile this plan was planned under: the resolved product
    * (null = general, domain-neutral) and how many product rules were active
@@ -1057,7 +1199,17 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
             ...(patternForPlan ? { pattern: patternForPlan } : {}),
             ...(intent.components !== undefined ? { components: intent.components } : {}),
             surface,
-            allowNavigation: wantsNav,
+            // Top/none shell evidence suppresses the derived rail unless the
+            // caller explicitly asked for a side nav (a "top nav" request
+            // does not count) — the same rule applyExistingShell enforces
+            // on the shell-fallback path below.
+            allowNavigation:
+              intent.existingShell &&
+              (intent.existingShell.nav === "top" || intent.existingShell.nav === "none") &&
+              !explicitSideNavigationRequest(intent)
+                ? false
+                : wantsNav,
+            ...(intent.existingShell !== undefined ? { existingShell: intent.existingShell } : {}),
           });
     if (derived) {
       regions = derived.regions.map((r) => ({
@@ -1121,6 +1273,43 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
       derivation.appliedGuidance.push(
         `No navigation rail: '${surface ?? "the brief"}' is not an app workspace. Only a dashboard/workspace surface, or an explicit nav/sidebar request, plans one.`,
       );
+    }
+  }
+
+  // Existing-shell reuse: the file's screens already share a shell, so this
+  // screen reuses it instead of defaulting to a 240px side rail. Precedence:
+  // an artefact that owns its composition wins, and so does a content
+  // surface that owns its shell (settings/onboarding/form) — shell evidence
+  // shapes app/dashboard screens and surfaces that keep their decision shell.
+  // With no evidence the surface/decision behaviour above is untouched, and
+  // with `"side"` evidence the rail simply stays.
+  let shellReuse: ScreenPlan["shellReuse"];
+  if (intent.existingShell !== undefined) {
+    const shell = intent.existingShell;
+    const base: NonNullable<ScreenPlan["shellReuse"]> = {
+      nav: shell.nav,
+      ...(shell.nav === "top" ? { topNavHeight: topNavHeightFor(shell) } : {}),
+      stepBar: shell.nav === "top" && shell.stepBar === true,
+      applied: false,
+      because: "",
+    };
+    if (artefact !== null) {
+      shellReuse = {
+        ...base,
+        because: `existing screens use a ${shell.nav === "top" ? "top nav" : shell.nav} shell, but the '${intent.artefact}' artefact owns this composition, so it is not applied`,
+      };
+    } else if (surfaceShellRegions !== null && surface !== null) {
+      shellReuse = {
+        ...base,
+        because: `existing screens use a ${shell.nav === "top" ? "top nav" : shell.nav} shell, but the inferred '${surface}' surface owns this shell (content surfaces take precedence over shell reuse), so it is not applied`,
+      };
+    } else {
+      const appliedShell = applyExistingShell(regions, intent);
+      regions = appliedShell.regions;
+      shellReuse = { ...base, applied: appliedShell.applied, because: appliedShell.because };
+      if (appliedShell.applied) {
+        derivation.appliedGuidance.push(`Existing-shell reuse: ${appliedShell.because}.`);
+      }
     }
   }
 
@@ -1330,9 +1519,11 @@ export function planScreen(rawIntent: ScreenIntent): ScreenPlan {
       ...(intent.primaryObject !== undefined ? { primaryObject: intent.primaryObject } : {}),
       ...(intent.product !== undefined ? { product: intent.product } : {}),
       ...(intent.artefact !== undefined ? { artefact: intent.artefact } : {}),
+      ...(intent.existingShell !== undefined ? { existingShell: intent.existingShell } : {}),
     },
     composition,
     template,
+    ...(shellReuse !== undefined ? { shellReuse } : {}),
     ...(surface !== null ? { surface: { type: surface, because: surfaceInference.because } } : {}),
     ...(artefact !== null ? { artefact: { type: String(intent.artefact), why: artefact.why } } : {}),
     profile: { product: intent.product ?? null, ruleCount: (intent.rules ?? []).length },

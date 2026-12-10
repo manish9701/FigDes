@@ -89,12 +89,12 @@
           "x": 240,
           "y": 0,
           "w": 1200,
-          "h": 102
+          "h": 186
         },
         "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
-          "height": 102
+          "height": 186
         },
         "grow": 0,
         "padding": {
@@ -221,9 +221,9 @@
         "order": 1,
         "bounds": {
           "x": 240,
-          "y": 134,
+          "y": 218,
           "w": 808,
-          "h": 440
+          "h": 390
         },
         "layoutMode": "free",
         "sizing": {
@@ -284,9 +284,9 @@
         "order": 2,
         "bounds": {
           "x": 1080,
-          "y": 134,
+          "y": 218,
           "w": 360,
-          "h": 440
+          "h": 390
         },
         "layoutMode": "flow-vertical",
         "sizing": {
@@ -309,7 +309,9 @@
           "priority": 2,
           "behavior": "keeps its declared size; collapses first when the viewport narrows"
         },
-        "contentHierarchy": [],
+        "contentHierarchy": [
+          "slot-fill-context-see-the-health-of-th"
+        ],
         "density": "medium",
         "relationships": [
           {
@@ -325,7 +327,9 @@
             "importance": "secondary"
           }
         ],
-        "primitives": [],
+        "primitives": [
+          "text"
+        ],
         "constraints": {
           "overflow": "forbid"
         },
@@ -342,9 +346,9 @@
         "order": 2,
         "bounds": {
           "x": 240,
-          "y": 606,
+          "y": 640,
           "w": 1200,
-          "h": 294
+          "h": 260
         },
         "layoutMode": "grid",
         "sizing": {
@@ -415,7 +419,7 @@
         "id": "slot-heading-title",
         "regionId": "header",
         "kind": "heading",
-        "label": "Incident Console",
+        "label": "See the health of the fleet and decide where to intervene",
         "primitive": "text",
         "value": null,
         "order": -10,
@@ -426,7 +430,7 @@
         "id": "slot-heading-description",
         "regionId": "header",
         "kind": "heading",
-        "label": "See the health of the fleet and decide where to intervene",
+        "label": "diagnose why a job failed",
         "primitive": "text",
         "value": null,
         "order": -9,
@@ -520,6 +524,17 @@
         "order": -20,
         "because": "Names the product at the top of the rail, where the user expects to find it.",
         "illustrative": false
+      },
+      {
+        "id": "slot-fill-context-see-the-health-of-th",
+        "kind": "detail",
+        "label": "See the health of the fleet and decide where to intervene",
+        "primitive": "text",
+        "value": null,
+        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
+        "illustrative": true,
+        "regionId": "context",
+        "order": 10000
       }
     ],
     "focal": {
@@ -555,10 +570,10 @@
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 1176320,
-      "coverage": 0.9076543209876543,
+      "coveredArea": 1177920,
+      "coverage": 0.9088888888888889,
       "largestEmptyBand": 0,
-      "focalShare": 0.274320987654321,
+      "focalShare": 0.24314814814814814,
       "notes": []
     }
   },
@@ -588,7 +603,7 @@
       "x": 240,
       "y": 0,
       "width": 1200,
-      "height": 102
+      "height": 186
     },
     {
       "type": "createFrame",
@@ -596,9 +611,9 @@
       "parent": "root",
       "name": "Subject",
       "x": 240,
-      "y": 134,
+      "y": 218,
       "width": 808,
-      "height": 440
+      "height": 390
     },
     {
       "type": "createFrame",
@@ -606,9 +621,9 @@
       "parent": "root",
       "name": "Context",
       "x": 1080,
-      "y": 134,
+      "y": 218,
       "width": 360,
-      "height": 440
+      "height": 390
     },
     {
       "type": "createFrame",
@@ -616,9 +631,9 @@
       "parent": "root",
       "name": "Support",
       "x": 240,
-      "y": 606,
+      "y": 640,
       "width": 1200,
-      "height": 294
+      "height": 260
     },
     {
       "type": "createText",
@@ -633,7 +648,7 @@
       "type": "createText",
       "id": "slot-heading-title",
       "parent": "header",
-      "name": "Incident Console",
+      "name": "See the health of the fleet and decide w",
       "x": 24,
       "y": 24,
       "width": 373
@@ -642,7 +657,7 @@
       "type": "createText",
       "id": "slot-heading-description",
       "parent": "header",
-      "name": "See the health of the fleet and decide w",
+      "name": "diagnose why a job failed",
       "x": 413.33000000000004,
       "y": 24,
       "width": 373
@@ -670,6 +685,15 @@
       "name": "node topology",
       "x": 32,
       "y": 32
+    },
+    {
+      "type": "createText",
+      "id": "slot-fill-context-see-the-health-of-th",
+      "parent": "context",
+      "name": "See the health of the fleet and decide w",
+      "x": 0,
+      "y": 0,
+      "width": 360
     },
     {
       "type": "createText",
@@ -764,7 +788,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 91%, largest empty band 0%, focal share 27%.",
+      "detail": "coverage 91%, largest empty band 0%, focal share 24%.",
       "nodeIds": []
     },
     {
@@ -793,6 +817,20 @@
       "question": "Do the regions fill the space they were given?",
       "status": "pass",
       "detail": "Every region with content fills the space it was given.",
+      "nodeIds": []
+    },
+    {
+      "id": "regions-nonempty",
+      "question": "Does every built region carry real content?",
+      "status": "pass",
+      "detail": "Every one of the 5 planned region(s) carries content.",
+      "nodeIds": []
+    },
+    {
+      "id": "no-placeholder-copy",
+      "question": "Is any on-screen copy placeholder text?",
+      "status": "pass",
+      "detail": "No placeholder copy on the screen.",
       "nodeIds": []
     },
     {

@@ -36,6 +36,7 @@ import type { CompositionDescriptor } from "../design/skills/composition";
 import type { Composition } from "../runtime/layout";
 import type { VisualIntent } from "../../../shared/ir";
 import type { ContentSlot, CompositionPlan, NormalizedBrief, RegionSpec } from "./contracts";
+import { normalizeCopyText } from "./contracts";
 import { decideDisclosure } from "./disclosure";
 
 /** Grid unit used when the brief does not name one. */
@@ -1092,9 +1093,36 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
   // The *weight* is what decides what moves when the band is too small. The
   // name and the primary action are the screen's job, so they are the last
   // things to be moved; the description is supporting copy, so it goes first.
+  // The headline slot carries the task, not the frame name: a title that is
+  // only the screen name is placeholder behaviour (the canvas already names
+  // the frame). The headline is the purpose, falling back to the primary
+  // decision; the other of the two, when it says something different, rides
+  // as the description underneath it. A candidate whose longest word cannot
+  // fit the title slot at display size (390px viewports give it ~160px) is
+  // skipped for the next candidate — an unbreakable run at 32px clips.
+  const fitsHeadline = (candidate: string): boolean => {
+    const slotWidth = Math.max(80, brief.viewport.width * 0.42);
+    const longest = candidate.split(/\s+/).reduce((m, w) => Math.max(m, w.length), 0);
+    return longest * 18 <= slotWidth;
+  };
+  const headlineText =
+    [brief.purpose, brief.primaryDecision, brief.screen]
+      .map((c) => (typeof c === "string" ? c.trim() : ""))
+      .find((c) => c.length > 0 && fitsHeadline(c)) ??
+    brief.screen;
+  const sublineText =
+    brief.primaryDecision?.trim() && normalizeCopyText(brief.primaryDecision) !== normalizeCopyText(headlineText)
+      ? brief.primaryDecision
+      : brief.purpose?.trim() && normalizeCopyText(brief.purpose) !== normalizeCopyText(headlineText)
+        ? brief.purpose
+        : null;
   if (headerRegion !== undefined) {
-    add(headerRegion.id, { text: brief.screen, kind: "heading", primitive: "text", required: true, weight: 0 });
-    add(headerRegion.id, { text: brief.purpose, kind: "heading", primitive: "text", required: true, weight: 3 });
+    if (headlineText.trim().length > 0) {
+      add(headerRegion.id, { text: headlineText, kind: "heading", primitive: "text", required: true, weight: 0 });
+    }
+    if (sublineText !== null) {
+      add(headerRegion.id, { text: sublineText, kind: "heading", primitive: "text", required: true, weight: 3 });
+    }
     if (brief.primaryAction !== null) {
       add(headerRegion.id, { text: brief.primaryAction, kind: "action", primitive: "button", required: true, weight: 0 });
     }
@@ -1246,9 +1274,9 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
       slots.push({
         id:
           entry.kind === "heading"
-            ? entry.text === brief.screen
+            ? entry.text === headlineText
               ? "slot-heading-title"
-              : entry.text === brief.purpose
+              : sublineText !== null && entry.text === sublineText
                 ? "slot-heading-description"
                 : `slot-heading-${slug(entry.text)}`
             : entry.kind === "action"
@@ -1342,6 +1370,165 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
         illustrative: false,
         states: brief.states,
       });
+    }
+  }
+
+  /* --- structural fill: no planned region is left empty --------------------- */
+
+  // Classification sends each information item to the region that prefers its
+  // kind, and the fit pass can move items away again for room — so a region
+  // the planner promised can still reach the build with nothing in it, and
+  // the build would emit it as an empty frame (the empty-shell defect). Fill
+  // each such region here, with content derived from the brief fields the
+  // classification did not use — in an order appropriate to the role:
+  //
+  //   - header/status-rail: the purpose/primary-decision headline, or the
+  //     primary action as a button;
+  //   - footer: the primary action (or the first secondary action) as a button;
+  //   - navigation: the product identity;
+  //   - supporting regions: the declared states as a status pill, then
+  //     optional information and stated values the first pass did not place,
+  //     then the purpose.
+  //
+  // Filler primitives always emit (text, button, statusPill, or a metric
+  // carrying a stated value), so the plan-side content fit downstream keeps
+  // the region instead of dropping it as an empty frame.
+  const usedSlotIds = new Set(slots.map((s) => s.id));
+  let fillOrder = 10000;
+  const nextFillSlotId = (regionId: string, suffix: string): string => {
+    const base = `slot-fill-${slug(regionId)}-${suffix}`;
+    let id = base;
+    let n = 2;
+    while (usedSlotIds.has(id)) id = `${base}-${n++}`;
+    usedSlotIds.add(id);
+    return id;
+  };
+  const slottedLabels = (): Set<string> => new Set(slots.map((s) => normalizeCopyText(s.label)));
+  const pushFillSlot = (region: RegionSpec, slot: Omit<ContentSlot, "regionId" | "order"> & { order?: number }): void => {
+    slots.push({ ...slot, regionId: region.id, order: slot.order ?? fillOrder++ });
+  };
+  const fillTextSlot = (region: RegionSpec, label: string | null | undefined, kind: ContentSlot["kind"], because: string, order?: number): boolean => {
+    const text = label?.trim() ?? "";
+    if (text.length === 0) return false;
+    pushFillSlot(region, {
+      id: nextFillSlotId(region.id, slug(text).slice(0, 20) || "text"),
+      kind,
+      label: text,
+      primitive: "text",
+      value: null,
+      because,
+      illustrative: true,
+      ...(order !== undefined ? { order } : {}),
+    });
+    return true;
+  };
+  const fillActionSlot = (region: RegionSpec, label: string | null | undefined, because: string, allowPlaced: boolean): boolean => {
+    const text = label?.trim() ?? "";
+    if (text.length === 0) return false;
+    if (!allowPlaced && slots.some((s) => s.kind === "action" && normalizeCopyText(s.label) === normalizeCopyText(text))) return false;
+    pushFillSlot(region, {
+      id: nextFillSlotId(region.id, "action"),
+      kind: "action",
+      label: text,
+      primitive: "button",
+      value: null,
+      because,
+      illustrative: false,
+    });
+    return true;
+  };
+  const fillStatesSlot = (region: RegionSpec): boolean => {
+    if (brief.states.length === 0) return false;
+    if (slots.some((s) => s.states !== undefined)) return false;
+    pushFillSlot(region, {
+      id: nextFillSlotId(region.id, "states"),
+      kind: "detail",
+      label: brief.states[0]!,
+      primitive: "statusPill",
+      value: null,
+      because: `Structural fill: the states this region has to express (${brief.states.join(", ")}), stated in the brief and not yet placed anywhere.`,
+      illustrative: false,
+      states: [...brief.states],
+    });
+    return true;
+  };
+  const fillUnusedOptionalSlot = (region: RegionSpec): boolean => {
+    const placed = slottedLabels();
+    const item = brief.optionalInformation.find((t) => !placed.has(normalizeCopyText(t)));
+    if (item === undefined) return false;
+    const value = brief.values[item] ?? null;
+    const kind = classifyInfoItem(item);
+    // A value-less readout of a valueless primitive would be omitted by the
+    // builder's policy and leave the region empty again; text always emits.
+    const primitive = value !== null ? primitiveFor(kind, item, region.composition, false) : "text";
+    pushFillSlot(region, {
+      id: nextFillSlotId(region.id, slug(item).slice(0, 20) || "info"),
+      kind,
+      label: item,
+      primitive,
+      value,
+      because: `Structural fill: supporting information '${item}' from the brief, placed here because region '${region.id}' would otherwise be empty.`,
+      illustrative: value === null,
+    });
+    return true;
+  };
+  const fillValuesSlot = (region: RegionSpec): boolean => {
+    const placed = slottedLabels();
+    const entry = Object.entries(brief.values).find(([key]) => !placed.has(normalizeCopyText(key)));
+    if (entry === undefined) return false;
+    pushFillSlot(region, {
+      id: nextFillSlotId(region.id, slug(entry[0]).slice(0, 20) || "value"),
+      kind: "attribute",
+      label: entry[0],
+      primitive: "text",
+      value: entry[1],
+      because: `Structural fill: the stated value for '${entry[0]}' from the brief, placed here because region '${region.id}' would otherwise be empty.`,
+      illustrative: false,
+    });
+    return true;
+  };
+
+  const fillPurpose = brief.purpose?.trim() ? brief.purpose : brief.primaryDecision;
+  for (const region of regions) {
+    if (slots.some((s) => s.regionId === region.id)) continue;
+    let filled = false;
+    if (region.role === "header") {
+      filled =
+        fillTextSlot(region, headlineText, "heading", "Structural fill: the screen's headline — its task in the user's words — because the identity band would otherwise be empty.", -15) ||
+        fillActionSlot(region, brief.primaryAction, `Structural fill: the action the screen exists for ('${brief.primaryAction ?? ""}'), because the identity band would otherwise be empty.`, false) ||
+        fillTextSlot(region, fillPurpose, "detail", "Structural fill: the screen's purpose from the brief, because the identity band would otherwise be empty.");
+    } else if (region.role === "status-rail") {
+      filled =
+        fillStatesSlot(region) ||
+        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because the status rail would otherwise be empty.") ||
+        fillActionSlot(region, brief.primaryAction, `Structural fill: the action the screen exists for ('${brief.primaryAction ?? ""}'), because the status rail would otherwise be empty.`, false) ||
+        fillUnusedOptionalSlot(region);
+    } else if (region.role === "footer") {
+      filled =
+        fillActionSlot(region, brief.primaryAction ?? brief.secondaryActions[0], `Structural fill: the action this region exists to offer ('${brief.primaryAction ?? brief.secondaryActions[0] ?? ""}'), because the footer would otherwise be empty.`, true) ||
+        fillTextSlot(region, fillPurpose, "detail", "Structural fill: the screen's purpose from the brief, because the footer would otherwise be empty.") ||
+        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because the footer would otherwise be empty.");
+    } else if (region.role === "navigation") {
+      filled =
+        fillTextSlot(region, brief.product, "detail", "Structural fill: the product identity at the top of the rail, because the navigation region would otherwise be empty.") ||
+        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because the navigation region would otherwise be empty.") ||
+        fillUnusedOptionalSlot(region);
+    } else {
+      filled =
+        fillStatesSlot(region) ||
+        fillUnusedOptionalSlot(region) ||
+        fillValuesSlot(region) ||
+        fillTextSlot(region, fillPurpose, "detail", "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.") ||
+        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because this region would otherwise be empty.") ||
+        fillTextSlot(region, brief.product, "detail", "Structural fill: the product this screen belongs to, because this region would otherwise be empty.") ||
+        fillActionSlot(region, brief.primaryAction, `Structural fill: the action the screen exists for ('${brief.primaryAction ?? ""}'), because this region would otherwise be empty.`, false);
+    }
+    if (!filled) {
+      const combined =
+        headlineText.trim().length > 0 && normalizeCopyText(brief.screen) !== normalizeCopyText(headlineText)
+          ? `${brief.screen} — ${headlineText}`
+          : fillPurpose || headlineText || brief.screen;
+      fillTextSlot(region, combined, "detail", "Structural fill: the screen and its task from the brief, because this region would otherwise be empty.");
     }
   }
 

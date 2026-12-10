@@ -80,12 +80,12 @@
           "x": 0,
           "y": 0,
           "w": 390,
-          "h": 97
+          "h": 186
         },
         "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
-          "height": 97
+          "height": 186
         },
         "grow": 0,
         "padding": {
@@ -149,9 +149,9 @@
         "order": 0,
         "bounds": {
           "x": 0,
-          "y": 129,
+          "y": 218,
           "w": 208,
-          "h": 109
+          "h": 94
         },
         "layoutMode": "flow-vertical",
         "sizing": {
@@ -211,9 +211,9 @@
         "order": 1,
         "bounds": {
           "x": 0,
-          "y": 270,
+          "y": 344,
           "w": 390,
-          "h": 326
+          "h": 281
         },
         "layoutMode": "free",
         "sizing": {
@@ -275,9 +275,9 @@
         "order": 2,
         "bounds": {
           "x": 0,
-          "y": 628,
+          "y": 657,
           "w": 360,
-          "h": 217
+          "h": 187
         },
         "layoutMode": "flow-vertical",
         "sizing": {
@@ -336,7 +336,7 @@
         "id": "slot-heading-title",
         "regionId": "header",
         "kind": "heading",
-        "label": "Placement",
+        "label": "place a model on a cluster",
         "primitive": "text",
         "value": null,
         "order": -10,
@@ -427,10 +427,10 @@
     ],
     "usage": {
       "canvasArea": 329160,
-      "coveredArea": 265762,
-      "coverage": 0.8073945801433953,
+      "coveredArea": 269002,
+      "coverage": 0.8172378174747843,
       "largestEmptyBand": 0.037914691943127965,
-      "focalShare": 0.3862559241706161,
+      "focalShare": 0.33293838862559244,
       "notes": []
     }
   },
@@ -450,7 +450,7 @@
       "x": 0,
       "y": 0,
       "width": 390,
-      "height": 97
+      "height": 186
     },
     {
       "type": "createFrame",
@@ -458,9 +458,9 @@
       "parent": "root",
       "name": "Nav",
       "x": 0,
-      "y": 129,
+      "y": 218,
       "width": 208,
-      "height": 108
+      "height": 94
     },
     {
       "type": "createFrame",
@@ -468,9 +468,9 @@
       "parent": "root",
       "name": "Subject",
       "x": 0,
-      "y": 269,
+      "y": 344,
       "width": 390,
-      "height": 326
+      "height": 281
     },
     {
       "type": "createFrame",
@@ -478,15 +478,15 @@
       "parent": "root",
       "name": "Context",
       "x": 0,
-      "y": 627,
+      "y": 657,
       "width": 360,
-      "height": 217
+      "height": 187
     },
     {
       "type": "createText",
       "id": "slot-heading-title",
       "parent": "header",
-      "name": "Placement",
+      "name": "place a model on a cluster",
       "x": 24,
       "y": 24,
       "width": 163
@@ -593,7 +593,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 81%, largest empty band 4%, focal share 39%.",
+      "detail": "coverage 82%, largest empty band 4%, focal share 33%.",
       "nodeIds": []
     },
     {
@@ -622,6 +622,20 @@
       "question": "Do the regions fill the space they were given?",
       "status": "pass",
       "detail": "Every region with content fills the space it was given.",
+      "nodeIds": []
+    },
+    {
+      "id": "regions-nonempty",
+      "question": "Does every built region carry real content?",
+      "status": "pass",
+      "detail": "Every one of the 4 planned region(s) carries content.",
+      "nodeIds": []
+    },
+    {
+      "id": "no-placeholder-copy",
+      "question": "Is any on-screen copy placeholder text?",
+      "status": "pass",
+      "detail": "No placeholder copy on the screen.",
       "nodeIds": []
     },
     {

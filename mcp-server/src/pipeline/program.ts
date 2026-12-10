@@ -31,9 +31,44 @@
  * the caller asked for a clean concept and the report carries the truth.
  */
 import type { CompositionPlan, ContentSlot, NormalizedBrief, RegionSpec } from "./contracts";
+import { isPlaceholderCopy, isScreenNameAlone, normalizeCopyText } from "./contracts";
 import { decideDisclosure } from "./disclosure";
 import { deriveCompositionContract, type CompositionContract } from "../runtime/handoff";
 import type { VisualIntent } from "../../../shared/ir";
+
+/**
+ * The file's design system, as discovered by `design_pipeline` from
+ * `extract_design_system` (scope "page") before the program is built.
+ *
+ * Only fields actually discovered are carried — an absent field is "the file
+ * gave no evidence", never a guess. The runtime compiler consumes this
+ * top-level program field; the pipeline also threads the families onto the
+ * text primitives it creates directly (see `familyForRole`).
+ */
+export interface DiscoveredDesignSystem {
+  /** The most frequent text family in the file. */
+  bodyFamily?: string;
+  /** The serif/display family if the file has one, else the body family. */
+  displayFamily?: string;
+  /** The dominant dark/action fill (named primary/action variable or dominant dark fill). */
+  primaryColor?: string;
+  /** The dominant text colour, when a text/foreground/ink variable names it. */
+  textColor?: string;
+}
+
+/** The family a text role should carry when the file's system was discovered. Code keeps its mono face. */
+function familyForRole(role: string, designSystem: DiscoveredDesignSystem | undefined): string | undefined {
+  if (designSystem === undefined || role === "code") return undefined;
+  if (role === "title" || role === "subtitle") return designSystem.displayFamily ?? designSystem.bodyFamily;
+  return designSystem.bodyFamily ?? designSystem.displayFamily;
+}
+
+/** The brief's headline copy: the purpose, falling back to the primary decision. */
+function briefHeadline(brief: NormalizedBrief): string {
+  const purpose = brief.purpose?.trim() ?? "";
+  if (purpose.length > 0) return purpose;
+  return brief.primaryDecision?.trim() ?? "";
+}
 
 /** A runtime program call. */
 export interface ProgramCall {
@@ -67,6 +102,13 @@ export interface BuiltProgram {
      * and the routes stay clear.
      */
     links?: Array<{ from: string; to: string; label?: string }>;
+    /**
+     * The file's discovered design system (families/colours only, and only
+     * the fields actually discovered). Carried top-level so the runtime
+     * compiler can bind button fills and component type to the file's own
+     * system instead of its defaults.
+     */
+    designSystem?: DiscoveredDesignSystem;
   };
   /** What the builder decided, and why. */
   notes: string[];
@@ -174,7 +216,12 @@ function isRequiredSlot(slot: ContentSlot): boolean {
  * - the emptiness itself is the state (a validation-gates slot with no value
  *   says "the gates have not run").
  */
-function valuelessInstrument(slot: ContentSlot, parent: string, notes: string[]): ProgramCall | null {
+function valuelessInstrument(
+  slot: ContentSlot,
+  parent: string,
+  notes: string[],
+  designSystem?: DiscoveredDesignSystem,
+): ProgramCall | null {
   const required = isRequiredSlot(slot);
   const emptinessIsState = EMPTINESS_IS_STATE.test(`${slot.label} ${slot.because}`);
   if (required || emptinessIsState) {
@@ -183,7 +230,8 @@ function valuelessInstrument(slot: ContentSlot, parent: string, notes: string[])
         ? `'${slot.id}' (${slot.label}) is required information with no value in the brief: the empty instrument was not emitted, and the information stays as a label-only text so the screen still names where the answer lands.`
         : `'${slot.id}' (${slot.label}) has no value and the emptiness itself is the state, so a label-only variant was emitted instead of the instrument — no dash reading as a value that does not exist.`,
     );
-    return { fn: "text", id: slot.id, parent, args: { text: slot.label, role: "body" } };
+    const family = familyForRole("body", designSystem);
+    return { fn: "text", id: slot.id, parent, args: { text: slot.label, role: "body", ...(family !== undefined ? { family } : {}) } };
   }
   notes.push(
     `'${slot.id}' (${slot.label}) is illustrative with no value: the empty instrument was omitted — a readout with no reading is noise. Supply a value in the brief to give it one.`,
@@ -227,8 +275,20 @@ export function applyMeasuredWidths(
 export function buildProgram(
   brief: NormalizedBrief,
   plan: CompositionPlan,
-  intelligence?: { intent: VisualIntent; notes: string[] },
+  intelligence?: { intent: VisualIntent; notes: string[]; designSystem?: DiscoveredDesignSystem },
+  designSystem?: DiscoveredDesignSystem,
 ): BuiltProgram {
+  // The discovered design system: an explicit argument wins, then one carried
+  // on the intelligence bundle. Absent (offline callers, an unreadable file)
+  // the program simply carries no `designSystem` field.
+  const discoveredDesignSystem: DiscoveredDesignSystem | undefined =
+    designSystem ?? intelligence?.designSystem;
+  const hasDesignSystem =
+    discoveredDesignSystem !== undefined &&
+    (discoveredDesignSystem.bodyFamily !== undefined ||
+      discoveredDesignSystem.displayFamily !== undefined ||
+      discoveredDesignSystem.primaryColor !== undefined ||
+      discoveredDesignSystem.textColor !== undefined);
   const notes: string[] = [];
   const slotsByRegion = new Map<string, ContentSlot[]>();
   for (const slot of plan.content) {
@@ -313,7 +373,7 @@ export function buildProgram(
     });
 
     for (const slot of slots) {
-      const call = slotCall(slot, region, inner, brief, notes);
+      const call = slotCall(slot, region, inner, brief, notes, discoveredDesignSystem);
       if (call !== null) content.push(call);
     }
   }
@@ -411,14 +471,185 @@ export function buildProgram(
   // repeating itself.
   const disclosure = decideDisclosure(brief, plan);
   if (disclosure.call !== null) {
+    const captionFamily = familyForRole("caption", discoveredDesignSystem);
     content.push({
       fn: "text",
       id: disclosure.call.id,
       parent: disclosure.call.parent,
-      args: { text: disclosure.call.text, role: "caption" },
+      args: { text: disclosure.call.text, role: "caption", ...(captionFamily !== undefined ? { family: captionFamily } : {}) },
     });
   }
   if (disclosure.note !== null) notes.push(disclosure.note);
+
+  /* --- placeholder copy is replaced with brief-derived copy ----------------- */
+
+  // A generic label ("Section", "Label", "Title"…) or the screen name standing
+  // alone where a headline belongs is placeholder behaviour: the slot carries
+  // no information the brief gave. Replace it with the brief's own copy — the
+  // primary action for a button, the purpose/primary decision elsewhere —
+  // and say so in the notes. What cannot be replaced (a brief with no task
+  // copy at all) is left for the verifier's placeholder gate to refuse.
+  const headline = briefHeadline(brief);
+  for (const call of content) {
+    if (call.fn === "connector") continue;
+    for (const key of ["text", "label", "title"] as const) {
+      const copy = call.args[key];
+      if (typeof copy !== "string" || copy.trim().length === 0) continue;
+      if (!isPlaceholderCopy(copy) && !isScreenNameAlone(copy, brief)) continue;
+      const replacement =
+        call.fn === "button"
+          ? brief.primaryAction ?? headline
+          : call.args["role"] === "title"
+            ? headline
+            : brief.purpose?.trim() || brief.primaryDecision?.trim() || headline;
+      if (replacement.length === 0 || replacement === copy) continue;
+      call.args[key] = replacement;
+      notes.push(
+        `Placeholder copy '${copy}' on '${call.id ?? call.fn}' was replaced with brief-derived copy ('${replacement}'): a planned slot never ships carrying template filler.`,
+      );
+    }
+  }
+
+  /* --- no region ships empty ---------------------------------------------- */
+
+  // The plan assigns content by kind, but a region can still end up with
+  // nothing: no item preferred it, everything it held was moved for room, or
+  // every slot it carried was omitted by the valueless-instrument policy. An
+  // empty frame is an unfinished screen, so each region that emitted nothing
+  // is filled here with structural content derived from the brief, in a form
+  // appropriate to its role: the header carries the purpose/primary decision
+  // (or the primary action), a footer carries the primary action as a button,
+  // supporting regions carry states, values and information the first pass
+  // did not place. The verifier's empty-region gate remains the backstop for
+  // a program that still reaches it empty.
+  const fillParented = new Map<string, number>();
+  for (const call of content) {
+    if (call.fn === "connector" || call.parent === undefined) continue;
+    fillParented.set(call.parent, (fillParented.get(call.parent) ?? 0) + 1);
+  }
+  const emittedTexts = new Set<string>();
+  for (const call of content) {
+    for (const key of ["text", "label", "title", "detail"]) {
+      const value = call.args[key];
+      if (typeof value === "string" && value.trim().length > 0) emittedTexts.add(normalizeCopyText(value));
+    }
+  }
+  const usedCallIds = new Set(content.map((c) => c.id).filter((id): id is string => typeof id === "string"));
+  const nextFillId = (regionId: string, suffix: string): string => {
+    const base = `slot-fill-${regionId.replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "region"}-${suffix}`;
+    let id = base;
+    let n = 2;
+    while (usedCallIds.has(id)) id = `${base}-${n++}`;
+    usedCallIds.add(id);
+    return id;
+  };
+  const pushFill = (call: ProgramCall): boolean => {
+    content.push(call);
+    for (const key of ["text", "label", "title", "detail"]) {
+      const value = call.args[key];
+      if (typeof value === "string" && value.trim().length > 0) emittedTexts.add(normalizeCopyText(value));
+    }
+    return true;
+  };
+  const fillTextCall = (region: RegionSpec, label: string, role: string, suffix: string): boolean => {
+    const text = label.trim();
+    if (text.length === 0) return false;
+    const family = familyForRole(role, discoveredDesignSystem);
+    return pushFill({ fn: "text", id: nextFillId(region.id, suffix), parent: region.id, args: { text, role, ...(family !== undefined ? { family } : {}) } });
+  };
+  const fillButtonCall = (region: RegionSpec, label: string | null | undefined, suffix: string): boolean => {
+    const text = label?.trim() ?? "";
+    if (text.length === 0) return false;
+    return pushFill({
+      fn: "button",
+      id: nextFillId(region.id, suffix),
+      parent: region.id,
+      args: { label: text, variant: text === brief.primaryAction ? "primary" : "secondary" },
+    });
+  };
+  const fillStatesCall = (region: RegionSpec): boolean => {
+    if (brief.states.length === 0) return false;
+    if (content.some((c) => Array.isArray(c.args["states"]))) return false;
+    return pushFill({
+      fn: "statusPill",
+      id: nextFillId(region.id, "states"),
+      parent: region.id,
+      args: { label: `States — ${brief.states.join(" · ")}`, states: [...brief.states] },
+    });
+  };
+  const fillUnusedInfoCall = (region: RegionSpec): boolean => {
+    const pool = [...brief.optionalInformation, ...plan.notPlaced.map((n) => n.label), ...brief.requiredInformation];
+    const item = pool.find((t) => !emittedTexts.has(normalizeCopyText(t)));
+    if (item === undefined) return false;
+    const value = brief.values[item] ?? null;
+    return fillTextCall(region, value !== null ? `${item} — ${value}` : item, "body", "info");
+  };
+  const fillValuesCall = (region: RegionSpec): boolean => {
+    const entry = Object.entries(brief.values).find(([key]) => !emittedTexts.has(normalizeCopyText(key)));
+    if (entry === undefined) return false;
+    return pushFill({ fn: "metric", id: nextFillId(region.id, "value"), parent: region.id, args: { label: entry[0], value: entry[1] } });
+  };
+
+  const purposeText = brief.purpose?.trim() || brief.primaryDecision?.trim() || "";
+  for (const region of plan.regions) {
+    if ((fillParented.get(region.id) ?? 0) > 0) continue;
+    let filled = false;
+    let how = "";
+    if (region.role === "header") {
+      filled =
+        fillTextCall(region, headline, "title", "headline") ||
+        fillButtonCall(region, brief.primaryAction, "action") ||
+        fillTextCall(region, purposeText, "subtitle", "purpose");
+      how = "the purpose/primary-decision headline, or the primary action";
+    } else if (region.role === "status-rail") {
+      filled =
+        fillStatesCall(region) ||
+        fillTextCall(region, headline, "subtitle", "headline") ||
+        fillButtonCall(region, brief.primaryAction, "action") ||
+        fillUnusedInfoCall(region);
+      how = "the declared states, or the headline text";
+    } else if (region.role === "footer") {
+      filled =
+        fillButtonCall(region, brief.primaryAction ?? brief.secondaryActions[0], "action") ||
+        fillTextCall(region, purposeText, "body", "purpose") ||
+        fillTextCall(region, headline, "body", "headline");
+      how = "the primary action as a button";
+    } else if (region.role === "navigation") {
+      filled =
+        fillTextCall(region, brief.product ?? "", "eyebrow", "product") ||
+        fillTextCall(region, headline, "body", "headline") ||
+        fillUnusedInfoCall(region);
+      how = "the product identity";
+    } else {
+      filled =
+        fillStatesCall(region) ||
+        fillUnusedInfoCall(region) ||
+        fillValuesCall(region) ||
+        fillTextCall(region, purposeText, "body", "purpose") ||
+        fillTextCall(region, headline, "body", "headline") ||
+        fillTextCall(region, brief.product ?? "", "body", "product") ||
+        fillButtonCall(region, brief.primaryAction, "action");
+      how = "brief-derived supporting content (states, values and information)";
+    }
+    if (!filled) {
+      const combined =
+        headline.length > 0 && normalizeCopyText(brief.screen) !== normalizeCopyText(headline)
+          ? `${brief.screen} — ${headline}`
+          : purposeText || headline || brief.screen;
+      filled = fillTextCall(region, combined, "body", "summary");
+      how = "the screen name with its purpose";
+    }
+    if (filled) {
+      fillParented.set(region.id, 1);
+      notes.push(`Region '${region.id}' would have been built empty, so it was filled with ${how} derived from the brief — a planned region never ships as an empty frame.`);
+    }
+  }
+
+  if (hasDesignSystem) {
+    notes.push(
+      `The file's design system was discovered before building and carried on the program as 'designSystem' (${Object.keys(discoveredDesignSystem as DiscoveredDesignSystem).join(", ")}); text primitives created here carry the discovered families.`,
+    );
+  }
 
   if (intelligence !== undefined && Object.keys(intelligence.intent).length > 0) {
     const fields = Object.keys(intelligence.intent).filter((k) => k !== "visualWeight");
@@ -465,6 +696,7 @@ export function buildProgram(
       }),
       visualIntent,
       ...(drawnLinks !== undefined && drawnLinks.length > 0 ? { links: drawnLinks } : {}),
+      ...(hasDesignSystem && discoveredDesignSystem !== undefined ? { designSystem: discoveredDesignSystem } : {}),
     },
     notes,
   };
@@ -498,11 +730,27 @@ function parseMemoryBudget(value: string | null): { used: number; total: number;
 }
 
 /** Turns one content slot into a runtime call. `notes` records the builder's honest decisions. */
-function slotCall(slot: ContentSlot, region: RegionSpec, inner: number, brief: NormalizedBrief, notes: string[]): ProgramCall | null {
+function slotCall(
+  slot: ContentSlot,
+  region: RegionSpec,
+  inner: number,
+  brief: NormalizedBrief,
+  notes: string[],
+  designSystem?: DiscoveredDesignSystem,
+): ProgramCall | null {
   const id = slot.id;
   const parent = region.id;
   switch (slot.primitive) {
-    case "text":
+    case "text": {
+      const role = textRole(slot);
+      // A title slot carrying the screen name alone (or generic filler) is
+      // placeholder behaviour: the headline carries the purpose or the
+      // primary decision instead. The screen name still names the frame.
+      const headlineFallback =
+        (role === "title" && (isScreenNameAlone(slot.label, brief) || isPlaceholderCopy(slot.label))) || slot.label.trim().length === 0
+          ? briefHeadline(brief)
+          : "";
+      const family = familyForRole(role, designSystem);
       return {
         fn: "text",
         id,
@@ -512,8 +760,9 @@ function slotCall(slot: ContentSlot, region: RegionSpec, inner: number, brief: N
           // brief supplied a demo value for the information, dropping it would
           // ship the label with no answer under it — the "—" symptom. The
           // value rides on the same content, separated by an em dash.
-          text: slot.value !== null ? `${slot.label} — ${slot.value}` : slot.label,
-          role: textRole(slot),
+          text: headlineFallback.length > 0 ? headlineFallback : slot.value !== null ? `${slot.label} — ${slot.value}` : slot.label,
+          role,
+          ...(family !== undefined ? { family } : {}),
           // The wrapping width is set from the resolved layout in a second
           // pass (see applyMeasuredWidths): the column a text lands in is not
           // the region's width, and guessing it makes the compiler's own
@@ -521,6 +770,7 @@ function slotCall(slot: ContentSlot, region: RegionSpec, inner: number, brief: N
           ...(isUnbreakable(slot.label) ? { truncate: true } : {}),
         },
       };
+    }
     case "button":
       return {
         fn: "button",
@@ -533,7 +783,7 @@ function slotCall(slot: ContentSlot, region: RegionSpec, inner: number, brief: N
       };
     case "metric":
       if (slot.value === null && slot.illustrative) {
-        return valuelessInstrument(slot, parent, notes);
+        return valuelessInstrument(slot, parent, notes, designSystem);
       }
       return {
         fn: "metric",
@@ -597,7 +847,7 @@ function slotCall(slot: ContentSlot, region: RegionSpec, inner: number, brief: N
       const parts = value.split("·").map((s) => s.trim()).filter(Boolean);
       const fits = /\bfits\b/i.test(value) && !/does not fit|doesn'?t fit|no fit/i.test(value);
       if (value === "") {
-        if (slot.illustrative) return valuelessInstrument(slot, parent, notes);
+        if (slot.illustrative) return valuelessInstrument(slot, parent, notes, designSystem);
         return { fn: "metric", id, parent, args: { label: slot.label, value: NO_VALUE, valueStyle: "technical" } };
       }
       return {
@@ -615,7 +865,7 @@ function slotCall(slot: ContentSlot, region: RegionSpec, inner: number, brief: N
       // are honest. Anything unparseable falls back to the labelled metric.
       const budget = parseMemoryBudget(slot.value);
       if (budget === null) {
-        if (slot.value === null && slot.illustrative) return valuelessInstrument(slot, parent, notes);
+        if (slot.value === null && slot.illustrative) return valuelessInstrument(slot, parent, notes, designSystem);
         return { fn: "metric", id, parent, args: { label: slot.label, value: slot.value ?? NO_VALUE, ...(slot.value === null ? { valueStyle: "technical" } : {}) } };
       }
       return {
@@ -637,7 +887,7 @@ function slotCall(slot: ContentSlot, region: RegionSpec, inner: number, brief: N
       // A value-less event is instrumentation with no reading, same as a
       // value-less metric: the same policy applies (issue #25 Phase B).
       if (slot.value === null && slot.illustrative) {
-        return valuelessInstrument(slot, parent, notes);
+        return valuelessInstrument(slot, parent, notes, designSystem);
       }
       return {
         fn: "timelineEvent",

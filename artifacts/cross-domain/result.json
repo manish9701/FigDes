@@ -1,7 +1,7 @@
 {
   "tool": "cross-domain-benchmark",
   "version": 3,
-  "generatedAt": "2026-12-09T17:31:13.973Z",
+  "generatedAt": "2026-12-10T05:34:00.525Z",
   "fixturesRun": 11,
   "counts": {
     "pass": 11,

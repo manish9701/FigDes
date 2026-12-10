@@ -19,6 +19,7 @@
  */
 import type { MetricsReport } from "../../../shared/protocol";
 import type { CompositionPlan, NormalizedBrief, PipelineCheck, PipelineFinding } from "./contracts";
+import { isPlaceholderCopy, isScreenNameAlone, normalizeCopyText } from "./contracts";
 
 /** What the compiler produced, as far as verification cares. */
 export interface CompiledProgram {
@@ -466,6 +467,111 @@ export function verifyPlan(
     });
   }
 
+  /* --- 11b. every built region carries content, and none of it is placeholder -- */
+
+  /**
+   * The empty-shell defect: a build can compile, apply and pass every
+   * geometry check while one or more planned regions hold nothing at all —
+   * the frame exists, the screen reads as unfinished, and the regions-filled
+   * check above used to skip exactly those regions (`children.length === 0`
+   * continued past them). A connector parented to a region is a drawn
+   * relationship, not content, so it does not count.
+   */
+  const contentByRegion = new Map<string, Set<string>>();
+  const countContent = (regionId: string, contentId: string): void => {
+    const set = contentByRegion.get(regionId) ?? new Set<string>();
+    set.add(contentId);
+    contentByRegion.set(regionId, set);
+  };
+  const kindOf = new Map(compiled.ir.content.map((c) => [c.id, c.kind]));
+  for (const c of compiled.ir.content) {
+    if (c.kind === "connector") continue;
+    if (c.parent !== undefined) countContent(c.parent, c.id);
+  }
+  for (const r of compiled.ir.regions) {
+    for (const childId of r.children) {
+      if (kindOf.get(childId) === "connector") continue;
+      countContent(r.id, childId);
+    }
+  }
+  const emptyRegions = plan.regions.filter((r) => builtIds.has(r.id) && (contentByRegion.get(r.id)?.size ?? 0) === 0);
+  checks.push({
+    id: "regions-nonempty",
+    question: "Does every built region carry real content?",
+    status: emptyRegions.length === 0 ? "pass" : "fail",
+    detail:
+      emptyRegions.length === 0
+        ? `Every one of the ${plan.regions.length} planned region(s) carries content.`
+        : `Built empty: ${emptyRegions.map((r) => r.id).join(", ")}.`,
+    nodeIds: emptyRegions.map((r) => r.id),
+  });
+  for (const [i, r] of emptyRegions.entries()) {
+    findings.push({
+      id: findingId("region-empty", i),
+      stage: "structure",
+      severity: "critical",
+      confidence: 1,
+      nodeIds: [r.id],
+      summary: `Region '${r.id}' was built empty.`,
+      why: "A planned region with no content is an empty frame on the screen: the composition promises a band of information and delivers a hole. An empty shell must never pass review, however clean its geometry is.",
+      evidence: { kind: "geometry", detail: `region ${r.id} has no content parented to it in the compiled program` },
+      fix: `Fill '${r.id}' with content derived from the brief — the purpose/primary decision in a header, the primary action as a button in an action/footer region, states, stated values or optional information in supporting regions — or remove the region from the plan.`,
+      automatable: true,
+    });
+  }
+
+  /**
+   * Placeholder copy: generic template words ("Section", "Label", "Title",
+   * "Body", "Text", lorem/TODO) and the screen name standing alone where a
+   * headline belongs. Scoped to the pipeline's own copy — the program labels
+   * it was asked to place on the screen, and its own slot text operations —
+   * not to component-internal default text the compiler owns.
+   */
+  const placeholderHits: Array<{ text: string; nodeIds: string[] }> = [];
+  const seenPlaceholders = new Set<string>();
+  const considerCopy = (raw: unknown, nodeIds: string[]): void => {
+    if (typeof raw !== "string" || raw.trim().length === 0) return;
+    if (!isPlaceholderCopy(raw) && !isScreenNameAlone(raw, brief)) return;
+    const key = normalizeCopyText(raw);
+    if (seenPlaceholders.has(key)) return;
+    seenPlaceholders.add(key);
+    placeholderHits.push({ text: raw, nodeIds });
+  };
+  for (const label of programLabels) considerCopy(label, []);
+  for (const op of ops) {
+    const opId = op["id"];
+    if (op["type"] !== "createText" || typeof opId !== "string" || !opId.startsWith("slot-")) continue;
+    considerCopy(op["content"], [opId]);
+  }
+  for (const c of compiled.ir.content) {
+    if (c.kind !== "text" || !c.id.startsWith("slot-")) continue;
+    considerCopy(c.text, [c.id]);
+  }
+  checks.push({
+    id: "no-placeholder-copy",
+    question: "Is any on-screen copy placeholder text?",
+    status: placeholderHits.length === 0 ? "pass" : "fail",
+    detail:
+      placeholderHits.length === 0
+        ? "No placeholder copy on the screen."
+        : `Placeholder copy: ${placeholderHits.map((h) => `'${h.text}'`).join(", ")}.`,
+    nodeIds: placeholderHits.flatMap((h) => h.nodeIds),
+  });
+  for (const [i, hit] of placeholderHits.entries()) {
+    findings.push({
+      id: findingId("placeholder-copy", i),
+      stage: "structure",
+      severity: "high",
+      confidence: 0.95,
+      nodeIds: hit.nodeIds,
+      summary: `Placeholder copy '${hit.text}' is on the screen.`,
+      why: "Template filler and a bare screen name where a headline belongs carry none of the brief's information. A screen whose headline is placeholder copy has not been filled, however valid its geometry is.",
+      evidence: { kind: "brief", detail: `placeholder copy: ${hit.text}` },
+      fix: `Replace '${hit.text}' with copy derived from the brief — the purpose or primary decision for a headline, the primary action for a button, stated values/states/information elsewhere.`,
+      automatable: true,
+    });
+  }
+
   /* --- 12. the guard's verdict is carried, not swallowed ------------------ */
 
   if (compiled.productGuard !== undefined) {
@@ -646,6 +752,98 @@ export function verifyLive(
         evidence: { kind: "rule", detail: `missing live region: ${r.id}` },
         fix: "Rebuild the missing region, or correct the plan.",
         automatable: true,
+      });
+    }
+  }
+
+  /**
+   * The live half of the empty-shell gate: a planned region that exists in
+   * the file as a frame with nothing under it, and placeholder copy that
+   * reached the canvas, are failures — a built screen carrying either can
+   * never report verified. The root frame itself is exempt: a planned region
+   * whose name matches the root (unit-shaped evidence conflates the two) is
+   * the whole screen, and its emptiness is already judged by the
+   * no-nodes/render checks above.
+   */
+  if (metrics !== null) {
+    const childrenByParent = new Map<string, string[]>();
+    for (const n of metrics.nodes) {
+      if (n.parentId === null || n.parentId === undefined) continue;
+      const list = childrenByParent.get(n.parentId) ?? [];
+      list.push(n.id);
+      childrenByParent.set(n.parentId, list);
+    }
+    const descendantCount = (id: string): number => {
+      const seen = new Set<string>([id]);
+      const stack = [...(childrenByParent.get(id) ?? [])];
+      let count = 0;
+      while (stack.length > 0) {
+        const next = stack.pop()!;
+        if (seen.has(next)) continue;
+        seen.add(next);
+        count++;
+        stack.push(...(childrenByParent.get(next) ?? []));
+      }
+      return count;
+    };
+    const rootNodeId = metrics.nodes[0]?.id;
+    const liveEmptyRegions: string[] = [];
+    for (const region of plan.regions) {
+      const node = metrics.nodes.find((n) => n.name.toLowerCase() === humanize(region.id).toLowerCase());
+      if (node === undefined || node.id === rootNodeId) continue;
+      if (descendantCount(node.id) === 0) liveEmptyRegions.push(region.id);
+    }
+    checks.push({
+      id: "live-regions-nonempty",
+      question: "Does every region in the file carry content?",
+      status: liveEmptyRegions.length === 0 ? "pass" : "fail",
+      detail:
+        liveEmptyRegions.length === 0
+          ? "Every planned region found in the file has content under it."
+          : `Empty in the file: ${liveEmptyRegions.join(", ")}.`,
+      nodeIds: liveEmptyRegions,
+    });
+    for (const [i, regionId] of liveEmptyRegions.entries()) {
+      findings.push({
+        id: findingId("region-empty-live", i),
+        stage: "live",
+        severity: "critical",
+        confidence: 0.95,
+        nodeIds: [regionId],
+        summary: `Region '${regionId}' is an empty frame in the file.`,
+        why: "The built screen contains the region's frame and nothing the brief put in it. A screen with an empty region is an unfinished shell, and it cannot be reported verified.",
+        evidence: { kind: "rule", detail: `live region ${regionId} has no descendants in the collected metrics` },
+        fix: `Fill '${regionId}' with the content the plan promised, or remove the region and rebuild.`,
+        automatable: false,
+      });
+    }
+
+    const livePlaceholders = metrics.nodes.filter((n) => {
+      const content = n.type === "TEXT" ? n.text?.content : undefined;
+      return content !== undefined && isPlaceholderCopy(content);
+    });
+    checks.push({
+      id: "live-no-placeholder-copy",
+      question: "Is any live text placeholder copy?",
+      status: livePlaceholders.length === 0 ? "pass" : "fail",
+      detail:
+        livePlaceholders.length === 0
+          ? "No placeholder copy in the built screen's text."
+          : `Placeholder copy in the file: ${livePlaceholders.map((n) => `'${n.text?.content}' (${n.id})`).join(", ")}.`,
+      nodeIds: livePlaceholders.map((n) => n.id),
+    });
+    for (const [i, n] of livePlaceholders.entries()) {
+      findings.push({
+        id: findingId("placeholder-copy-live", i),
+        stage: "live",
+        severity: "high",
+        confidence: 0.95,
+        nodeIds: [n.id],
+        summary: `Placeholder copy '${n.text?.content}' is on the built screen.`,
+        why: "Template filler reached the canvas, so part of the screen carries no information from the brief. A screen with placeholder copy cannot be reported verified.",
+        evidence: { kind: "rule", detail: `text node ${n.id}: ${n.text?.content}` },
+        fix: "Replace the placeholder text with copy derived from the brief (purpose/primary decision, primary action, stated values or states).",
+        automatable: false,
       });
     }
   }

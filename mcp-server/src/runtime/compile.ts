@@ -12,6 +12,7 @@
 import { OperationSchema, isDefaultLayerName, parseColor, type Operation } from "../../../shared/protocol";
 import type { CompileResult, ContentSpec, ConnectorRoute, DesignIR, ResolvedBox, ResolvedRegion } from "../../../shared/ir";
 import { canvasSize } from "../../../shared/ir";
+import { evaluateTextContrast, parseHex } from "../../../shared/contrast";
 import { normalizePath, normalizeVectorPath } from "../../../shared/path";
 import { solveConstraints, expectedRelationBox, type PlacedBox } from "./constraints";
 import { checkIdentity } from "./identity";
@@ -103,6 +104,16 @@ export interface StyleLook {
   panelPaddingScale: number;
   bodyWeight: number;
   rootFill?: string;
+  /**
+   * Design-system overrides (`DesignIR.designSystem`), copied onto the look
+   * by `compileIR` so every emitter that already receives the look can
+   * consume them. Absent = the emitter's hardcoded default stands, which is
+   * what makes "no designSystem field" byte-identical to today.
+   */
+  bodyFamily?: string;
+  displayFamily?: string;
+  primaryColor?: string;
+  textColor?: string;
 }
 
 const DEFAULT_LOOK: StyleLook = {
@@ -262,6 +273,16 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
    */
   const intent = ir.visualIntent;
   const look = styleLook(ir.visualIntent?.style);
+  // Design-system overrides: the file's stated families/colours replace the
+  // compiler's hardcoded fallbacks (Inter, #242521) at the sites that consult
+  // the look. Explicit program values always win at those sites — each one
+  // checks the stated value first — and with no block present these fields
+  // stay undefined and every default below is exactly today's.
+  const designSystem = ir.designSystem;
+  if (designSystem?.bodyFamily !== undefined) look.bodyFamily = designSystem.bodyFamily;
+  if (designSystem?.displayFamily !== undefined) look.displayFamily = designSystem.displayFamily;
+  if (designSystem?.primaryColor !== undefined) look.primaryColor = designSystem.primaryColor;
+  if (designSystem?.textColor !== undefined) look.textColor = designSystem.textColor;
   const rhythmScale = intent?.rhythm === "generous" ? 1.25 : intent?.rhythm === "tight" ? 0.75 : 1;
   const titleScale =
     intent?.contrast === "bold" ? 1.15 : intent?.contrast === "muted" ? 0.9 : 1;
@@ -862,6 +883,21 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
     connectorRoutes = emitConnectors(ir, boxes, operations, violations, typeScale, deck);
   }
 
+  /* ------------------------------------------------- text contrast --- */
+
+  // Contrast is measured on the operations as they would be created —
+  // foreground fill against the surface the text's parent chain actually
+  // paints — and BEFORE the token passes below rewrite hex literals into
+  // variable bindings (after which the values are no longer readable here).
+  // Pairs that cannot be resolved to hex on both sides are skipped, never
+  // failed: an unmeasurable pair is absence of evidence, not a defect.
+  checkTextContrast(
+    ir,
+    operations,
+    violations,
+    canvas.fill !== undefined ? resolveToken(canvas.fill) : look.rootFill,
+  );
+
   /* ------------------------------------------------------ token refs --- */
 
   // A fill or stroke that is not a colour literal is a variable reference
@@ -939,6 +975,14 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
     // content and the region have already drifted apart. A region that allows
     // overflow reports it as "containment-allowed" instead, which is advisory.
     "containment",
+    // A resolved box past the CANVAS edge is the dry-run trust defect: the
+    // operations would draw it off-page, so a dry run reporting success must
+    // never describe it. Unlike `containment-allowed`, no region declaration
+    // excuses leaving the canvas — that is what makes it blocking.
+    // (`text-contrast` is deliberately NOT here: like `typography`, an AA
+    // failure is a named violation that colours the status, not a statement
+    // that the geometry is wrong, so it does not by itself gate dispatch.)
+    "overflow",
     // Product guardrails are declared as constraints, so violating one is the
     // program contradicting itself. Blocking here is what makes X08 agree with
     // the documented severity.
@@ -2051,13 +2095,31 @@ function emitText(
       x: box.x,
       y: box.y,
       content: spec.text,
-      family: spec.family ?? scale.family ?? "Inter",
+      // Explicit family wins; otherwise the design system's family replaces
+      // the type scale's Inter default (display roles — title/eyebrow — take
+      // displayFamily, everything else bodyFamily). A non-Inter scale entry
+      // (code's mono) is a deliberate voice, not a default, and stands.
+      family:
+        spec.family ??
+        (scale.family !== undefined && scale.family !== "Inter"
+          ? scale.family
+          : (spec.role === "title" || spec.role === "eyebrow"
+              ? (look.displayFamily ?? look.bodyFamily)
+              : look.bodyFamily) ??
+            scale.family ??
+            "Inter"),
       style: weightToStyle(weight),
       // Slides are 1920 wide against a 1440 design canvas; unscaled type reads as
       // fine print from the back of the room.
       fontSize: emittedFontSize((spec.size ?? scale.size) * typeScale, display),
       ...(spec.letterSpacing !== undefined ? { letterSpacing: spec.letterSpacing } : {}),
-      ...(spec.fill !== undefined ? { fill: resolveToken(spec.fill) } : {}),
+      // Explicit fill wins; the design system's text colour is the fallback
+      // where the program stated none (previously the plugin default).
+      ...(spec.fill !== undefined
+        ? { fill: resolveToken(spec.fill) }
+        : look.textColor !== undefined
+          ? { fill: look.textColor }
+          : {}),
       // The file's own text style, when the program named one: the design
       // system, bound rather than redrawn.
       ...(spec.textStyleId !== undefined ? { textStyleId: spec.textStyleId } : {}),
@@ -2389,6 +2451,17 @@ function emitComponent(
    * single button's variant palette.
    */
   const styleLook = look;
+  /**
+   * Design-system overrides, resolved once against the hardcoded defaults
+   * they replace: with no `designSystem` block every value below IS the
+   * historical literal, so omission changes nothing. Sites that read an
+   * explicit program prop (e.g. `str("color", …)`) still win over these,
+   * because the prop is consulted first.
+   */
+  const dsTextColor = styleLook.textColor ?? "#242521";
+  const dsPrimaryColor = styleLook.primaryColor ?? "#242521";
+  const dsBodyFamily = styleLook.bodyFamily;
+  const dsDisplayFamily = styleLook.displayFamily ?? styleLook.bodyFamily;
 
   // Reuse escape hatch (issue #24): a live component id means the file already
   // has this UI, so instance it instead of redrawing it. The label travels as
@@ -2470,7 +2543,7 @@ function emitComponent(
           fontSize: fs(look.valueSize),
           weight: 600,
           ...(technical ? { family: "JetBrains Mono" } : {}),
-          fill: "#242521",
+          fill: dsTextColor,
         }),
       );
       if (str("delta")) {
@@ -2623,7 +2696,7 @@ function emitComponent(
         }),
       );
       operations.push(op({ type: "createEllipse", id: `${spec.id}-ring`, parent: spec.id, name: "Icon ring", width: Math.round(grid * 5), height: Math.round(grid * 5), fill: surfaceFill("transparent", []), stroke: tone.fg, strokeWeight: 2 }));
-      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: title, fontSize: fs(14), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: title, fontSize: fs(14), weight: 600, fill: dsTextColor }));
       if (body) {
         operations.push(op({ type: "createText", parent: spec.id, name: "Body", content: body, fontSize: fs(12), fill: "#6F716A", textAlignHorizontal: "CENTER" }));
       }
@@ -2712,7 +2785,7 @@ function emitComponent(
           primaryAxisAlignItems: "SPACE_BETWEEN",
         }),
       );
-      operations.push(op({ type: "createText", parent: `${spec.id}-field`, name: "Value", content: value || "—", fontSize: fs(12), family: "JetBrains Mono", fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: `${spec.id}-field`, name: "Value", content: value || "—", fontSize: fs(12), family: "JetBrains Mono", fill: dsTextColor }));
       operations.push(op({ type: "createText", parent: `${spec.id}-field`, name: "Copy affordance", content: "Copy", fontSize: fs(11), weight: 600, fill: "#0D99FF" }));
       break;
     }
@@ -2774,7 +2847,7 @@ function emitComponent(
             content: item.value,
             fontSize: fs(12),
             ...(technical ? { family: "JetBrains Mono" } : {}),
-            fill: "#242521",
+            fill: dsTextColor,
           }),
         );
       }
@@ -2813,7 +2886,7 @@ function emitComponent(
           ...(health !== undefined && /offline|unavailable/.test(health.toLowerCase()) ? { opacity: 0.7 } : {}),
         }),
       );
-      operations.push(op({ type: "createText", parent: spec.id, name: "Device", content: str("label", "Device"), fontSize: fs(12), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Device", content: str("label", "Device"), fontSize: fs(12), weight: 600, fill: dsTextColor }));
       if (str("memory")) {
         operations.push(op({ type: "createText", parent: spec.id, name: "Memory", content: str("memory"), fontSize: fs(11), family: "JetBrains Mono", fill: "#6F716A" }));
       }
@@ -3042,8 +3115,8 @@ function emitComponent(
           itemSpacing: grid,
         }),
       );
-      if (leading) operations.push(op({ type: "createText", parent: spec.id, name: "Leading", content: leading, fontSize: fs(14), weight: 600, fill: "#242521" }));
-      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: title, fontSize: fs(14), weight: 500, fill: "#242521" }));
+      if (leading) operations.push(op({ type: "createText", parent: spec.id, name: "Leading", content: leading, fontSize: fs(14), weight: 600, fill: dsTextColor }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: title, fontSize: fs(14), weight: 500, fill: dsTextColor }));
       if (subtitle) operations.push(op({ type: "createText", parent: spec.id, name: "Subtitle", content: subtitle, fontSize: fs(12), fill: "#666666" }));
       if (trailing) operations.push(op({ type: "createText", parent: spec.id, name: "Trailing", content: trailing, fontSize: fs(12), family: "JetBrains Mono", fill: "#666666" }));
       break;
@@ -3130,12 +3203,15 @@ function emitComponent(
       // is busy. A button that looks primary but acts secondary is a lie the
       // user discovers by clicking.
       const variant = typeof p.variant === "string" ? p.variant.toLowerCase() : "primary";
+      // The primary/action surface is the design system's primary colour
+      // when stated (dsPrimaryColor falls back to "#242521"); secondary and
+      // quiet labels take the design system's text colour the same way.
       const looks: Record<string, { surface: string; color: string; stroke?: string; opacity?: number; suffix?: string }> = {
-        primary: { surface: "#242521", color: "#FFFFFF" },
-        secondary: { surface: "#FFFFFF", color: "#242521", stroke: "#242521" },
+        primary: { surface: dsPrimaryColor, color: "#FFFFFF" },
+        secondary: { surface: "#FFFFFF", color: dsTextColor, stroke: dsPrimaryColor },
         destructive: { surface: "#D13415", color: "#FFFFFF" },
-        quiet: { surface: "transparent", color: "#242521" },
-        loading: { surface: "#242521", color: "#FFFFFF", opacity: 0.6, suffix: "…" },
+        quiet: { surface: "transparent", color: dsTextColor },
+        loading: { surface: dsPrimaryColor, color: "#FFFFFF", opacity: 0.6, suffix: "…" },
         // Disabled is a real state, not a restyle: muted fill at reduced
         // opacity, so it reads as unavailable rather than as a quiet button.
         disabled: { surface: "#E5E3DC", color: "#8A8C84", opacity: 0.4 },
@@ -3164,7 +3240,16 @@ function emitComponent(
         }),
       );
       operations.push(
-        op({ type: "createText", parent: spec.id, name: "Label", content: label, fontSize: fs(13), weight: 600, fill: look.color }),
+        op({
+          type: "createText",
+          parent: spec.id,
+          name: "Label",
+          content: label,
+          fontSize: fs(13),
+          weight: 600,
+          fill: look.color,
+          ...(dsBodyFamily !== undefined ? { family: dsBodyFamily } : {}),
+        }),
       );
       break;
     }
@@ -3173,7 +3258,7 @@ function emitComponent(
       const title = str("title", "Section");
       // Editorial presets give headers a larger voice: the section title is
       // the decision stated, and it should read as one.
-      operations.push(op({ type: "createText", id: spec.id, parent: parentHint, name: title, x: box.x, y: box.y, content: title, fontSize: fs(Math.round(18 * look.headerScale)), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", id: spec.id, parent: parentHint, name: title, x: box.x, y: box.y, content: title, fontSize: fs(Math.round(18 * look.headerScale)), weight: 600, fill: dsTextColor }));
       // An action ("View all") right-aligns in the same band, so the header
       // carries its own navigation instead of needing a second row.
       if (str("action")) {
@@ -3326,7 +3411,7 @@ function emitComponent(
             weight: 600,
             letterSpacing: Math.round(markR * 0.18),
             textAlignHorizontal: "CENTER",
-            fill: str("color", "#242521"),
+            fill: str("color", dsTextColor),
           }),
         );
       }
@@ -3439,7 +3524,7 @@ function emitComponent(
           itemSpacing: 2,
         }),
       );
-      operations.push(op({ type: "createText", parent: spec.id, name: "Label", content: str("label", str("title", "Step")), fontSize: fs(14), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Label", content: str("label", str("title", "Step")), fontSize: fs(14), weight: 600, fill: dsTextColor }));
       if (str("detail", str("body"))) {
         operations.push(op({ type: "createText", parent: spec.id, name: "Detail", content: str("detail", str("body")), fontSize: fs(12), fill: "#6F716A" }));
       }
@@ -3474,7 +3559,7 @@ function emitComponent(
           fill: str("surface", "#FFFBEB"),
         }),
       );
-      operations.push(op({ type: "createText", parent: parentHint, name: "Question", content: str("label", str("title", "Decide")), fontSize: fs(13), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: parentHint, name: "Question", content: str("label", str("title", "Decide")), fontSize: fs(13), weight: 600, fill: dsTextColor }));
       break;
     }
 
@@ -3496,7 +3581,7 @@ function emitComponent(
         }),
       );
       operations.push(op({ type: "createText", parent: spec.id, name: "Date", content: str("date", "Now"), fontSize: fs(11), weight: 600, family: "JetBrains Mono", fill: "#0D99FF" }));
-      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title", str("label", "Milestone")), fontSize: fs(14), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title", str("label", "Milestone")), fontSize: fs(14), weight: 600, fill: dsTextColor }));
       if (str("body", str("detail"))) {
         operations.push(op({ type: "createText", parent: spec.id, name: "Body", content: str("body", str("detail")), fontSize: fs(12), fill: "#6F716A" }));
       }
@@ -3529,7 +3614,7 @@ function emitComponent(
           itemSpacing: grid,
         }),
       );
-      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: title, fontSize: fs(14), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: title, fontSize: fs(14), weight: 600, fill: dsTextColor }));
       const values: number[] = Array.isArray(p.values)
         ? (p.values as unknown[]).filter((v): v is number => typeof v === "number").slice(0, 24)
         : Array.isArray(p.shares)
@@ -3627,7 +3712,7 @@ function emitComponent(
           itemSpacing: 2,
         }),
       );
-      operations.push(op({ type: "createText", parent: spec.id, name: "Text", content: str("text", str("body", str("label", "Note"))), fontSize: fs(spec.type === "callout" ? 13 : 12), weight: spec.type === "callout" ? 600 : 400, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Text", content: str("text", str("body", str("label", "Note"))), fontSize: fs(spec.type === "callout" ? 13 : 12), weight: spec.type === "callout" ? 600 : 400, fill: dsTextColor }));
       if (str("detail")) {
         operations.push(op({ type: "createText", parent: spec.id, name: "Detail", content: str("detail"), fontSize: fs(11), fill: "#6F716A" }));
       }
@@ -3669,7 +3754,7 @@ function emitComponent(
     }
 
     case "quoteBlock": {
-      operations.push(op({ type: "createText", parent: parentHint, name: "Quote", content: `“${str("quote", str("text", str("body", "Design is intelligence made visible.")))}”`, fontSize: fs(28), weight: 600, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: parentHint, name: "Quote", content: `“${str("quote", str("text", str("body", "Design is intelligence made visible.")))}”`, fontSize: fs(28), weight: 600, fill: dsTextColor }));
       if (str("author", str("caption"))) {
         operations.push(op({ type: "createText", parent: parentHint, name: "Attribution", content: `— ${str("author", str("caption"))}`, fontSize: fs(13), fill: "#6F716A" }));
       }
@@ -3716,7 +3801,7 @@ function emitComponent(
           fill: str("background", "#FFFFFF"),
         }),
       );
-      operations.push(op({ type: "createText", parent: spec.id, name: "Title slot", content: str("title", "Title"), fontSize: fs(72), weight: 700, fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Title slot", content: str("title", "Title"), fontSize: fs(72), weight: 700, fill: dsTextColor }));
       if (str("footer")) {
         operations.push(op({ type: "createText", parent: spec.id, name: "Footer", content: str("footer"), fontSize: fs(20), fill: "#6F716A" }));
       }
@@ -3745,16 +3830,29 @@ function emitComponent(
         }),
       );
       if (str("title")) {
-        operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title"), fontSize: fs(14), weight: 600, fill: "#242521" }));
+        operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title"), fontSize: fs(14), weight: 600, fill: dsTextColor }));
       }
       acts.forEach((act, i) => {
-        operations.push(op({ type: "createText", parent: spec.id, name: `Act ${i + 1}`, content: `${i + 1}. ${act}`, fontSize: fs(13), fill: "#242521" }));
+        operations.push(op({ type: "createText", parent: spec.id, name: `Act ${i + 1}`, content: `${i + 1}. ${act}`, fontSize: fs(13), fill: dsTextColor }));
       });
       break;
     }
 
     case "stat": {
-      operations.push(op({ type: "createText", parent: parentHint, name: "Number", content: str("value", str("number", "42")), fontSize: fs(64), weight: 700, fill: str("color", "#242521") }));
+      // An explicit `color` prop wins; the design-system text colour is the
+      // fallback. The number is display type, so it takes displayFamily.
+      operations.push(
+        op({
+          type: "createText",
+          parent: parentHint,
+          name: "Number",
+          content: str("value", str("number", "42")),
+          fontSize: fs(64),
+          weight: 700,
+          fill: str("color", dsTextColor),
+          ...(dsDisplayFamily !== undefined ? { family: dsDisplayFamily } : {}),
+        }),
+      );
       if (str("label")) {
         operations.push(op({ type: "createText", parent: parentHint, name: "Label", content: str("label"), fontSize: fs(14), fill: "#6F716A" }));
       }
@@ -3765,10 +3863,10 @@ function emitComponent(
       const items: string[] = Array.isArray(p.items) ? (p.items as unknown[]).filter((i): i is string => typeof i === "string").slice(0, 12) : [];
       const title = str("title");
       if (title) {
-        operations.push(op({ type: "createText", parent: parentHint, name: "Title", content: title, fontSize: fs(20), weight: 600, fill: "#242521" }));
+        operations.push(op({ type: "createText", parent: parentHint, name: "Title", content: title, fontSize: fs(20), weight: 600, fill: dsTextColor }));
       }
       for (const item of items) {
-        operations.push(op({ type: "createText", parent: parentHint, name: "Bullet", content: `•  ${item}`, fontSize: fs(16), fill: "#242521" }));
+        operations.push(op({ type: "createText", parent: parentHint, name: "Bullet", content: `•  ${item}`, fontSize: fs(16), fill: dsTextColor }));
       }
       break;
     }
@@ -3797,7 +3895,18 @@ function emitComponent(
           itemSpacing: 2,
         }),
       );
-      operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title", "Model"), fontSize: fs(14), weight: 600, fill: "#242521" }));
+      operations.push(
+        op({
+          type: "createText",
+          parent: spec.id,
+          name: "Title",
+          content: str("title", "Model"),
+          fontSize: fs(14),
+          weight: 600,
+          fill: dsTextColor,
+          ...(dsBodyFamily !== undefined ? { family: dsBodyFamily } : {}),
+        }),
+      );
       if (str("status")) {
         operations.push(op({ type: "createText", parent: spec.id, name: "Status", content: str("status"), fontSize: fs(12), weight: 500, fill: tone.fg }));
       }
@@ -3829,7 +3938,7 @@ function emitComponent(
           itemSpacing: 2,
         }),
       );
-      operations.push(op({ type: "createText", parent: spec.id, name: "Shard", content: str("shard", str("label", "shard-0")), fontSize: fs(12), weight: 600, family: "JetBrains Mono", fill: "#242521" }));
+      operations.push(op({ type: "createText", parent: spec.id, name: "Shard", content: str("shard", str("label", "shard-0")), fontSize: fs(12), weight: 600, family: "JetBrains Mono", fill: dsTextColor }));
       if (str("machine")) {
         operations.push(op({ type: "createText", parent: spec.id, name: "Machine", content: `→ ${str("machine")}`, fontSize: fs(11), fill: "#6F716A" }));
       }
@@ -3979,7 +4088,7 @@ function emitComponent(
         }),
       );
       if (str("title")) {
-        operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title"), fontSize: fs(14), weight: 600, fill: "#242521" }));
+        operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title"), fontSize: fs(14), weight: 600, fill: dsTextColor }));
       }
       rows.slice(0, 20).forEach((raw, i) => {
         if (!raw || typeof raw !== "object") return;
@@ -4159,7 +4268,7 @@ function emitComponent(
         }),
       );
       if (str("title")) {
-        operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title"), fontSize: fs(14), weight: 600, fill: "#242521" }));
+        operations.push(op({ type: "createText", parent: spec.id, name: "Title", content: str("title"), fontSize: fs(14), weight: 600, fill: dsTextColor }));
       }
       break;
     }
@@ -4216,6 +4325,8 @@ function assertResolvedGeometry(
   bleed?: Map<string, Set<string>>,
 ): void {
   const span = (r: ResolvedRegion): string => `${Math.round(r.w)}x${Math.round(r.h)} at (${Math.round(r.x)}, ${Math.round(r.y)})`;
+  /** Regions the loop above already named as spilling, so the canvas-escape pass below does not report the same box twice. */
+  const spilledRegions = new Set<string>();
 
   for (const region of regions) {
     if (!Number.isFinite(region.x) || !Number.isFinite(region.y) || !Number.isFinite(region.w) || !Number.isFinite(region.h)) {
@@ -4243,6 +4354,7 @@ function assertResolvedGeometry(
     if (region.x + region.w > canvasW + CANVAS_TOLERANCE) spills.push("right");
     if (region.y + region.h > canvasH + CANVAS_TOLERANCE) spills.push("bottom");
     if (spills.length > 0) {
+      spilledRegions.add(region.id);
       violations.push({
         rule: "geometry",
         message: `Region '${region.id}' spills past the ${spills.join(" and ")} edge of the ${canvasW}x${canvasH} canvas: ${span(region)}.`,
@@ -4290,6 +4402,56 @@ function assertResolvedGeometry(
         message: `Content '${child}' is placed at (${Math.round(box.x)}, ${Math.round(box.y)}) ${Math.round(box.w)}x${Math.round(box.h)}, outside its region '${region.id}' which spans (${Math.round(region.x)}, ${Math.round(region.y)}) ${span(region)}.${allows ? " The region allows overflow, so this is reported rather than refused." : ""}`,
       });
     }
+  }
+
+  // Canvas escape, measured on EVERY resolved box — the dry-run trust check.
+  //
+  // The two checks above are transitive: regions are measured against the
+  // canvas and content against its region, so content past the canvas was
+  // caught only while both held. They break in exactly the cases a dry run
+  // must not wave through:
+  //
+  // - a region declaring `overflow: "allow"` downgrades its escaping content
+  //   to the advisory `containment-allowed`, even when that content crosses
+  //   the CANVAS edge — the declaration excuses leaving the region, never
+  //   leaving the page;
+  // - the region boxes map and the regions array are two records of the same
+  //   geometry that fit passes update separately, so a region can spill in
+  //   the map the trace check trusts while the array entry reads clean.
+  //
+  // This pass runs after every fit pass (growth, fill shrink, relation
+  // solving, canvas-fit reflow), on the final geometry the operations were
+  // patched to match, and reports each escaping box under the blocking
+  // `overflow` rule: a dry run that reports success must describe geometry
+  // the live build can draw inside the page. Regions already named by the
+  // loop above are skipped — one box, one finding.
+  const regionIds = new Set(regions.map((r) => r.id));
+  // Declared bleeds (overflow: "allow") are already surfaced as advisory
+  // containment-allowed findings + boundsAdvisories above: an explicit
+  // contract to leave the frame, including past the canvas edge (deck
+  // bleed). Only UNDECLARED escapes block here.
+  const declaredBleedIds = new Set<string>();
+  if (bleed) for (const children of bleed.values()) for (const id of children) declaredBleedIds.add(id);
+  for (const box of boxes.values()) {
+    if (declaredBleedIds.has(box.id)) continue;
+    if (regionIds.has(box.id) && spilledRegions.has(box.id)) continue;
+    if (!Number.isFinite(box.x) || !Number.isFinite(box.y) || !Number.isFinite(box.w) || !Number.isFinite(box.h)) continue;
+    if (box.w <= 0 || box.h <= 0) continue;
+    const edges: Array<{ name: string; by: number }> = [];
+    if (box.x < -CANVAS_TOLERANCE) edges.push({ name: "left", by: -box.x });
+    if (box.y < -CANVAS_TOLERANCE) edges.push({ name: "top", by: -box.y });
+    if (box.x + box.w > canvasW + CANVAS_TOLERANCE) edges.push({ name: "right", by: box.x + box.w - canvasW });
+    if (box.y + box.h > canvasH + CANVAS_TOLERANCE) edges.push({ name: "bottom", by: box.y + box.h - canvasH });
+    if (edges.length === 0) continue;
+    const worst = Math.max(...edges.map((e) => e.by));
+    violations.push({
+      rule: "overflow",
+      message:
+        `'${box.id}' (${regionIds.has(box.id) ? "region" : "content"}) extends past the ${edges.map((e) => e.name).join(" and ")} edge of the ` +
+        `${canvasW}x${canvasH} canvas by up to ${Math.round(worst)}px: ${Math.round(box.w)}x${Math.round(box.h)} at (${Math.round(box.x)}, ${Math.round(box.y)}). ` +
+        `This is the final compiled geometry, so a live build would draw it past the page — shrink the content, ` +
+        `reduce a fixed height above it, or allow the region above to reflow.`,
+    });
   }
 
   // Every declared relation must survive into the final geometry. Measured, not
@@ -4376,6 +4538,7 @@ function assertSlideBounds(
   // Slides are assigned by the deck branch, so a slide found anywhere but its
   // slide box means something upstream moved it. Same spill vocabulary as the
   // canvas-edge check in `assertResolvedGeometry`.
+  const spilledSlides = new Set<string>();
   for (const region of regions) {
     const spills: string[] = [];
     if (region.x < -CANVAS_TOLERANCE) spills.push("left");
@@ -4383,6 +4546,7 @@ function assertSlideBounds(
     if (region.x + region.w > DECK_SLIDE_W + CANVAS_TOLERANCE) spills.push("right");
     if (region.y + region.h > DECK_SLIDE_H + CANVAS_TOLERANCE) spills.push("bottom");
     if (spills.length > 0) {
+      spilledSlides.add(region.id);
       violations.push({
         rule: "geometry",
         message: `Slide '${region.id}' spills past the ${spills.join(" and ")} edge of the ${DECK_SLIDE_W}x${DECK_SLIDE_H} slide: ${Math.round(region.w)}x${Math.round(region.h)} at (${Math.round(region.x)}, ${Math.round(region.y)}).`,
@@ -4422,6 +4586,35 @@ function assertSlideBounds(
         message: `Content '${child}' is placed at (${Math.round(box.x)}, ${Math.round(box.y)}) ${Math.round(box.w)}x${Math.round(box.h)}, outside its slide '${region.id}' which spans (${Math.round(region.x)}, ${Math.round(region.y)}) ${Math.round(region.w)}x${Math.round(region.h)}.${allows ? " The slide allows overflow, so this is reported rather than refused." : ""}`,
       });
     }
+  }
+
+  // Slide-escape mirror of the canvas pass in `assertResolvedGeometry`:
+  // every resolved box measured against the slide it will render on, under
+  // the same blocking `overflow` rule, for the same reason — a slide that
+  // declares `overflow: "allow"` excuses leaving the slide's frame, never
+  // leaving the slide itself.
+  const slideIds = new Set(regions.map((r) => r.id));
+  const declaredSlideBleedIds = new Set<string>();
+  if (bleed) for (const children of bleed.values()) for (const id of children) declaredSlideBleedIds.add(id);
+  for (const box of boxes.values()) {
+    if (declaredSlideBleedIds.has(box.id)) continue;
+    if (slideIds.has(box.id) && spilledSlides.has(box.id)) continue;
+    if (!Number.isFinite(box.x) || !Number.isFinite(box.y) || !Number.isFinite(box.w) || !Number.isFinite(box.h)) continue;
+    if (box.w <= 0 || box.h <= 0) continue;
+    const edges: Array<{ name: string; by: number }> = [];
+    if (box.x < -CANVAS_TOLERANCE) edges.push({ name: "left", by: -box.x });
+    if (box.y < -CANVAS_TOLERANCE) edges.push({ name: "top", by: -box.y });
+    if (box.x + box.w > DECK_SLIDE_W + CANVAS_TOLERANCE) edges.push({ name: "right", by: box.x + box.w - DECK_SLIDE_W });
+    if (box.y + box.h > DECK_SLIDE_H + CANVAS_TOLERANCE) edges.push({ name: "bottom", by: box.y + box.h - DECK_SLIDE_H });
+    if (edges.length === 0) continue;
+    const worst = Math.max(...edges.map((e) => e.by));
+    violations.push({
+      rule: "overflow",
+      message:
+        `'${box.id}' (${slideIds.has(box.id) ? "slide" : "content"}) extends past the ${edges.map((e) => e.name).join(" and ")} edge of the ` +
+        `${DECK_SLIDE_W}x${DECK_SLIDE_H} slide by up to ${Math.round(worst)}px: ${Math.round(box.w)}x${Math.round(box.h)} at (${Math.round(box.x)}, ${Math.round(box.y)}). ` +
+        `A live build would draw it off-slide and invisible — shrink the content or give the slide room to reflow.`,
+    });
   }
 }
 
@@ -4743,6 +4936,169 @@ function checkTextFit(
           `It cannot wrap, so it will be clipped or overflow. Shorten it, allow a break, truncate it deliberately, or give it a wider box.`,
       });
     }
+  }
+}
+
+/**
+ * Text contrast on what the compiled operations would actually create.
+ *
+ * Each `createText` op's fill is measured against the surface its parent
+ * chain paints (walking up through component frames and region frames to
+ * the root/canvas fill), using the shared `evaluateTextContrast` — the same
+ * arithmetic the review engine uses, so a dry run and a review of the built
+ * screen cannot disagree. Large text gets the relaxed AA ratio through
+ * `requiredRatio` inside that shared call (bold is a weight of 700+).
+ *
+ * Runs before the token-binding passes rewrite fills, while hex literals
+ * are still readable; token names declared by this same program resolve
+ * through its token specs. A pair that cannot be resolved to hex on both
+ * sides — a variable reference defined outside the program, a translucent
+ * ancestor whose blend cannot be read off the stated fills, an identical
+ * fg/bg the shared evaluator reports as unmeasurable — is SKIPPED, never
+ * failed: absence of evidence is not a defect.
+ *
+ * Severity follows `checkTextFit`: a named `text-contrast` violation (the
+ * review engine's rule name) that colours the result status, without by
+ * itself gating applicability the way structural geometry does.
+ */
+function checkTextContrast(
+  ir: DesignIR,
+  operations: Operation[],
+  violations: CompileResult["violations"],
+  rootBackground: string | undefined,
+): void {
+  // Colour tokens this program itself declares, by name, so a token-named
+  // fill still resolves to the hex it will bind to. Names defined nowhere
+  // in the program stay unresolved and are skipped below.
+  const tokenHex = new Map<string, string>();
+  for (const token of ir.tokens ?? []) {
+    if (token.kind === "token" && token.type === "color") {
+      for (const value of Object.values(token.values ?? {})) {
+        if (typeof value === "string" && parseHex(value.trim()) !== null) {
+          tokenHex.set(token.name, value.trim());
+          break;
+        }
+      }
+    } else if (token.kind === "paintStyle" && parseHex(token.color.trim()) !== null) {
+      tokenHex.set(token.name, token.color.trim());
+    }
+  }
+
+  const resolveHex = (value: unknown): string | null => {
+    if (typeof value !== "string") return null;
+    const trimmed = value.trim();
+    if (trimmed.toLowerCase() === "transparent") return null;
+    // 8-digit hex with zero alpha is transparent paint, not black.
+    if (/^#[0-9a-f]{6}00$/i.test(trimmed)) return null;
+    if (parseHex(trimmed) !== null) return trimmed;
+    return tokenHex.get(trimmed) ?? null;
+  };
+
+  /** RGBA channels of a resolved hex, alpha defaulting to opaque. */
+  const rgbaOf = (hex: string): { r: number; g: number; b: number; a: number } | null => {
+    const m = hex.replace("#", "").match(/^([0-9a-f]{6})([0-9a-f]{2})?$/i);
+    if (!m) return null;
+    const n = parseInt(m[1]!, 16);
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, a: m[2] ? parseInt(m[2], 16) / 255 : 1 };
+  };
+  const rgbHex = (r: number, g: number, b: number): string =>
+    `#${[r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("")}`;
+  /** Front paint composited over an opaque back. */
+  const compositeOver = (frontHex: string, backHex: string): string | null => {
+    const f = rgbaOf(frontHex);
+    const b = rgbaOf(backHex);
+    if (!f || !b) return null;
+    if (f.a >= 0.999) return frontHex;
+    return rgbHex(f.r * f.a + b.r * (1 - f.a), f.g * f.a + b.g * (1 - f.a), f.b * f.a + b.b * (1 - f.a));
+  };
+
+  // Every created node's stated fill and parent, plus later `setFill`
+  // patches applied in operation order.
+  interface PaintedNode {
+    fill: unknown;
+    background: unknown;
+    parent: unknown;
+    opacity: unknown;
+  }
+  const byId = new Map<string, PaintedNode>();
+  for (const operation of operations) {
+    const rec = operation as unknown as Record<string, unknown>;
+    const type = typeof rec.type === "string" ? rec.type : "";
+    if (type === "setFill" && typeof rec.target === "string") {
+      const node = byId.get(rec.target);
+      if (node) node.fill = rec.fill;
+      continue;
+    }
+    if (!type.startsWith("create")) continue;
+    const id = typeof rec.id === "string" ? rec.id : undefined;
+    if (!id) continue;
+    byId.set(id, { fill: rec.fill, background: rec.background, parent: rec.parent, opacity: rec.opacity });
+  }
+
+  const backgroundFor = (parentId: unknown): string | null => {
+    let id: unknown = parentId;
+    const seen = new Set<string>();
+    // Layers nearest-first; translucent fills composite over what is behind
+    // them (a warningSoft #B26A001A over white is a pale tint, not dark amber).
+    const layers: string[] = [];
+    for (let depth = 0; depth < 12 && typeof id === "string"; depth++) {
+      if (seen.has(id)) break;
+      seen.add(id);
+      const node = byId.get(id);
+      if (!node) break;
+      // A translucent ancestor (a disabled/loading state's reduced opacity)
+      // blends the text into whatever sits behind it; the effective pair
+      // cannot be read off the stated fills, so the pair is unmeasurable.
+      if (typeof node.opacity === "number" && node.opacity < 1) return null;
+      const hex = resolveHex(node.fill ?? node.background);
+      if (hex !== null) {
+        layers.push(hex);
+        if ((rgbaOf(hex)?.a ?? 1) >= 0.999) break;
+      }
+      id = node.parent;
+    }
+    let effective = resolveHex(rootBackground) ?? "#FFFFFF";
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const composited = compositeOver(layers[i]!, effective);
+      if (composited === null) return null;
+      effective = composited;
+    }
+    return effective;
+  };
+
+  for (const operation of operations) {
+    const rec = operation as unknown as Record<string, unknown>;
+    if (rec.type !== "createText") continue;
+    if (typeof rec.opacity === "number" && rec.opacity < 1) continue;
+    const fg = resolveHex(rec.fill);
+    if (fg === null) continue;
+    const fontSize = typeof rec.fontSize === "number" && rec.fontSize > 0 ? rec.fontSize : null;
+    if (fontSize === null) continue;
+    const bg = backgroundFor(rec.parent);
+    if (bg === null) continue;
+    // A translucent text fill blends into its surface; measure the composite.
+    const fgEffective = compositeOver(fg, bg);
+    if (fgEffective === null) continue;
+    const weight = typeof rec.weight === "number" ? rec.weight : 400;
+    const bold = weight >= 700;
+    const result = evaluateTextContrast({ color: fgEffective, background: bg, fontSize, bold });
+    if ("unmeasurable" in result || result.passes) continue;
+
+    const label =
+      typeof rec.id === "string"
+        ? rec.id
+        : typeof rec.name === "string"
+          ? `${typeof rec.parent === "string" ? rec.parent : "text"}/${rec.name}`
+          : "text";
+    const rawContent = typeof rec.content === "string" ? rec.content : "";
+    const snippet = rawContent.length > 24 ? `${rawContent.slice(0, 24)}…` : rawContent;
+    violations.push({
+      rule: "text-contrast",
+      message:
+        `Text '${label}'${snippet.length > 0 ? ` ("${snippet}")` : ""} paints ${fg} on ${bg} at ${result.ratio}:1, ` +
+        `below the WCAG AA minimum ${result.required}:1 for ${Math.round(fontSize)}px${bold ? " bold" : ""} text. ` +
+        `Move the text colour or the surface until the pair reaches ${result.required}:1.`,
+    });
   }
 }
 

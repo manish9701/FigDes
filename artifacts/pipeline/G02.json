@@ -156,12 +156,12 @@
           "x": 272,
           "y": 0,
           "w": 1168,
-          "h": 102
+          "h": 142
         },
         "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
-          "height": 102
+          "height": 142
         },
         "grow": 0,
         "padding": {
@@ -181,7 +181,6 @@
         },
         "contentHierarchy": [
           "slot-heading-title",
-          "slot-heading-description",
           "slot-action-primary"
         ],
         "density": "medium",
@@ -216,7 +215,7 @@
         "interaction": "the screen's primary action, and its identity",
         "why": "the decision, stated: \"compare a model against the cluster it has to fit\"",
         "autoLayout": false,
-        "columns": 3
+        "columns": 2
       },
       {
         "id": "content",
@@ -226,9 +225,9 @@
         "order": 2,
         "bounds": {
           "x": 272,
-          "y": 134,
+          "y": 174,
           "w": 776,
-          "h": 440
+          "h": 416
         },
         "layoutMode": "free",
         "sizing": {
@@ -252,7 +251,7 @@
           "behavior": "fills the space the other regions leave; collapses last"
         },
         "contentHierarchy": [
-          "slot-4-latency"
+          "slot-3-latency"
         ],
         "density": "medium",
         "relationships": [
@@ -295,9 +294,9 @@
         "order": 3,
         "bounds": {
           "x": 1080,
-          "y": 134,
+          "y": 174,
           "w": 360,
-          "h": 440
+          "h": 416
         },
         "layoutMode": "flow-vertical",
         "sizing": {
@@ -320,7 +319,9 @@
           "priority": 2,
           "behavior": "keeps its declared size; collapses first when the viewport narrows"
         },
-        "contentHierarchy": [],
+        "contentHierarchy": [
+          "slot-fill-inspector-compare-a-model-agai"
+        ],
         "density": "medium",
         "relationships": [
           {
@@ -342,7 +343,9 @@
             "importance": "secondary"
           }
         ],
-        "primitives": [],
+        "primitives": [
+          "text"
+        ],
         "constraints": {
           "overflow": "forbid"
         },
@@ -359,9 +362,9 @@
         "order": 3,
         "bounds": {
           "x": 272,
-          "y": 606,
+          "y": 622,
           "w": 1168,
-          "h": 294
+          "h": 278
         },
         "layoutMode": "grid",
         "sizing": {
@@ -385,9 +388,9 @@
           "behavior": "fills the space the diagram leaves; collapses first when the viewport narrows"
         },
         "contentHierarchy": [
-          "slot-5-model-throughput",
-          "slot-6-gpu-memory",
-          "slot-7-shard-count"
+          "slot-4-model-throughput",
+          "slot-5-gpu-memory",
+          "slot-6-shard-count"
         ],
         "density": "medium",
         "relationships": [
@@ -435,21 +438,10 @@
         "id": "slot-heading-title",
         "regionId": "header",
         "kind": "heading",
-        "label": "Model Detail",
-        "primitive": "text",
-        "value": null,
-        "order": -10,
-        "because": "Names the screen and states its task in the user's words.",
-        "illustrative": true
-      },
-      {
-        "id": "slot-heading-description",
-        "regionId": "header",
-        "kind": "heading",
         "label": "Compare a model against the cluster it has to fit",
         "primitive": "text",
         "value": null,
-        "order": -9,
+        "order": -10,
         "because": "Names the screen and states its task in the user's words.",
         "illustrative": true
       },
@@ -460,51 +452,51 @@
         "label": "Schedule placement",
         "primitive": "button",
         "value": null,
-        "order": -8,
+        "order": -9,
         "because": "The action the screen exists for: 'Schedule placement'.",
         "illustrative": true
       },
       {
-        "id": "slot-4-latency",
+        "id": "slot-3-latency",
         "regionId": "content",
         "kind": "relationship",
         "label": "latency",
         "primitive": "sectionHeader",
         "value": null,
-        "order": 3,
+        "order": 2,
         "because": "Required for the decision: 'latency'.",
         "illustrative": true
       },
       {
-        "id": "slot-5-model-throughput",
+        "id": "slot-4-model-throughput",
         "regionId": "support",
         "kind": "signal",
         "label": "model throughput",
         "primitive": "metric",
         "value": null,
-        "order": 4,
+        "order": 3,
         "because": "Required for the decision: 'model throughput'.",
         "illustrative": true
       },
       {
-        "id": "slot-6-gpu-memory",
+        "id": "slot-5-gpu-memory",
         "regionId": "support",
         "kind": "signal",
         "label": "GPU memory",
         "primitive": "metric",
         "value": null,
-        "order": 5,
+        "order": 4,
         "because": "Required for the decision: 'GPU memory'.",
         "illustrative": true
       },
       {
-        "id": "slot-7-shard-count",
+        "id": "slot-6-shard-count",
         "regionId": "support",
         "kind": "unknown",
         "label": "shard count",
         "primitive": "panel",
         "value": null,
-        "order": 6,
+        "order": 5,
         "because": "Required for the decision: 'shard count'.",
         "illustrative": true
       },
@@ -518,6 +510,17 @@
         "order": -20,
         "because": "Names the product at the top of the rail, where the user expects to find it.",
         "illustrative": false
+      },
+      {
+        "id": "slot-fill-inspector-compare-a-model-agai",
+        "kind": "detail",
+        "label": "Compare a model against the cluster it has to fit",
+        "primitive": "text",
+        "value": null,
+        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
+        "illustrative": true,
+        "regionId": "inspector",
+        "order": 10000
       }
     ],
     "focal": {
@@ -553,10 +556,10 @@
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 1178368,
-      "coverage": 0.9092345679012346,
+      "coveredArea": 1179136,
+      "coverage": 0.9098271604938272,
       "largestEmptyBand": 0,
-      "focalShare": 0.2634567901234568,
+      "focalShare": 0.24908641975308643,
       "notes": []
     }
   },
@@ -586,7 +589,7 @@
       "x": 272,
       "y": 0,
       "width": 1168,
-      "height": 102
+      "height": 142
     },
     {
       "type": "createFrame",
@@ -594,9 +597,9 @@
       "parent": "root",
       "name": "Content",
       "x": 272,
-      "y": 134,
+      "y": 174,
       "width": 776,
-      "height": 440
+      "height": 416
     },
     {
       "type": "createFrame",
@@ -604,9 +607,9 @@
       "parent": "root",
       "name": "Inspector",
       "x": 1080,
-      "y": 134,
+      "y": 174,
       "width": 360,
-      "height": 440
+      "height": 416
     },
     {
       "type": "createFrame",
@@ -614,9 +617,9 @@
       "parent": "root",
       "name": "Support",
       "x": 272,
-      "y": 606,
+      "y": 622,
       "width": 1168,
-      "height": 294
+      "height": 278
     },
     {
       "type": "createText",
@@ -631,26 +634,17 @@
       "type": "createText",
       "id": "slot-heading-title",
       "parent": "header",
-      "name": "Model Detail",
+      "name": "Compare a model against the cluster it h",
       "x": 24,
       "y": 24,
-      "width": 363
-    },
-    {
-      "type": "createText",
-      "id": "slot-heading-description",
-      "parent": "header",
-      "name": "Compare a model against the cluster it h",
-      "x": 402.66999999999996,
-      "y": 24,
-      "width": 363
+      "width": 552
     },
     {
       "type": "createFrame",
       "id": "slot-action-primary",
       "parent": "header",
       "name": "Schedule placement",
-      "x": 781.3299999999999,
+      "x": 592,
       "y": 24,
       "width": 164,
       "height": 40,
@@ -663,7 +657,7 @@
     },
     {
       "type": "createText",
-      "id": "slot-4-latency",
+      "id": "slot-3-latency",
       "parent": "content",
       "name": "latency",
       "x": 24,
@@ -671,7 +665,16 @@
     },
     {
       "type": "createText",
-      "id": "slot-5-model-throughput",
+      "id": "slot-fill-inspector-compare-a-model-agai",
+      "parent": "inspector",
+      "name": "Compare a model against the cluster it h",
+      "x": 0,
+      "y": 0,
+      "width": 360
+    },
+    {
+      "type": "createText",
+      "id": "slot-4-model-throughput",
       "parent": "support",
       "name": "model throughput",
       "x": 24,
@@ -680,7 +683,7 @@
     },
     {
       "type": "createText",
-      "id": "slot-6-gpu-memory",
+      "id": "slot-5-gpu-memory",
       "parent": "support",
       "name": "GPU memory",
       "x": 592,
@@ -689,7 +692,7 @@
     },
     {
       "type": "createFrame",
-      "id": "slot-7-shard-count",
+      "id": "slot-6-shard-count",
       "parent": "support",
       "name": "shard count",
       "x": 24,
@@ -700,7 +703,7 @@
     },
     {
       "type": "createText",
-      "parent": "slot-7-shard-count",
+      "parent": "slot-6-shard-count",
       "name": "Title"
     }
   ],
@@ -753,7 +756,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 91%, largest empty band 0%, focal share 26%.",
+      "detail": "coverage 91%, largest empty band 0%, focal share 25%.",
       "nodeIds": []
     },
     {
@@ -782,6 +785,20 @@
       "question": "Do the regions fill the space they were given?",
       "status": "pass",
       "detail": "Every region with content fills the space it was given.",
+      "nodeIds": []
+    },
+    {
+      "id": "regions-nonempty",
+      "question": "Does every built region carry real content?",
+      "status": "pass",
+      "detail": "Every one of the 5 planned region(s) carries content.",
+      "nodeIds": []
+    },
+    {
+      "id": "no-placeholder-copy",
+      "question": "Is any on-screen copy placeholder text?",
+      "status": "pass",
+      "detail": "No placeholder copy on the screen.",
       "nodeIds": []
     },
     {

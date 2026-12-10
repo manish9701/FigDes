@@ -89,12 +89,12 @@
           "x": 0,
           "y": 0,
           "w": 1440,
-          "h": 126
+          "h": 260
         },
         "layoutMode": "flow-vertical",
         "sizing": {
           "width": "fill",
-          "height": 126
+          "height": 260
         },
         "grow": 0,
         "padding": {
@@ -160,9 +160,9 @@
         "order": 1,
         "bounds": {
           "x": 0,
-          "y": 158,
+          "y": 292,
           "w": 1440,
-          "h": 426
+          "h": 346
         },
         "layoutMode": "free",
         "sizing": {
@@ -223,9 +223,9 @@
         "order": 2,
         "bounds": {
           "x": 0,
-          "y": 616,
+          "y": 670,
           "w": 1440,
-          "h": 284
+          "h": 230
         },
         "layoutMode": "grid",
         "sizing": {
@@ -248,7 +248,9 @@
           "priority": 4,
           "behavior": "fills the space the diagram leaves; collapses first when the viewport narrows"
         },
-        "contentHierarchy": [],
+        "contentHierarchy": [
+          "slot-fill-support-see-the-health-of-th"
+        ],
         "density": "medium",
         "relationships": [
           {
@@ -270,7 +272,9 @@
             "importance": "secondary"
           }
         ],
-        "primitives": [],
+        "primitives": [
+          "text"
+        ],
         "constraints": {
           "overflow": "forbid"
         },
@@ -285,7 +289,7 @@
         "id": "slot-heading-title",
         "regionId": "rail",
         "kind": "heading",
-        "label": "Fleet Overview",
+        "label": "See the health of the fleet and decide where to intervene",
         "primitive": "text",
         "value": null,
         "order": -10,
@@ -296,7 +300,7 @@
         "id": "slot-heading-description",
         "regionId": "rail",
         "kind": "heading",
-        "label": "See the health of the fleet and decide where to intervene",
+        "label": "monitor fleet health and decide where to intervene",
         "primitive": "text",
         "value": null,
         "order": -9,
@@ -368,6 +372,17 @@
         "order": 7,
         "because": "Required for the decision: 'recent deploys'.",
         "illustrative": true
+      },
+      {
+        "id": "slot-fill-support-see-the-health-of-th",
+        "kind": "detail",
+        "label": "See the health of the fleet and decide where to intervene",
+        "primitive": "text",
+        "value": null,
+        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
+        "illustrative": true,
+        "regionId": "support",
+        "order": 10000
       }
     ],
     "focal": {
@@ -396,7 +411,7 @@
       "coveredArea": 1203840,
       "coverage": 0.9288888888888889,
       "largestEmptyBand": 0.035555555555555556,
-      "focalShare": 0.47333333333333333,
+      "focalShare": 0.3844444444444444,
       "notes": []
     }
   },
@@ -416,7 +431,7 @@
       "x": 0,
       "y": 0,
       "width": 1440,
-      "height": 126
+      "height": 260
     },
     {
       "type": "createFrame",
@@ -424,9 +439,9 @@
       "parent": "root",
       "name": "Primary visual",
       "x": 0,
-      "y": 158,
+      "y": 292,
       "width": 1440,
-      "height": 426
+      "height": 346
     },
     {
       "type": "createFrame",
@@ -434,15 +449,15 @@
       "parent": "root",
       "name": "Support",
       "x": 0,
-      "y": 616,
+      "y": 670,
       "width": 1440,
-      "height": 284
+      "height": 230
     },
     {
       "type": "createText",
       "id": "slot-heading-title",
       "parent": "rail",
-      "name": "Fleet Overview",
+      "name": "See the health of the fleet and decide w",
       "x": 16,
       "y": 16,
       "width": 221
@@ -451,7 +466,7 @@
       "type": "createText",
       "id": "slot-heading-description",
       "parent": "rail",
-      "name": "See the health of the fleet and decide w",
+      "name": "monitor fleet health and decide where to",
       "x": 253.33,
       "y": 16,
       "width": 221
@@ -504,8 +519,8 @@
       "id": "slot-4-cluster-health",
       "parent": "rail",
       "name": "cluster health — Degraded",
-      "x": 490.67,
-      "y": 56,
+      "x": 253.33,
+      "y": 112,
       "width": 171,
       "height": 22,
       "layoutMode": "HORIZONTAL"
@@ -522,6 +537,15 @@
       "name": "node topology",
       "x": 24,
       "y": 24
+    },
+    {
+      "type": "createText",
+      "id": "slot-fill-support-see-the-health-of-th",
+      "parent": "support",
+      "name": "See the health of the fleet and decide w",
+      "x": 24,
+      "y": 24,
+      "width": 1392
     }
   ],
   "structuralChecks": [
@@ -573,7 +597,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 93%, largest empty band 4%, focal share 47%.",
+      "detail": "coverage 93%, largest empty band 4%, focal share 38%.",
       "nodeIds": []
     },
     {
@@ -609,6 +633,20 @@
       "question": "Do the regions fill the space they were given?",
       "status": "pass",
       "detail": "Every region with content fills the space it was given.",
+      "nodeIds": []
+    },
+    {
+      "id": "regions-nonempty",
+      "question": "Does every built region carry real content?",
+      "status": "pass",
+      "detail": "Every one of the 3 planned region(s) carries content.",
+      "nodeIds": []
+    },
+    {
+      "id": "no-placeholder-copy",
+      "question": "Is any on-screen copy placeholder text?",
+      "status": "pass",
+      "detail": "No placeholder copy on the screen.",
       "nodeIds": []
     },
     {

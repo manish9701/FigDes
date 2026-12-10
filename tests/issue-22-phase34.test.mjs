@@ -399,8 +399,12 @@ test("the genericity intake gate refuses a contradictory brief before anything i
   const negative = OFFLINE_BRIEFS.find((c) => c.caseId === "generic-saas-dashboard");
   assert.ok(negative, "the negative-control brief exists");
 
-  // Only measure_text may touch the session stub (it fails closed into
-  // estimates); any other contact means the build escaped the gate.
+  // Only measure_text and the read-only design-system inspection may touch
+  // the session stub; any other contact means the build escaped the gate.
+  // (extract_design_system creates nothing — it is the pipeline reading the
+  // file's fonts/colours before building, and it precedes buildProgram by
+  // design. The refusal still happens before anything is CREATED.)
+  const READ_ONLY_CONTACT = new Set(["measure_text", "extract_design_system"]);
   const touched = [];
   const session = {
     async request(tool) {
@@ -417,8 +421,8 @@ test("the genericity intake gate refuses a contradictory brief before anything i
   assert.equal(result.stage, "genericity");
   assert.ok(result.genericity?.blocking === true, "the refusal names the blocking genericity");
   assert.ok(
-    touched.every((t) => t === "measure_text"),
-    `the gate must refuse before any Figma contact beyond measuring, got: ${touched.join(", ")}`,
+    touched.every((t) => READ_ONLY_CONTACT.has(t)),
+    `the gate must refuse before any mutating Figma contact, got: ${touched.join(", ")}`,
   );
 });
 

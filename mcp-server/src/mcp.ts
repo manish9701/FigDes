@@ -37,6 +37,35 @@ const ALLOWED = new Set<string>(TOOL_NAMES);
 const LITE_TOOLSET = (process.env.FIGDES_TOOLSET ?? "").trim().toLowerCase() === "lite";
 
 /**
+ * Cap on each tool DESCRIPTION as registered for tools/list (~700 chars).
+ *
+ * The listing is re-sent on every connect and the long descriptions are
+ * guidance largely duplicated by the server instructions above; the input
+ * schemas carry the machine contract. Descriptions are therefore truncated
+ * at registration only (the TOOLS definitions keep their full text) at a
+ * sentence boundary when one sits in the second half of the budget,
+ * otherwise at a word boundary, with an ellipsis. This shrinks every
+ * listing entry without touching any handler or validation.
+ */
+export const MAX_TOOL_DESCRIPTION_CHARS = 700;
+
+export function capToolDescription(description: string, maxChars: number = MAX_TOOL_DESCRIPTION_CHARS): string {
+  if (description.length <= maxChars) return description;
+  const budget = Math.max(0, maxChars - 1);
+  const head = description.slice(0, budget);
+  let sentenceEnd = -1;
+  for (const sep of [". ", "! ", "? ", ".\n"]) {
+    const at = head.lastIndexOf(sep);
+    if (at > sentenceEnd) sentenceEnd = at;
+  }
+  if (sentenceEnd >= Math.floor(maxChars / 2)) {
+    return `${head.slice(0, sentenceEnd + 1).trimEnd()}…`;
+  }
+  const word = head.lastIndexOf(" ");
+  return `${(word > 0 ? head.slice(0, word) : head).trimEnd()}…`;
+}
+
+/**
  * Accepts Claude/ChatGPT client spellings of tool names (defect fix).
  *
  * Some MCP clients prefix called names with their own server key —
@@ -468,7 +497,7 @@ function buildServer(registry: SessionRegistry, requestClient?: RequestClient, s
       tool.name,
       {
         title: tool.title,
-        description: tool.description,
+        description: capToolDescription(tool.description),
         inputSchema: tool.inputSchema,
       },
       async (args: unknown) => {

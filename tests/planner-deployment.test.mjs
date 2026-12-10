@@ -358,7 +358,7 @@ test("the exact deployment brief plans clean geometry end-to-end in the pipeline
     },
     mode: "plan",
   });
-  const checks = response.report?.structurallyVerified?.checks ?? [];
+  const checks = response.structure?.checks ?? response.report?.structurallyVerified?.checks ?? [];
   const failed = checks.filter((c) => c.status === "fail");
   assert.deepEqual(
     failed.map((c) => c.id),

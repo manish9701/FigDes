@@ -121,7 +121,12 @@ const SPLIT_VIEW = {
   purpose: "Compare a model against the cluster it has to fit",
   primaryDecision: "compare a model against the cluster it has to fit",
   primaryAction: "Schedule placement",
-  requiredInformation: ["model throughput", "GPU memory", "shard count", "latency"],
+  requiredInformation: ["model throughput", "GPU memory", "shard count", "latency", "placement threshold"],
+  // The threshold is a setting: it belongs in the inspector, which gives
+  // that region substantive content instead of a purpose copy.
+  // The inspector's substantive content: fit states it can carry as pills,
+  // so the region is filled from the brief instead of purpose copy.
+  states: ["fits", "insufficient memory"],
   viewport: { width: 1440, height: 900 },
   visualDirection: "technical-instrument",
 };

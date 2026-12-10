@@ -26,6 +26,8 @@
  * the same definition draws a simplified frame fallback with identical outer
  * geometry, so layout never depends on which path was taken.
  */
+import { PHOSPHOR_ICONS } from "../../../shared/icons";
+import { scalePathData } from "../../../shared/path";
 import { VARIANT_VALUES } from "./primitive-schema";
 
 /* -------------------------------------------------------------------------- */
@@ -53,8 +55,13 @@ export interface LibraryComponentDef {
   states: readonly string[];
   /** Master intrinsic size. */
   masterSize: { width: number; height: number };
-  /** Master ops: createComponent + children (ids prefixed with the master id). */
-  masterOps: (grid: number) => OpCandidate[];
+  /** Master ops: createComponent + children (ids prefixed with the master id).
+   *  `props` carries the instance props that select a per-icon master for
+   *  button/iconButton; other definitions ignore it. */
+  masterOps: (grid: number, props?: Record<string, unknown>) => OpCandidate[];
+  /** Per-instance master id when one master cannot serve every prop set
+   *  (button/iconButton select a per-icon master); defaults to `masterId`. */
+  masterIdFor?: (props: Record<string, unknown>) => string;
   /** Instance-site fallback: a frame with the same outer geometry (ids prefixed). */
   fallbackOps: (args: {
     id: string;
@@ -232,8 +239,44 @@ function masterNameFor(type: string): string {
   return `core/${type.replace(/([A-Z])/g, (c) => `-${c.toLowerCase()}`)}`;
 }
 
-function masterHeader(type: string, width: number, height: number): OpCandidate {
-  return { type: "createComponent", id: `master-${type}`, name: masterNameFor(type), width, height };
+/** The trimmed `icon` prop, or "" when the instance carries none. */
+function iconNameOf(props?: Record<string, unknown>): string {
+  const v = props?.icon;
+  return typeof v === "string" ? v.trim() : "";
+}
+
+/** A resolved Phosphor glyph: registry name plus its 256-viewBox path data. */
+function knownIconGlyph(props?: Record<string, unknown>): { name: string; path: string } | undefined {
+  const name = iconNameOf(props);
+  const path = name ? PHOSPHOR_ICONS[name] : undefined;
+  return path ? { name, path } : undefined;
+}
+
+/**
+ * A filled icon vector candidate, pre-scaled into its slot: the plugin's
+ * createVector handler assigns paths without resizing, so the glyph must
+ * arrive at slot size (see scalePathData). NONZERO winding cuts counters by
+ * winding, matching the native builder.
+ */
+function iconVectorCandidate(id: string, parent: string, icon: { name: string; path: string }, size: number, color: string): OpCandidate {
+  return {
+    type: "createVector",
+    id,
+    parent,
+    name: icon.name,
+    width: size,
+    height: size,
+    path: scalePathData(icon.path, size),
+    fill: color,
+    stroke: color,
+    strokeWeight: 0,
+    fillArrows: true,
+    windingRule: "NONZERO",
+  };
+}
+
+function masterHeader(type: string, width: number, height: number, id = `master-${type}`, name = masterNameFor(type)): OpCandidate {
+  return { type: "createComponent", id, name, width, height };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -241,26 +284,38 @@ function masterHeader(type: string, width: number, height: number): OpCandidate 
 /* -------------------------------------------------------------------------- */
 
 function buttonDef(): LibraryComponentDef {
+  const masterIdFor = (props?: Record<string, unknown>): string => {
+    const icon = knownIconGlyph(props);
+    return icon ? `master-button-${icon.name}` : "master-button";
+  };
   return {
     type: "button",
     masterName: "core/button",
     masterId: "master-button",
-    description: "A labelled action with an optional icon slot.",
-    anatomy: ["frame H auto-layout pad 8/16 gap 8", "icon slot 16x16", "label text 13/600", "loading/disabled opacity layer"],
+    description: "A labelled action with an optional leading icon.",
+    anatomy: ["frame H auto-layout pad 8/16 gap 8", "optional icon vector 16x16 (per-icon master when set)", "label text 13/600", "loading/disabled opacity layer"],
     variants: VARIANT_VALUES,
-    properties: { variant: VARIANT_VALUES, size: ["sm", "md", "lg"] },
+    properties: { variant: VARIANT_VALUES, size: ["sm", "md", "lg"], icon: ["*"] },
     states: Object.keys(LIBRARY_STATE_TABLES.button!),
     masterSize: { width: 160, height: 40 },
-    masterOps: (grid) => [
-      masterHeader("button", 160, 40),
-      { type: "createFrame", parent: "master-button", name: "Button", width: 160, height: 40, fill: "#242521", cornerRadius: grid, layoutMode: "HORIZONTAL", padding: { top: 8, right: 16, bottom: 8, left: 16 }, itemSpacing: 8 },
-      { type: "createRectangle", parent: "master-button", name: "Icon slot", width: 16, height: 16, fill: [] },
-      { type: "createText", parent: "master-button", name: "Label", content: "Continue", fontSize: 13, weight: 600, fill: "#FFFFFF" },
-    ],
+    masterIdFor: (props) => masterIdFor(props),
+    masterOps: (grid, props) => {
+      const icon = knownIconGlyph(props);
+      const masterId = masterIdFor(props);
+      const name = icon ? `core/button (${icon.name})` : "core/button";
+      return [
+        masterHeader("button", 160, 40, masterId, name),
+        { type: "createFrame", parent: masterId, name: "Button", width: 160, height: 40, fill: "#242521", cornerRadius: grid, layoutMode: "HORIZONTAL", padding: { top: 8, right: 16, bottom: 8, left: 16 }, itemSpacing: 8 },
+        ...(icon ? [iconVectorCandidate(`${masterId}-icon`, masterId, icon, 16, "#FFFFFF")] : []),
+        { type: "createText", parent: masterId, name: "Label", content: "Continue", fontSize: 13, weight: 600, fill: "#FFFFFF" },
+      ];
+    },
     fallbackOps: ({ id, parent, box, props, grid, typeScale }) => {
       const label = str(props, "label", "Continue");
+      const icon = knownIconGlyph(props);
       return [
         { type: "createFrame", id, parent, name: label, x: Math.round(box.x), y: Math.round(box.y), width: Math.max(1, Math.round(box.w)), height: 40, fill: "#242521", cornerRadius: grid, layoutMode: "HORIZONTAL", padding: { top: 8, right: 16, bottom: 8, left: 16 }, itemSpacing: 8 },
+        ...(icon ? [iconVectorCandidate(`${id}-icon`, id, icon, 16, "#FFFFFF")] : []),
         { type: "createText", parent: id, name: "Label", content: label, fontSize: Math.round(13 * typeScale), weight: 600, fill: "#FFFFFF" },
       ];
     },
@@ -272,25 +327,44 @@ function buttonDef(): LibraryComponentDef {
 }
 
 function iconButtonDef(): LibraryComponentDef {
+  const masterIdFor = (props?: Record<string, unknown>): string => {
+    const icon = knownIconGlyph(props);
+    return icon ? `master-iconButton-${icon.name}` : "master-iconButton";
+  };
   return {
     type: "iconButton",
     masterName: "core/icon-button",
     masterId: "master-iconButton",
     description: "A square button carrying only an icon.",
-    anatomy: ["frame 40x40 auto-layout centred", "icon slot 16x16"],
+    anatomy: ["frame 40x40 auto-layout centred", "icon vector 16x16 (per-icon master)"],
     variants: VARIANT_VALUES,
     properties: { variant: VARIANT_VALUES, size: ["sm", "md", "lg"], icon: ["*"] },
     states: Object.keys(LIBRARY_STATE_TABLES.iconButton!),
     masterSize: { width: 40, height: 40 },
-    masterOps: (grid) => [
-      masterHeader("iconButton", 40, 40),
-      { type: "createFrame", parent: "master-iconButton", name: "Icon button", width: 40, height: 40, fill: "#242521", cornerRadius: grid, layoutMode: "HORIZONTAL", padding: 12, itemSpacing: 0 },
-      { type: "createRectangle", parent: "master-iconButton", name: "Icon slot", width: 16, height: 16, fill: "#FFFFFF" },
-    ],
-    fallbackOps: ({ id, parent, box, props, grid }) => [
-      { type: "createFrame", id, parent, name: str(props, "icon", "Icon button"), x: Math.round(box.x), y: Math.round(box.y), width: 40, height: 40, fill: "#242521", cornerRadius: grid, layoutMode: "HORIZONTAL", padding: 12 },
-      { type: "createRectangle", parent: id, name: "Icon slot", width: 16, height: 16, fill: "#FFFFFF" },
-    ],
+    masterIdFor: (props) => masterIdFor(props),
+    masterOps: (grid, props) => {
+      // No props at all (library inspection) shows the canonical search
+      // glyph so the master reads as an icon button; a props object with no
+      // known icon draws the frame only — never a placeholder rectangle.
+      // The compiler never instances the no-icon master: it falls through
+      // to the inline path, which records the `icon` violation.
+      const icon = knownIconGlyph(props) ?? (props === undefined ? knownIconGlyph({ icon: "search" }) : undefined);
+      const perIcon = knownIconGlyph(props);
+      const masterId = perIcon ? masterIdFor(props) : "master-iconButton";
+      const name = perIcon ? `core/icon-button (${perIcon.name})` : "core/icon-button";
+      return [
+        masterHeader("iconButton", 40, 40, masterId, name),
+        { type: "createFrame", parent: masterId, name: "Icon button", width: 40, height: 40, fill: "#242521", cornerRadius: grid, layoutMode: "HORIZONTAL", padding: 12, itemSpacing: 0 },
+        ...(icon ? [iconVectorCandidate(`${masterId}-icon`, masterId, icon, 16, "#FFFFFF")] : []),
+      ];
+    },
+    fallbackOps: ({ id, parent, box, props, grid }) => {
+      const icon = knownIconGlyph(props);
+      return [
+        { type: "createFrame", id, parent, name: str(props, "icon", "Icon button"), x: Math.round(box.x), y: Math.round(box.y), width: 40, height: 40, fill: "#242521", cornerRadius: grid, layoutMode: "HORIZONTAL", padding: 12 },
+        ...(icon ? [iconVectorCandidate(`${id}-icon`, id, icon, 16, "#FFFFFF")] : []),
+      ];
+    },
     variantFor: (props) => {
       const v = typeof props.variant === "string" ? props.variant : undefined;
       return v ? { Variant: v } : undefined;
@@ -828,13 +902,27 @@ export function libraryDefFor(type: string): LibraryComponentDef | undefined {
 }
 
 /**
- * True when the master for this type is already emitted in this operation
- * list. Masters dedupe by master id (one `core/<type>` master per program),
- * so the Nth instance links to the same componentId as the first — which is
- * what makes a shared change propagate to every instance.
+ * The master id an instance links to: the definition's per-prop selector
+ * when it has one (button/iconButton per-icon masters), else its stable
+ * default master id.
  */
-export function libraryMasterEmitted(operations: readonly unknown[], type: string): boolean {
+export function libraryMasterIdFor(type: string, props?: Record<string, unknown>): string {
+  const def = COMPONENT_LIBRARY[type];
+  if (!def) return `master-${type}`;
+  return def.masterIdFor?.(props ?? {}) ?? def.masterId;
+}
+
+/**
+ * True when the master for this type is already emitted in this operation
+ * list. Masters dedupe by master id (one `core/<type>` master per program —
+ * one per icon for button/iconButton), so the Nth instance links to the
+ * same componentId as the first and a shared change propagates to every
+ * instance. Pass `masterId` (from `libraryMasterIdFor`) to dedupe a
+ * per-icon master; omitted, checks the definition's default master.
+ */
+export function libraryMasterEmitted(operations: readonly unknown[], type: string, masterId?: string): boolean {
   const def = COMPONENT_LIBRARY[type];
   if (!def) return false;
-  return operations.some((o) => typeof o === "object" && o !== null && (o as { id?: unknown }).id === def.masterId);
+  const id = masterId ?? def.masterId;
+  return operations.some((o) => typeof o === "object" && o !== null && (o as { id?: unknown }).id === id);
 }

@@ -148,6 +148,10 @@ function serialize(node: SceneNode, depth: number, opts: InspectOptions, budget:
     out.childCount = node.children.length;
 
     if (depth <= 0) {
+      // Summary-only level (e.g. inspect_file's default depth 0 for
+      // top-level frames): the child count above is the summary, and
+      // omittedChildren says how many children were not expanded.
+      out.omittedChildren = node.children.length;
       out.truncated = true;
       return { node: out, truncated: true, remaining: left };
     }

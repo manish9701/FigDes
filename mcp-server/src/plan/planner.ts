@@ -969,6 +969,14 @@ export interface ScreenPlan {
     applied: boolean;
     because: string;
     framesExamined?: number;
+    /**
+     * Frames actually used as majority evidence, after frames named like the
+     * screen being planned (earlier outputs of this same screen) are skipped.
+     * Equals `framesExamined` when no self-generated frames were skipped.
+     */
+    framesUsed?: number;
+    /** Usable frames skipped because their name matches the current screen. */
+    framesSkippedSelfGenerated?: number;
     topNavFrames?: number;
     sideRailFrames?: number;
     stepBarFrames?: number;
@@ -2002,8 +2010,12 @@ export function planDeckNarrative(intent: ScreenIntent): { acts: DeckAct[]; regi
  *
  * Humanised rather than slugified: this becomes a Figma layer name, and
  * `SelectModelScreen` in the layer list helps nobody.
+ *
+ * Exported so the tools layer can pass the exact canvas name a plan will
+ * build (`intent.name ?? screenName(intent)`) into shell inference, which
+ * skips frames already carrying that name (see plan/tools.ts).
  */
-function screenName(intent: ScreenIntent): string {
+export function screenName(intent: ScreenIntent): string {
   const words = intent.primaryDecision
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, "")

@@ -327,7 +327,12 @@ async function inspectFile(payload: unknown): Promise<InspectFileResult> {
   await allPages();
 
   const opts = {
-    depth: clamp(p.depth ?? 1, 0, 6),
+    // Summary-only by default: when the caller does not explicitly pass a
+    // depth, top-level frames come back as summaries (childCount +
+    // omittedChildren, no child expansion). An explicit depth >= 1 expands
+    // children exactly as before. The selection walk below keeps
+    // max(depth, 3) either way.
+    depth: clamp(typeof p.depth === "number" && Number.isFinite(p.depth) ? p.depth : 0, 0, 6),
     includeText: p.includeText ?? true,
     budget: clamp(p.budget ?? 250, 1, 2000),
     maxChars: clamp(p.maxChars ?? DEFAULT_INSPECT.maxChars ?? 120_000, 1_000, 1_000_000),

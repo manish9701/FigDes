@@ -231,7 +231,7 @@
         "bounds": {
           "x": 272,
           "y": 174,
-          "w": 776,
+          "w": 1168,
           "h": 726
         },
         "layoutMode": "grid",
@@ -295,74 +295,6 @@
         "why": "the options (the stated decision) compared across the stated decision — alignment does the comparing, not decoration",
         "autoLayout": false,
         "columns": 1
-      },
-      {
-        "id": "inspector",
-        "role": "inspector",
-        "composition": "split-view",
-        "parent": null,
-        "order": 3,
-        "bounds": {
-          "x": 1080,
-          "y": 174,
-          "w": 360,
-          "h": 726
-        },
-        "layoutMode": "flow-vertical",
-        "sizing": {
-          "width": 360,
-          "height": "fill"
-        },
-        "grow": 0,
-        "padding": {
-          "top": 0,
-          "right": 0,
-          "bottom": 0,
-          "left": 0
-        },
-        "gap": 16,
-        "align": {
-          "primary": "start",
-          "counter": "start"
-        },
-        "responsive": {
-          "priority": 2,
-          "behavior": "keeps its declared size; collapses first when the viewport narrows"
-        },
-        "contentHierarchy": [
-          "slot-fill-inspector-find-a-model-that-is"
-        ],
-        "density": "medium",
-        "relationships": [
-          {
-            "id": "rel-inspector-content",
-            "to": "content",
-            "meaning": "supporting surface: the options (the stated decision) compared across the stated decision — alignment does the comparing, not decoration",
-            "importance": "primary"
-          },
-          {
-            "id": "rel-inspector-nav",
-            "to": "nav",
-            "meaning": "chrome: orientation: where am I in the product",
-            "importance": "secondary"
-          },
-          {
-            "id": "rel-inspector-header",
-            "to": "header",
-            "meaning": "chrome: the decision, stated: \"select a model that is ready to run\"",
-            "importance": "secondary"
-          }
-        ],
-        "primitives": [
-          "text"
-        ],
-        "constraints": {
-          "overflow": "forbid"
-        },
-        "priority": 2,
-        "interaction": "read the detail of the current selection, and change it",
-        "why": "detail for the currently focused option (the stated decision)",
-        "autoLayout": false
       }
     ],
     "content": [
@@ -459,17 +391,6 @@
           "error",
           "empty"
         ]
-      },
-      {
-        "id": "slot-fill-inspector-find-a-model-that-is",
-        "kind": "detail",
-        "label": "Find a model that is ready to run",
-        "primitive": "text",
-        "value": null,
-        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
-        "illustrative": true,
-        "regionId": "inspector",
-        "order": 10000
       }
     ],
     "focal": {
@@ -481,11 +402,6 @@
         "rank": 1,
         "id": "content",
         "why": "supporting surface: the options (the stated decision) compared across the stated decision — alignment does the comparing, not decoration"
-      },
-      {
-        "rank": 2,
-        "id": "inspector",
-        "why": "chrome: detail for the currently focused option (the stated decision)"
       },
       {
         "rank": 3,
@@ -500,10 +416,10 @@
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 1206592,
-      "coverage": 0.9310123456790124,
+      "coveredArea": 1229824,
+      "coverage": 0.9489382716049383,
       "largestEmptyBand": 0,
-      "focalShare": 0.4347037037037037,
+      "focalShare": 0.6542962962962963,
       "notes": []
     }
   },
@@ -542,17 +458,7 @@
       "name": "Content",
       "x": 272,
       "y": 174,
-      "width": 776,
-      "height": 726
-    },
-    {
-      "type": "createFrame",
-      "id": "inspector",
-      "parent": "root",
-      "name": "Inspector",
-      "x": 1080,
-      "y": 174,
-      "width": 360,
+      "width": 1168,
       "height": 726
     },
     {
@@ -605,25 +511,25 @@
       "name": "model throughput",
       "x": 24,
       "y": 24,
-      "width": 232
+      "width": 363
     },
     {
       "type": "createText",
       "id": "slot-5-gpu-memory",
       "parent": "content",
       "name": "GPU memory",
-      "x": 272,
+      "x": 402.66999999999996,
       "y": 24,
-      "width": 232
+      "width": 363
     },
     {
       "type": "createFrame",
       "id": "slot-6-shard-count",
       "parent": "content",
       "name": "shard count",
-      "x": 520,
+      "x": 781.3299999999999,
       "y": 24,
-      "width": 232,
+      "width": 363,
       "height": 90,
       "layoutMode": "VERTICAL"
     },
@@ -653,7 +559,7 @@
       "id": "slot-states-error",
       "parent": "content",
       "name": "States — ready · loading · error · empty",
-      "x": 272,
+      "x": 402.66999999999996,
       "y": 64,
       "width": 263,
       "height": 22,
@@ -669,7 +575,7 @@
       "id": "slot-states-empty",
       "parent": "content",
       "name": "Empty",
-      "x": 520,
+      "x": 781.3299999999999,
       "y": 130,
       "width": 47,
       "height": 22,
@@ -679,15 +585,6 @@
       "type": "createText",
       "parent": "slot-states-empty",
       "name": "Label"
-    },
-    {
-      "type": "createText",
-      "id": "slot-fill-inspector-find-a-model-that-is",
-      "parent": "inspector",
-      "name": "Find a model that is ready to run",
-      "x": 0,
-      "y": 0,
-      "width": 360
     }
   ],
   "structuralChecks": [
@@ -695,14 +592,14 @@
       "id": "regions-built",
       "question": "Was every planned region built?",
       "status": "pass",
-      "detail": "4 region(s) built: nav, header, content, inspector.",
+      "detail": "3 region(s) built: nav, header, content.",
       "nodeIds": []
     },
     {
       "id": "regions-on-canvas",
       "question": "Is every region inside the canvas?",
       "status": "pass",
-      "detail": "All 4 region(s) are within the 1440x900 canvas.",
+      "detail": "All 3 region(s) are within the 1440x900 canvas.",
       "nodeIds": []
     },
     {
@@ -717,6 +614,13 @@
       "question": "Is every piece of required information on the screen?",
       "status": "pass",
       "detail": "All 3 required item(s) are present.",
+      "nodeIds": []
+    },
+    {
+      "id": "planned-content-present",
+      "question": "Is the planned primary content on the screen?",
+      "status": "pass",
+      "detail": "All 8 planned content item(s) are present.",
       "nodeIds": []
     },
     {
@@ -739,7 +643,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 93%, largest empty band 0%, focal share 43%.",
+      "detail": "coverage 95%, largest empty band 0%, focal share 65%.",
       "nodeIds": []
     },
     {
@@ -774,7 +678,7 @@
       "id": "regions-nonempty",
       "question": "Does every built region carry real content?",
       "status": "pass",
-      "detail": "Every one of the 4 planned region(s) carries content.",
+      "detail": "Every one of the 3 planned region(s) carries content.",
       "nodeIds": []
     },
     {

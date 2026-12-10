@@ -574,6 +574,13 @@
       "nodeIds": []
     },
     {
+      "id": "planned-content-present",
+      "question": "Is the planned primary content on the screen?",
+      "status": "pass",
+      "detail": "All 6 planned content item(s) are present.",
+      "nodeIds": []
+    },
+    {
       "id": "primary-action-present",
       "question": "Is the primary action on the screen?",
       "status": "pass",

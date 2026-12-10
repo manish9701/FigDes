@@ -78,8 +78,19 @@ export function normalizeBrief(input: BriefInput, id = "brief"): {
   const blockers: BriefBlocker[] = [];
 
   const required = uniq(input.requiredInformation ?? []);
-  const optional = uniq(input.optionalInformation ?? []);
+  const requiredKeys = new Set(required.map((s) => s.toLowerCase()));
   const stated = uniq(input.availableInformation ?? []);
+  // Stated available information the brief did not already list as required
+  // joins the optional pool: it is real, caller-named material the planner
+  // and the content placement must be able to use (reported as a stated
+  // assumption below), not a note that evaporates after normalization.
+  // Required items are filtered out case-insensitively, so a stated item can
+  // never duplicate a required one into the optional list (which would trip
+  // the information-conflict blocker below for no stated reason).
+  const optional = uniq([
+    ...(input.optionalInformation ?? []),
+    ...stated.filter((s) => !requiredKeys.has(s.toLowerCase())),
+  ]);
   const purpose = input.purpose?.trim() ?? "";
   const decision = input.primaryDecision?.trim() ?? "";
   const screen = input.screen?.trim() ?? "";

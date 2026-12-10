@@ -13,7 +13,8 @@ import { OperationSchema, isDefaultLayerName, parseColor, type Operation } from 
 import type { CompileResult, ContentSpec, ConnectorRoute, DesignIR, ResolvedBox, ResolvedRegion } from "../../../shared/ir";
 import { canvasSize } from "../../../shared/ir";
 import { evaluateTextContrast, parseHex } from "../../../shared/contrast";
-import { normalizePath, normalizeVectorPath } from "../../../shared/path";
+import { normalizePath, normalizeVectorPath, scalePathData } from "../../../shared/path";
+import { PHOSPHOR_ICONS } from "../../../shared/icons";
 import { solveConstraints, expectedRelationBox, type PlacedBox } from "./constraints";
 import { checkIdentity } from "./identity";
 import { CONNECTOR_CLEARANCE_MIN, arrowSpace, labelBoxAt, labelTangent, pickLabelPosition, routeConnectorClearance } from "./connectors";
@@ -21,7 +22,7 @@ import { coerceLogoMark, executeLogoPlan, logoConstructionGrid, logoMarkPath, op
 import { resolveStyleTokens } from "./visual-presets";
 import { fitStackToCanvas, inferComposition, MIN_STACK_REGION_H, packContent, planLayoutReflowed, radial, forceDirected, defaultGutter, separateOverlaps } from "./layout";
 import { runAlgorithm } from "./algorithms";
-import { isLibraryComponent, libraryDefFor, libraryMasterEmitted } from "./components";
+import { isLibraryComponent, libraryDefFor, libraryMasterEmitted, libraryMasterIdFor } from "./components";
 
 /* -------------------------------------------------------------------------- */
 /* Typography defaults                                                         */
@@ -1525,6 +1526,48 @@ operations.push(
 }
 
 /* -------------------------------------------------------------------------- */
+/* Button icons (Phosphor registry, shared/icons.ts)                           */
+/* -------------------------------------------------------------------------- */
+
+/** Edge of the icon slot inside a semantic button, before type scaling. */
+const ICON_SLOT_PX = 20;
+
+/**
+ * The `createVector` op for a resolved icon, filled (not stroked) in the
+ * button's label colour. `fillArrows` is the filled-closed-paths switch the
+ * plugin already honours; the stroke is pinned to the same colour at weight
+ * 0 so the plugin's default black stroke never outlines the glyph.
+ */
+function iconVectorOp(args: { id: string; parent: string; name: string; path: string; size: number; color: string }): Record<string, unknown> {
+  return {
+    type: "createVector",
+    id: args.id,
+    parent: args.parent,
+    name: args.name,
+    width: args.size,
+    height: args.size,
+    path: args.path,
+    fill: args.color,
+    stroke: args.color,
+    strokeWeight: 0,
+    fillArrows: true,
+    // The native builder assigns Phosphor glyphs NONZERO for the same
+    // reason: several glyphs cut their counters by winding, and the
+    // plugin's default (NONE) leaves the first subpath's rule to chance.
+    windingRule: "NONZERO",
+  };
+}
+
+/** The named violation for an icon name the registry does not carry. */
+function unknownIconViolation(kind: string, id: string, name: string): CompileResult["violations"][number] {
+  const known = Object.keys(PHOSPHOR_ICONS).sort();
+  return {
+    rule: "icon",
+    message: `${kind} '${id}' names icon '${name}', which is not in the Phosphor icon library, so no icon was drawn (the old placeholder rectangle is gone rather than drawn blank). Known icons: ${known.join(", ")}.`,
+  };
+}
+
+/* -------------------------------------------------------------------------- */
 /* Content emission                                                            */
 /* -------------------------------------------------------------------------- */
 
@@ -1831,7 +1874,7 @@ function emitContent(args: {
       // so connectors, relations and the returned geometry all agree.
       const placed: ResolvedBox = devicePlacementBox({ x: placed0.x, y: placed0.y, w: placed0.w, h: placed0.h }, spec);
       boxes.set(spec.id, { id: spec.id, ...placed });
-      if (spec.kind === "component") emitComponent(spec, region, placed, operations, grid, typeScale, look);
+      if (spec.kind === "component") emitComponent(spec, region, placed, operations, grid, typeScale, look, violations);
       else if (spec.kind === "shape" || spec.kind === "vector") emitGraphic(spec, region, placed, operations, violations);
     }
   } else if (graphics.length > 0) {
@@ -1907,7 +1950,7 @@ function emitContent(args: {
         boxes.set(spec.id, { id: spec.id, ...final });
         if (spec.kind === "text") emitText(spec, region, final, operations, violations, typeScale, titleScale, look, inAutoLayout);
         else if (spec.kind === "instance") emitInstance(spec, region, final, operations);
-        else emitComponent(spec, region, final, operations, grid, typeScale, look);
+        else emitComponent(spec, region, final, operations, grid, typeScale, look, violations);
       }
     } else {
       const placed = packContent({
@@ -1924,7 +1967,7 @@ function emitContent(args: {
         boxes.set(spec.id, { id: spec.id, ...final });
         if (spec.kind === "text") emitText(spec, region, final, operations, violations, typeScale, titleScale, look, inAutoLayout);
         else if (spec.kind === "instance") emitInstance(spec, region, final, operations);
-        else emitComponent(spec, region, final, operations, grid, typeScale, look);
+        else emitComponent(spec, region, final, operations, grid, typeScale, look, violations);
       }
     }
   }
@@ -2428,6 +2471,7 @@ function emitComponent(
   grid: number,
   typeScale = 1,
   look: StyleLook = DEFAULT_LOOK,
+  violations: CompileResult["violations"] = [],
 ): void {
   const p = spec.props;
   // Layout boxes are absolute on the canvas; emitted child operations are
@@ -2480,31 +2524,44 @@ function emitComponent(
   // Component-generation v1 library (issue #24): when asked (`asComponent`),
   // emit the ensure-once `core/<type>` master and instance it, so every use
   // site links to the same componentId and a shared change propagates.
+  // Buttons are the exception that proves the rule: a shared master cannot
+  // carry per-instance vector art, so a known `icon` selects a per-icon
+  // master (`master-button-<icon>` / `master-iconButton-<icon>`) whose glyph
+  // is drawn for real, while a missing/unknown icon falls through to the
+  // inline path below — which records the named `icon` violation and draws
+  // no placeholder rectangle — rather than instancing a placeholder master.
   // Otherwise the frame fallback below draws identical outer geometry.
   if (isLibraryComponent(spec.type) && p.asComponent === true) {
     const def = libraryDefFor(spec.type)!;
-    if (!libraryMasterEmitted(operations, spec.type)) {
-      for (const candidate of def.masterOps(grid)) operations.push(op(candidate));
+    const iconName = typeof p.icon === "string" ? p.icon.trim() : "";
+    const iconGlyph = iconName ? PHOSPHOR_ICONS[iconName] : undefined;
+    const fallThroughForIcon =
+      (spec.type === "iconButton" && !iconGlyph) || (spec.type === "button" && iconName.length > 0 && !iconGlyph);
+    if (!fallThroughForIcon) {
+      const masterId = libraryMasterIdFor(spec.type, p as Record<string, unknown>);
+      if (!libraryMasterEmitted(operations, spec.type, masterId)) {
+        for (const candidate of def.masterOps(grid, p as Record<string, unknown>)) operations.push(op(candidate));
+      }
+      const label = typeof p.label === "string" && p.label.length > 0 ? p.label : undefined;
+      operations.push(
+        op({
+          type: "createInstance",
+          id: spec.id,
+          parent: parentHint,
+          componentId: masterId,
+          // Named from its label, else its component type ("button" -> "Button").
+          name: label !== undefined && label.trim().length > 0 ? label : humanize(spec.type),
+          ...(label !== undefined ? { properties: { label } } : {}),
+          x: Math.max(0, Math.round(box.x)),
+          y: Math.max(0, Math.round(box.y)),
+        }),
+      );
+      const variant = def.variantFor(p as Record<string, unknown>);
+      if (variant && Object.keys(variant).length > 0) {
+        operations.push(op({ type: "setVariant", target: spec.id, variant }));
+      }
+      return;
     }
-    const label = typeof p.label === "string" && p.label.length > 0 ? p.label : undefined;
-    operations.push(
-      op({
-        type: "createInstance",
-        id: spec.id,
-        parent: parentHint,
-        componentId: def.masterId,
-        // Named from its label, else its component type ("button" -> "Button").
-        name: label !== undefined && label.trim().length > 0 ? label : humanize(spec.type),
-        ...(label !== undefined ? { properties: { label } } : {}),
-        x: Math.max(0, Math.round(box.x)),
-        y: Math.max(0, Math.round(box.y)),
-      }),
-    );
-    const variant = def.variantFor(p as Record<string, unknown>);
-    if (variant && Object.keys(variant).length > 0) {
-      operations.push(op({ type: "setVariant", target: spec.id, variant }));
-    }
-    return;
   }
 
   switch (spec.type) {
@@ -3003,7 +3060,67 @@ function emitComponent(
       break;
     }
 
-    case "iconButton":
+    case "iconButton": {
+      // An icon button's whole content is its icon, so it cannot keep the
+      // library fallback's white "Icon slot" rectangle: a blank white box
+      // reads as a rendering bug, and an unknown name drew that same box
+      // silently. Resolve the `icon` prop against the shared Phosphor
+      // registry instead — known glyphs emit as a filled vector centred in
+      // the box, unknown or missing names record a named `icon` violation
+      // and draw no placeholder. The outer 40x40 dark anatomy matches the
+      // library fallback/master, so layout never depends on the path taken.
+      const iconName = str("icon").trim();
+      const iconGlyph = iconName ? PHOSPHOR_ICONS[iconName] : undefined;
+      if (iconName && !iconGlyph) {
+        violations.push(unknownIconViolation("iconButton", spec.id, iconName));
+      } else if (!iconName) {
+        violations.push({
+          rule: "icon",
+          message:
+            `iconButton '${spec.id}' carries no 'icon' prop, so it would be an empty dark square; no placeholder rectangle was drawn. ` +
+            `Pass a Phosphor icon name, e.g. icon: "search". Known icons: ${Object.keys(PHOSPHOR_ICONS).sort().join(", ")}.`,
+        });
+      }
+      const intrinsic = hugSize(spec, grid, typeScale, styleLook);
+      const btnW = intrinsic?.w ?? Math.max(1, Math.round(box.w));
+      const btnH = intrinsic?.h ?? Math.max(1, Math.round(box.h));
+      const iconSize = Math.max(1, Math.round(ICON_SLOT_PX * typeScale));
+      operations.push(
+        op({
+          type: "createFrame",
+          id: spec.id,
+          parent: parentHint,
+          name: iconName || "Icon button",
+          x: box.x,
+          y: box.y,
+          width: btnW,
+          height: btnH,
+          fill: "#242521",
+          radius: grid,
+          layoutMode: "HORIZONTAL",
+          // Symmetric padding plus a centred counter-axis puts the glyph in
+          // the middle of the box on both axes (40px box, 20px icon, 10px pad).
+          padding: iconGlyph ? Math.max(0, Math.round((btnH - iconSize) / 2)) : 12,
+          ...(iconGlyph ? { counterAxisAlignItems: "CENTER" as const } : {}),
+        }),
+      );
+      if (iconGlyph) {
+        operations.push(
+          op(
+            iconVectorOp({
+              id: `${spec.id}-icon`,
+              parent: spec.id,
+              name: iconName,
+              path: scalePathData(iconGlyph, iconSize),
+              size: iconSize,
+              color: "#FFFFFF",
+            }),
+          ),
+        );
+      }
+      break;
+    }
+
     case "textInput":
     case "select":
     case "checkbox":
@@ -3221,6 +3338,17 @@ function emitComponent(
       // prevent. Secondary retreats safely, so it is the fallback.
       const look = looks[variant] ?? looks.secondary!;
       const label = str("label", "Continue") + (look.suffix ?? "");
+      // Optional leading icon, resolved against the shared Phosphor registry
+      // exactly as iconButton does: a known name draws a real glyph before
+      // the label, an unknown name records a named `icon` violation and
+      // draws nothing (never the old blank placeholder slot). No `icon`
+      // prop is a text-only button — the normal case, not an issue.
+      const iconName = str("icon").trim();
+      const iconGlyph = iconName ? PHOSPHOR_ICONS[iconName] : undefined;
+      if (iconName && !iconGlyph) {
+        violations.push(unknownIconViolation("button", spec.id, iconName));
+      }
+      const iconSize = Math.max(1, Math.round(ICON_SLOT_PX * typeScale));
       operations.push(
         op({
           type: "createFrame",
@@ -3237,8 +3365,26 @@ function emitComponent(
           radius: grid,
           padding: { top: grid, right: grid * 2, bottom: grid, left: grid * 2 },
           layoutMode: "HORIZONTAL",
+          // With an icon the pair is centred on the counter-axis (the icon
+          // is taller than the label's cap height, so top-aligned flow
+          // would hang it off the top padding) and separated by one grid unit.
+          ...(iconGlyph ? { counterAxisAlignItems: "CENTER" as const, itemSpacing: grid } : {}),
         }),
       );
+      if (iconGlyph) {
+        operations.push(
+          op(
+            iconVectorOp({
+              id: `${spec.id}-icon`,
+              parent: spec.id,
+              name: iconName,
+              path: scalePathData(iconGlyph, iconSize),
+              size: iconSize,
+              color: look.color,
+            }),
+          ),
+        );
+      }
       operations.push(
         op({
           type: "createText",
@@ -6546,7 +6692,13 @@ function hugSize(
     }
     case "button": {
       const label = str("label", "Button");
-      return { w: hugWidth(label, { fontSize: Math.round(13 * typeScale), paddingX: grid * 2 }), h: Math.round(40 * typeScale) };
+      // A resolved leading icon widens the button by its slot plus the one
+      // grid unit of itemSpacing the emitter puts between icon and label —
+      // the layout must reserve what the emitter draws (unknown icons draw
+      // nothing and reserve nothing).
+      const iconName = str("icon").trim();
+      const iconExtra = iconName && PHOSPHOR_ICONS[iconName] ? Math.round(ICON_SLOT_PX * typeScale) + grid : 0;
+      return { w: hugWidth(label, { fontSize: Math.round(13 * typeScale), paddingX: grid * 2 }) + iconExtra, h: Math.round(40 * typeScale) };
     }
     // Component-generation v1 hug parts (issue #24): intrinsic sizes matching
     // the master anatomy, so the layout reserves what the emitter draws.

@@ -315,7 +315,7 @@ rec.visualScores = critique?.dimensions ?? critique?.scores ?? null;
 /* --- 4. the six defects, each with the measurement that proves it -------- */
 
 const report = build.report ?? {};
-const structuralChecks = report.structurallyVerified?.checks ?? [];
+const structuralChecks = build.structure?.checks ?? report.structurallyVerified?.checks ?? [];
 const checkDetail = (id) => structuralChecks.find((c) => c.id === id)?.detail ?? null;
 
 /** The review's findings, by rule, so each defect can name its evidence. */

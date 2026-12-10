@@ -571,7 +571,14 @@ export interface PipelineTrace {
   operations: Array<{ type: string; id?: string; parent?: string }>;
   /** The Figma node ids the operations created. */
   nodeIds: string[];
-  /** The checks that ran, and their verdicts. */
+  /**
+   * The LIVE checks that ran, and their verdicts.
+   *
+   * Partitioned for response dedup: the offline structural checks appear
+   * once, canonically, at the pipeline response's top-level
+   * `structure.checks`; this field carries only the live-stage checks
+   * (including the final guard), so no check is serialized twice.
+   */
   checks: PipelineCheck[];
   /** The findings that survived verification. */
   findings: PipelineFinding[];
@@ -606,8 +613,21 @@ export interface PipelineReport {
   summary: string;
   /** Generated and applied. */
   generated: { brief: boolean; plan: boolean; applied: boolean; operations: number; nodeIds: string[]; transactionId: string | null };
-  /** Structurally verified — and how. */
-  structurallyVerified: { status: "pass" | "fail" | "review" | "indeterminate" | "not-run"; checks: PipelineCheck[]; detail: string };
+  /**
+   * Structurally verified — and how.
+   *
+   * Response dedup: `checks` is a legacy in-process accessor (non-enumerable
+   * at runtime, so JSON payloads do not repeat the check set). On the wire
+   * the canonical checks live at top-level `structure.checks` (offline) and
+   * `trace.checks` (live); `checkCount`/`checksRef` name that split here.
+   */
+  structurallyVerified: {
+    status: "pass" | "fail" | "review" | "indeterminate" | "not-run";
+    checks: PipelineCheck[];
+    checkCount?: number;
+    checksRef?: string;
+    detail: string;
+  };
   /** Rendered and visually reviewed. */
   visuallyReviewed: { status: "pass" | "fail" | "review" | "indeterminate" | "not-run"; detail: string; renderRevision: string | null };
   /** Automatically repaired. */
@@ -616,7 +636,13 @@ export interface PipelineReport {
   remainingFindings: PipelineFinding[];
   /** What could not be checked, and why. */
   blocked: Array<{ check: string; why: string }>;
-  /** The trace, for debugging. */
+  /**
+   * The trace, for debugging.
+   *
+   * Legacy in-process accessor (non-enumerable at runtime): the trace
+   * travels once, at the pipeline response's top level, so JSON payloads
+   * do not serialize it twice.
+   */
   trace: PipelineTrace;
   /** The build/version provenance (issue #25), echoed when the caller supplied it. */
   builds?: PipelineBuildStamp;

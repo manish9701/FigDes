@@ -63,11 +63,17 @@ try {
  * default was in-memory and the variable was documented nowhere — so a
  * deployed server lost its retry-safety on every restart while appearing to
  * have a ledger. The plan registry has the same default now (it reads the
- * variable lazily, so setting it here is enough). Tests never run this
- * entrypoint, which is why they keep the in-memory default.
+ * variable lazily, so setting it here is enough), and so do the pipeline's
+ * decision records, which fall back to `<dir>/decision-records/` when their
+ * own DESIGN_AGENT_DECISION_RECORD_DIR override is unset (that override
+ * still wins when set). Tests never run this entrypoint, which is why they
+ * keep the in-memory / artifacts defaults.
  *
- * On a hosted deploy point this at a persistent disk (or an external store):
- * a path on an ephemeral disk still loses the ledger on restart.
+ * On a hosted deploy point this at a persistent disk mount (see render.yaml:
+ * DESIGN_AGENT_JOB_DIR=/var/data): a path on an ephemeral disk still loses
+ * the ledger, the plan registry and the decision records on restart. No
+ * external store (Redis/S3/database) adapter is implemented — persistence
+ * is this filesystem path only.
  */
 if (!process.env.DESIGN_AGENT_JOB_DIR) process.env.DESIGN_AGENT_JOB_DIR = join(process.cwd(), ".figdes");
 const registry = new SessionRegistry();

@@ -440,6 +440,12 @@ const DARK_FILL_MAX_LUMINANCE = 0.35;
 
 export interface ButtonOptions extends StackOptions {
   text: string;
+  /**
+   * Optional leading icon: a Phosphor registry name (see `icon()`), drawn
+   * before the label in the label's colour. Unknown names throw via
+   * `icon()` — a silently blank icon is worse than a loud one.
+   */
+  icon?: string;
   /** Text colour. */
   textColor?: string;
   /** Text size. */
@@ -989,6 +995,13 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
       radius: opts.radius ?? 8,
       fill: opts.fill ?? defaults?.darkFill ?? "#242521",
     });
+    // Leading icon, appended BEFORE the label so the stack's flow reads
+    // icon-then-label. 18px sits between the registry's native 16 and a
+    // 20px button slot; the fill is the label colour so the pair reads as
+    // one piece of ink. Unknown names keep `icon()`'s loud throw.
+    if (opts.icon !== undefined) {
+      icon(opts.icon, { parent: node, size: 18, fill: opts.textColor ?? "#FFFFFF" });
+    }
     const textNode = await text({
       text: opts.text,
       parent: node,

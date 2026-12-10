@@ -726,7 +726,7 @@ export function buildCompositionPlan(
   const droppedRegions: RegionSpec[] = [];
   for (const region of regions) {
     const slots = slotsOf.get(region.id) ?? [];
-    if (slots.length === 0) continue; // no declared content: not this pass's call
+    if (slots.length === 0) continue; // no declared content: judged in the drop-over-duplicate phase below
     const specs = specsOf.get(region.id) ?? [];
     const labelOnly = slots.filter((s) => specs.some((spec) => spec.id === s.id && spec.kind === "text") && isLabelOnlySlot(s));
     const realContent = specs.filter((spec) => !labelOnly.some((s) => s.id === spec.id));
@@ -744,6 +744,31 @@ export function buildCompositionPlan(
       specsOf.set(identityBand.id, [...(specsOf.get(identityBand.id) ?? []), ...labelOnly.map((s) => emittedSpecFor(s)).filter((s): s is EmittedSpec => s !== null)]);
     }
     droppedRegions.push(region);
+  }
+
+  /**
+   * Drop over duplicate, second phase: a chrome/supporting region the
+   * restricted structural fill left with no slots at all (navigation,
+   * inspector, status-rail, secondary/support, footer) is dropped from the
+   * plan rather than built empty or filled with a copy of the purpose
+   * sentence. This runs after the label-only relocation above, so a region
+   * that gained bare labels into the identity band is judged on its current
+   * slots, not the stale pre-relocation map. Header, content and action
+   * regions are never dropped this way — they carry the headline/primary
+   * content, and an empty content region remains for the empty-shell refusal
+   * gate to catch. The refit below re-resolves the geometry without the
+   * dropped regions, so they appear in neither plan.regions nor the layout
+   * the program is built from.
+   */
+  const DROP_WHEN_EMPTY_ROLES = new Set(["navigation", "inspector", "status-rail", "secondary", "footer"]);
+  for (const region of regions) {
+    if (droppedRegions.includes(region)) continue;
+    if (!DROP_WHEN_EMPTY_ROLES.has(region.role)) continue;
+    if (content.some((s) => s.regionId === region.id)) continue;
+    droppedRegions.push(region);
+    fitNotes.push(
+      `'${region.id}' (${region.role}) has no brief-derived substantive content — no states, unused required/optional information or stated values${region.role === "navigation" ? ", and no product identity" : ""}${region.role === "footer" ? ", and no action to offer" : ""} — so it is dropped from the plan rather than filled with a duplicated purpose/headline sentence.`,
+    );
   }
   if (droppedRegions.length > 0) {
     const droppedIds = new Set(droppedRegions.map((r) => r.id));
@@ -770,7 +795,7 @@ export function buildCompositionPlan(
       );
     }
     warnings.push(
-      `Plan content fit: ${droppedRegions.map((r) => `'${r.id}'`).join(", ")} dropped from the plan — every content slot it carried is omitted by the valueless-instrument policy, so the build would have been an empty frame.`,
+      `Plan content fit: ${droppedRegions.map((r) => `'${r.id}'`).join(", ")} dropped from the plan — the build would have carried nothing brief-derived in them (every slot omitted by the valueless-instrument policy, or no substantive content remained once purpose/headline copy was kept out of chrome/supporting regions), so they would have been empty frames. Dropping a region is preferred over duplicating the purpose sentence into it.`,
     );
   }
 
@@ -1382,13 +1407,26 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
   // each such region here, with content derived from the brief fields the
   // classification did not use — in an order appropriate to the role:
   //
-  //   - header/status-rail: the purpose/primary-decision headline, or the
-  //     primary action as a button;
+  //   - header: the purpose/primary-decision headline, or the primary action
+  //     as a button (the identity band is where the task sentence belongs);
   //   - footer: the primary action (or the first secondary action) as a button;
   //   - navigation: the product identity;
   //   - supporting regions: the declared states as a status pill, then
-  //     optional information and stated values the first pass did not place,
-  //     then the purpose.
+  //     optional/required information and stated values the first pass did
+  //     not place.
+  //
+  // **Drop over duplicate.** The purpose/headline sentence is NOT filler pool
+  // for navigation, inspector, status-rail, secondary/support or footer
+  // regions: copying it there repeated the same sentence across every empty
+  // band of the screen. Those regions may only be filled with brief-derived
+  // substantive content — states (statusPill), unused optional/required
+  // information, stated values, product identity (navigation only) and
+  // primary/secondary actions (footer/header only). A restricted region that
+  // still has nothing substantive is left slotless here and DROPPED from the
+  // plan by the content-fit pass below (before the program is built), rather
+  // than shipped carrying duplicated copy. Header, content and action
+  // regions are never dropped this way: they carry the headline/primary
+  // content, and an empty content region stays for the empty-shell refusal.
   //
   // Filler primitives always emit (text, button, statusPill, or a metric
   // carrying a stated value), so the plan-side content fit downstream keeps
@@ -1452,9 +1490,14 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
     });
     return true;
   };
-  const fillUnusedOptionalSlot = (region: RegionSpec): boolean => {
+  const fillUnusedInfoSlot = (region: RegionSpec): boolean => {
     const placed = slottedLabels();
-    const item = brief.optionalInformation.find((t) => !placed.has(normalizeCopyText(t)));
+    // Unused optional information first (the historical order), then unused
+    // required information the fit pass could not place — both are brief-
+    // derived substance a restricted region may carry instead of copy.
+    const item = [...brief.optionalInformation, ...brief.requiredInformation].find(
+      (t) => !placed.has(normalizeCopyText(t)),
+    );
     if (item === undefined) return false;
     const value = brief.values[item] ?? null;
     const kind = classifyInfoItem(item);
@@ -1489,6 +1532,14 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
   };
 
   const fillPurpose = brief.purpose?.trim() ? brief.purpose : brief.primaryDecision;
+  /**
+   * Roles whose filler pool excludes the purpose/headline sentence (and the
+   * combined screen+task fallback below): chrome and supporting regions may
+   * only carry brief-derived substance. The content-fit pass drops a region
+   * of one of these roles that the restricted pool leaves empty — dropping
+   * is preferred over duplicating the purpose sentence into every band.
+   */
+  const RESTRICTED_FILL_ROLES = new Set(["navigation", "inspector", "status-rail", "secondary", "footer"]);
   for (const region of regions) {
     if (slots.some((s) => s.regionId === region.id)) continue;
     let filled = false;
@@ -1498,32 +1549,44 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
         fillActionSlot(region, brief.primaryAction, `Structural fill: the action the screen exists for ('${brief.primaryAction ?? ""}'), because the identity band would otherwise be empty.`, false) ||
         fillTextSlot(region, fillPurpose, "detail", "Structural fill: the screen's purpose from the brief, because the identity band would otherwise be empty.");
     } else if (region.role === "status-rail") {
-      filled =
-        fillStatesSlot(region) ||
-        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because the status rail would otherwise be empty.") ||
-        fillActionSlot(region, brief.primaryAction, `Structural fill: the action the screen exists for ('${brief.primaryAction ?? ""}'), because the status rail would otherwise be empty.`, false) ||
-        fillUnusedOptionalSlot(region);
+      // No headline sentence and no action here: a rail reports state, it
+      // does not restate the task. States, unused information and values only.
+      filled = fillStatesSlot(region) || fillUnusedInfoSlot(region) || fillValuesSlot(region);
     } else if (region.role === "footer") {
+      // The one restricted region an action may fill (with the header).
       filled =
         fillActionSlot(region, brief.primaryAction ?? brief.secondaryActions[0], `Structural fill: the action this region exists to offer ('${brief.primaryAction ?? brief.secondaryActions[0] ?? ""}'), because the footer would otherwise be empty.`, true) ||
-        fillTextSlot(region, fillPurpose, "detail", "Structural fill: the screen's purpose from the brief, because the footer would otherwise be empty.") ||
-        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because the footer would otherwise be empty.");
+        fillStatesSlot(region) ||
+        fillUnusedInfoSlot(region) ||
+        fillValuesSlot(region);
     } else if (region.role === "navigation") {
+      // Product identity is navigation's own substance; the task sentence is not.
       filled =
         fillTextSlot(region, brief.product, "detail", "Structural fill: the product identity at the top of the rail, because the navigation region would otherwise be empty.") ||
-        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because the navigation region would otherwise be empty.") ||
-        fillUnusedOptionalSlot(region);
+        fillUnusedInfoSlot(region) ||
+        fillValuesSlot(region) ||
+        fillStatesSlot(region);
+    } else if (region.role === "inspector" || region.role === "secondary") {
+      // Inspector and secondary/support regions (the `support` region carries
+      // role "secondary"): substantive brief content only, never the purpose
+      // sentence repeated from the header/content.
+      filled = fillStatesSlot(region) || fillUnusedInfoSlot(region) || fillValuesSlot(region);
     } else {
+      // Payload regions (content, primary-visual, hero, custom): the task
+      // sentence is legitimate primary copy here, after every substantive
+      // source has been tried. Product identity and actions stay out of this
+      // pool — they belong to the navigation rail and the header/footer.
       filled =
         fillStatesSlot(region) ||
-        fillUnusedOptionalSlot(region) ||
+        fillUnusedInfoSlot(region) ||
         fillValuesSlot(region) ||
         fillTextSlot(region, fillPurpose, "detail", "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.") ||
-        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because this region would otherwise be empty.") ||
-        fillTextSlot(region, brief.product, "detail", "Structural fill: the product this screen belongs to, because this region would otherwise be empty.") ||
-        fillActionSlot(region, brief.primaryAction, `Structural fill: the action the screen exists for ('${brief.primaryAction ?? ""}'), because this region would otherwise be empty.`, false);
+        fillTextSlot(region, headlineText, "detail", "Structural fill: the screen's task from the brief, because this region would otherwise be empty.");
     }
-    if (!filled) {
+    if (!filled && !RESTRICTED_FILL_ROLES.has(region.role)) {
+      // Last resort for payload/header regions only. A restricted region
+      // that reaches this point stays slotless and is dropped downstream —
+      // never filled with a copy of the screen's task sentence.
       const combined =
         headlineText.trim().length > 0 && normalizeCopyText(brief.screen) !== normalizeCopyText(headlineText)
           ? `${brief.screen} — ${headlineText}`

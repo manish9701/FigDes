@@ -290,6 +290,7 @@ export const PRIMITIVE_ARGUMENTS: Record<string, ArgSpec[]> = {
   panel: [text("title", "Panel title."), text("surface", "Panel surface."), enumArg("tone", "Surface tone.", TONE_VALUES)],
   button: [
     text("label", "Button label.", '"Deploy"'),
+    text("icon", "Phosphor icon name drawn before the label, e.g. 'search'. Omit for a text-only button; an unknown name is reported as an `icon` violation and nothing is drawn in its place.", '"search"'),
     enumArg("variant", "Visual contract for the action.", VARIANT_VALUES, '"primary"'),
     text(
       "componentId",
@@ -307,7 +308,7 @@ export const PRIMITIVE_ARGUMENTS: Record<string, ArgSpec[]> = {
   ],
   /* ---- component-generation v1 library (issue #24) ---- */
   iconButton: [
-    text("icon", "Icon name for the slot.", '"search"'),
+    text("icon", "Phosphor icon name, e.g. 'search'. Drawn centred in the button; an unknown or missing name is reported as an `icon` violation and no placeholder is drawn.", '"search"'),
     enumArg("variant", "Visual contract for the action.", VARIANT_VALUES, '"primary"'),
     bool("asComponent", "Emit a reusable core/icon-button master once and instance it."),
     ...STATE_COMMON,

@@ -779,6 +779,38 @@ export function segmentsToPathData(segments: VectorSegment[]): string {
 }
 
 /**
+ * A path from a `from`×`from` viewBox scaled into a `size`px box.
+ *
+ * The plugin's `createVector` handler assigns `vectorPaths` but never resizes
+ * the node to the op's width/height (geometry-only marks bake their final size
+ * into the path for exactly this reason), so a raw 256-unit Phosphor glyph
+ * emitted into a 16–20px slot would draw at 256px. Scaling the path data here
+ * keeps the drawn size and the op's declared size the same number; arc radii
+ * scale with the coordinates.
+ */
+export function scalePathData(d: string, size: number, from = 256): string {
+  const k = size / from;
+  const r = (n: number): number => Math.round(n * k * 1000) / 1000;
+  const scaled: VectorSegment[] = parseVectorSegments(d).map((s) => {
+    switch (s.cmd) {
+      case "M":
+        return { cmd: "M", x: r(s.x), y: r(s.y) };
+      case "L":
+        return { cmd: "L", x: r(s.x), y: r(s.y) };
+      case "C":
+        return { cmd: "C", x1: r(s.x1), y1: r(s.y1), x2: r(s.x2), y2: r(s.y2), x: r(s.x), y: r(s.y) };
+      case "Q":
+        return { cmd: "Q", x1: r(s.x1), y1: r(s.y1), x: r(s.x), y: r(s.y) };
+      case "A":
+        return { cmd: "A", rx: r(s.rx), ry: r(s.ry), rotation: s.rotation, largeArc: s.largeArc, sweep: s.sweep, x: r(s.x), y: r(s.y) };
+      case "Z":
+        return s;
+    }
+  });
+  return segmentsToPathData(scaled);
+}
+
+/**
  * Arc-to-cubic conversion, kept as true curves.
  *
  * Figma's VectorPath grammar is M/L/C/Q/Z — an `A` survives every checker in

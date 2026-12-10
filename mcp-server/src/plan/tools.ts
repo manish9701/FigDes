@@ -14,7 +14,7 @@
  * happens in a call that costs one message, not an undo.
  */
 import { z } from "zod";
-import { classifyDecision, planDeckNarrative, planScreen, archetypeFor, isActionBearing, SCREEN_ARCHETYPES, ARTEFACT_TYPES, isArtefactType, type ExistingShell, type ScreenIntent } from "./planner";
+import { classifyDecision, planDeckNarrative, planScreen, archetypeFor, isActionBearing, screenName, SCREEN_ARCHETYPES, ARTEFACT_TYPES, isArtefactType, type ExistingShell, type ScreenIntent } from "./planner";
 import type { ExistingShellInference } from "../design/composition/derive";
 import { notesForPrompt, loadMemory, projectKey } from "../memory/store";
 import { resolveProfile, type ResolvedProfile } from "../memory/profiles";
@@ -239,10 +239,90 @@ function framesFromInspectResult(input: unknown): unknown[] | undefined {
 }
 
 /**
+ * Options for {@link inferExistingShell}: the name of the screen currently
+ * being planned, used to skip frames this pipeline already generated for
+ * that same screen (see the exclusion note on `inferExistingShell`).
+ * All fields are optional and interchangeable spellings are accepted, so
+ * existing one-argument callers are unchanged.
+ */
+export interface InferExistingShellOptions {
+  /** The current screen/canvas name (intent.name, else the derived canvas name). */
+  screenName?: string;
+  /** Alias of `screenName`. */
+  currentScreenName?: string;
+  /** Alias of `screenName` (pipeline builds name the canvas after the brief's screen). */
+  canvasName?: string;
+  /** Alias of `screenName`. */
+  intentName?: string;
+  /** Additional current-screen names (e.g. both the stated name and the derived one). */
+  currentScreenNames?: readonly string[];
+  /** Alias of `currentScreenNames`. */
+  screenNames?: readonly string[];
+}
+
+/** Inference result plus the post-exclusion frame accounting. */
+export interface ExistingShellInferenceResult extends ExistingShellInference {
+  /** Usable frames used as evidence (after self-generated frames are skipped). */
+  framesUsed: number;
+  /** Usable frames skipped because they carry the current screen's name. */
+  framesSkippedSelfGenerated: number;
+}
+
+/** Normalises a frame/screen name for the conservative equality check below. */
+function normalizedFrameName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase().replace(/\s+/g, " ");
+  return normalized.length > 0 ? normalized : undefined;
+}
+
+/**
+ * Collects the current screen's candidate names from the options argument
+ * (an object, or a bare name string) and from an options-shaped wrapper
+ * input (`{ screenName, topLevelFrames }` and friends). Returns normalised
+ * names; an empty set means no exclusion.
+ */
+function currentScreenNamesFrom(input: unknown, options?: InferExistingShellOptions | string): Set<string> {
+  const names = new Set<string>();
+  const add = (value: unknown): void => {
+    const normalized = normalizedFrameName(value);
+    if (normalized !== undefined) names.add(normalized);
+  };
+  const addList = (value: unknown): void => {
+    if (Array.isArray(value)) for (const item of value) add(item);
+  };
+  const fromRecord = (record: Record<string, unknown>): void => {
+    add(record["screenName"]);
+    add(record["currentScreenName"]);
+    add(record["canvasName"]);
+    add(record["intentName"]);
+    addList(record["currentScreenNames"]);
+    addList(record["screenNames"]);
+  };
+  if (typeof options === "string") add(options);
+  else if (isRecord(options)) fromRecord(options as Record<string, unknown>);
+  if (isRecord(input)) fromRecord(input);
+  return names;
+}
+
+/**
  * Infers the shell the file's existing screens share from inspected
  * top-level frames (the session.request("inspect_file", …) result, a bare
  * frame array, or either wrapped). Pure and total: unusable input yields
  * `undefined` (no evidence), never a throw.
+ *
+ * Self-generated frames are skipped first: a frame whose name matches the
+ * current screen's name (passed via `options`, e.g. `intent.name` / the
+ * canvas name) is an earlier output of this same screen — pipeline builds
+ * name their canvas after the brief's screen (`buildProgram`'s
+ * `canvas.name = brief.screen`, carried verbatim onto the root frame), and
+ * plan_screen builds name theirs `intent.name ?? screenName(intent)` — so
+ * counting them as "existing screens" lets this server's own earlier
+ * outputs vote for the shell. The match is deliberately conservative:
+ * exact after trim/case/whitespace normalisation, and nothing else — in
+ * particular position is NOT evidence (real user screens sit at x>=240 in
+ * placement rows too), and no process-lifetime tracking is attempted. The
+ * majority is then required over the remaining frames, and fewer than two
+ * remaining frames yield no hint, exactly as before.
  *
  * Per frame, children are normalised to frame-local coordinates (the plugin
  * reports parent-local x/y, but absolute-style coordinates are tolerated by
@@ -262,11 +342,20 @@ function framesFromInspectResult(input: unknown): unknown[] | undefined {
  * least half the frames AND strictly more often than a side rail — with a
  * tied or more frequent rail the conservative answer keeps the rail shell.
  */
-export function inferExistingShell(input: unknown): ExistingShellInference | undefined {
+export function inferExistingShell(
+  input: unknown,
+  options?: InferExistingShellOptions | string,
+): ExistingShellInferenceResult | undefined {
   const frames = framesFromInspectResult(input);
   if (frames === undefined) return undefined;
 
+  const currentScreenNames = currentScreenNamesFrom(input, options);
+  // `examinedTotal` counts every usable frame seen; `examined` (reported as
+  // framesUsed) counts only those left after same-name self-generated
+  // frames are skipped — the majority below is over `examined`.
+  let examinedTotal = 0;
   let examined = 0;
+  let skippedSelfGenerated = 0;
   let topFrames = 0;
   let sideFrames = 0;
   let stepFrames = 0;
@@ -278,6 +367,17 @@ export function inferExistingShell(input: unknown): ExistingShellInference | und
     const frameH = numOrUndefined(rawFrame.height) ?? numOrUndefined(rawFrame.h);
     const rawChildren = Array.isArray(rawFrame.children) ? rawFrame.children : [];
     if (!(frameW !== undefined && frameW > 0 && frameH !== undefined && frameH > 0) || rawChildren.length === 0) continue;
+
+    examinedTotal += 1;
+    // Skip frames this pipeline generated for the screen being planned:
+    // same normalised name as the current screen (see above). Position is
+    // deliberately not consulted — a real screen at x>=240 in a placement
+    // row must still count.
+    const frameName = normalizedFrameName(rawFrame.name);
+    if (frameName !== undefined && currentScreenNames.has(frameName)) {
+      skippedSelfGenerated += 1;
+      continue;
+    }
 
     const frameX = numOrUndefined(rawFrame.x) ?? 0;
     const frameY = numOrUndefined(rawFrame.y) ?? 0;
@@ -367,6 +467,8 @@ export function inferExistingShell(input: unknown): ExistingShellInference | und
     }
   }
 
+  // Majority evidence is required AFTER the self-generated exclusion:
+  // fewer than two remaining frames is no evidence, whatever was skipped.
   if (examined < 2) return undefined;
 
   const threshold = Math.ceil(examined / 2);
@@ -377,18 +479,24 @@ export function inferExistingShell(input: unknown): ExistingShellInference | und
   const stepBar = nav === "top" && stepFrames >= threshold;
   const topNavHeight = nav === "top" && topHeightMedian !== undefined ? Math.round(topHeightMedian) : undefined;
 
+  const skippedNote =
+    skippedSelfGenerated > 0
+      ? ` ${skippedSelfGenerated} frame(s) named like the screen being planned were skipped as earlier outputs of this same screen, not existing evidence.`
+      : "";
   const because =
     nav === "top"
-      ? `${topFrames} of ${examined} existing top-level frames share a top nav band${topNavHeight !== undefined ? ` (median ${topNavHeight}px)` : ""}${stepBar ? ` and ${stepFrames} share a step bar below it` : ""}; ${sideFrames} share a side rail — the top-nav majority is reused`
+      ? `${topFrames} of ${examined} existing top-level frames share a top nav band${topNavHeight !== undefined ? ` (median ${topNavHeight}px)` : ""}${stepBar ? ` and ${stepFrames} share a step bar below it` : ""}; ${sideFrames} share a side rail — the top-nav majority is reused.${skippedNote}`
       : nav === "side"
-        ? `${sideFrames} of ${examined} existing top-level frames share a side rail (${topFrames} share a top nav) — the side-rail majority is kept`
-        : `${examined} existing top-level frames examined: ${topFrames} share a top nav band and ${sideFrames} share a side rail, neither in a majority over the other — no shared navigation shell is claimed`;
+        ? `${sideFrames} of ${examined} existing top-level frames share a side rail (${topFrames} share a top nav) — the side-rail majority is kept.${skippedNote}`
+        : `${examined} existing top-level frames examined: ${topFrames} share a top nav band and ${sideFrames} share a side rail, neither in a majority over the other — no shared navigation shell is claimed.${skippedNote}`;
 
   return {
     nav,
     ...(topNavHeight !== undefined ? { topNavHeight } : {}),
     stepBar,
-    framesExamined: examined,
+    framesExamined: examinedTotal,
+    framesUsed: examined,
+    framesSkippedSelfGenerated: skippedSelfGenerated,
     topNavFrames: topFrames,
     sideRailFrames: sideFrames,
     stepBarFrames: stepFrames,
@@ -406,11 +514,16 @@ export const inferShellReuse = inferExistingShell;
  * request method, plugin error/timeout, unusable payload) yields no hint
  * and planning proceeds exactly as before.
  */
-export async function inferExistingShellFromSession(session: Session | null): Promise<ExistingShellInference | undefined> {
+export async function inferExistingShellFromSession(
+  session: Session | null,
+  options?: InferExistingShellOptions | string,
+): Promise<ExistingShellInferenceResult | undefined> {
   if (!session || typeof session.request !== "function") return undefined;
   try {
+    // Depth 1 is explicit: inspect_file now defaults to summary-only
+    // (depth 0) frames, and shell inference needs frame children.
     const file = await session.request("inspect_file", { depth: 1, budget: 120 });
-    return inferExistingShell(file);
+    return inferExistingShell(file, options);
   } catch {
     return undefined;
   }
@@ -507,9 +620,20 @@ export function buildPlan(
   // Session-inferred shell evidence (frame counts) enriches the planner's
   // shellReuse receipt so a caller can see the majority that chose the shell.
   if (plan.shellReuse !== undefined && opts.shellInference !== undefined) {
+    const inference = opts.shellInference as ExistingShellInference & {
+      framesUsed?: number;
+      framesSkippedSelfGenerated?: number;
+    };
     plan.shellReuse = {
       ...plan.shellReuse,
       framesExamined: opts.shellInference.framesExamined,
+      // Frames actually used as evidence: the inference reports them after
+      // skipping same-name self-generated frames; older inference shapes
+      // without the field used every examined frame.
+      framesUsed: inference.framesUsed ?? opts.shellInference.framesExamined,
+      ...(inference.framesSkippedSelfGenerated !== undefined
+        ? { framesSkippedSelfGenerated: inference.framesSkippedSelfGenerated }
+        : {}),
       topNavFrames: opts.shellInference.topNavFrames,
       sideRailFrames: opts.shellInference.sideRailFrames,
       stepBarFrames: opts.shellInference.stepBarFrames,
@@ -1063,7 +1187,25 @@ export async function planScreenTool(session: Session | null, rawArgs: unknown):
   // defaulting to a 240px left rail. An explicit `existingShell` arg wins
   // and skips the inspection; inspection failure/unavailability yields no
   // hint and never fails planning.
-  const inferredShell = args.existingShell !== undefined ? undefined : await inferExistingShellFromSession(session);
+  //
+  // The current screen's name travels into the inference so frames this
+  // pipeline already generated for THIS screen (named after the intent /
+  // canvas — `args.name`, else the canvas name derived from the effective
+  // decision, exactly as the planner names it) are skipped rather than
+  // counted as existing-screen evidence.
+  const effectiveDecision =
+    args.primaryDecision ?? (args.archetype !== undefined ? archetypeFor(args.archetype)?.decision : undefined) ?? "";
+  const derivedScreenName = effectiveDecision.trim().length > 0 ? screenName({ primaryDecision: effectiveDecision }) : undefined;
+  const currentScreenNames = [args.name, derivedScreenName].filter(
+    (n): n is string => typeof n === "string" && n.trim().length > 0,
+  );
+  const inferredShell =
+    args.existingShell !== undefined
+      ? undefined
+      : await inferExistingShellFromSession(session, {
+          screenName: args.name ?? derivedScreenName,
+          currentScreenNames,
+        });
 
   const result = buildPlan(args, {
     notes,

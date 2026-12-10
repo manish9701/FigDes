@@ -412,6 +412,11 @@ export function firstBuildBlockers(
         // placeholder copy on the screen, block a first build exactly like
         // missing required information does.
         f.id.startsWith("region-empty") ||
+        // Planned primary content (required items, headline, primary action)
+        // missing from the compiled program blocks the same way — the
+        // planned-content-present check's critical findings, never its
+        // warning-level optional ones (those are medium and filtered below).
+        f.id.startsWith("planned-content-missing") ||
         f.id.startsWith("placeholder-copy")) &&
       (f.severity === "critical" || f.severity === "high"),
   );
@@ -757,7 +762,11 @@ export async function designPipelineTool(
   // been a component. The runtime does not create instances, so the pipeline
   // reports the duplication instead of quietly shipping drifting copies.
   const reuse = reuseAdvisory(operations as Array<Record<string, unknown>>);
-  trace.checks.push(...structure.checks);
+  // Response dedup: the offline checks appear ONCE, canonically, at
+  // `structure.checks` on this payload. They are not pushed into
+  // `trace.checks` as well — that field carries the LIVE checks only (below),
+  // so the two arrays partition the full check set instead of repeating it.
+  // Trace stages keep one-line summaries ("N check(s)"), never the array.
   trace.findings.push(...structure.findings);
   stage(trace, "verify-structure", `Structure verified: ${structure.status} (${structure.checks.length} check(s)).`);
 
@@ -933,6 +942,11 @@ export async function designPipelineTool(
     assumptions,
     clarifications,
     blockers,
+    /**
+     * The canonical offline check set — the one enumerable copy on the wire.
+     * Live checks ride `trace.checks`; the report references both instead of
+     * repeating them (see report.ts).
+     */
     structure: {
       status: structure.status,
       checks: structure.checks,
@@ -1436,7 +1450,7 @@ export async function designPipelineTool(
 
     live.checks = [
       ...live.checks.filter((c) =>
-        !["render-freshness", "connector-endpoint-visible", "nodes-created", "live-structure", "live-regions-nonempty", "live-no-placeholder-copy", "review-rules", "live-scan-complete", "geometry-agreement"].includes(c.id),
+        !["render-freshness", "connector-endpoint-visible", "nodes-created", "live-structure", "live-regions-nonempty", "live-no-placeholder-copy", "planned-content-present", "review-rules", "live-scan-complete", "geometry-agreement"].includes(c.id),
       ),
       ...after.checks,
     ];

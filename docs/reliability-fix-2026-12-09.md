@@ -52,15 +52,28 @@ the other is named below; "Open" means nothing changed.
 | --- | --- | --- |
 | E1 pretty-printed twice | Fixed | Default follows the MCP recommendation: the same compact JSON is sent as text content AND structuredContent, so text-only clients keep working. Clients that read structured output can opt into structured-only (one-line text summary) via `FIGDES_STRUCTURED_ONLY=1` or the `x-figdes-structured-only` header. |
 | E2 `runtime_primitives` largest payload | Partial | `names`/`kind` filters and `commonArgs` landed; moving the compute-flavoured primitives into a profile pack did not. |
-| E3 tool listing cost | Fixed | Registered schemas for create_design/modify_design/update_component carry a compact operations schema (strict validation still runs in handlers) and compile_ir registers a compact IR schema; listing is ~77 KB compact. `FIGDES_TOOLSET=lite` registers the loop set. |
+| E3 tool listing cost | Fixed | Registered schemas for create_design/modify_design/update_component carry a compact operations schema (strict validation still runs in handlers) and compile_ir registers a compact IR schema; descriptions are capped at 700 chars at registration and plan_screen/design_pipeline/critique_visual/figdes_use_figma/project_memory register compact schema mirrors. Measured 64.6 KB compact for 45 tools (was ~77 KB). `FIGDES_TOOLSET=lite` registers the loop set. |
 | E4 plan answer repeats itself | Fixed | `plan_screen` defaults to compact (program, planId, decision, template, execution, 3-line rationale); `detail:"full"` returns the whole model. |
-| E5 too many round trips | Partial | Server instructions now lead with `design_pipeline`; its response is not compacted. |
+| E5 too many round trips | Partial | Server instructions now lead with `design_pipeline`; its response no longer repeats itself (offline checks once at `structure.checks`, live checks only in `trace.checks`, the report references instead of repeating, trace stages are one-line summaries). Full response compaction is still open. |
 | E6 reads scan whole pages | Fixed | Per-page count memo invalidated on `documentchange`, `findAllWithCriteria` for type searches. Target-frame scoping is not applied everywhere. |
 | E7 heavy renders | Partial | QA call sites now render JPG at 768 where the image is not decoded; the plugin's own defaults are unchanged. |
 | E8 no cost per call | Fixed | Milliseconds and bytes per call in metrics and the activity feed, with an 8 KB warning. Render counting still happens only in `render_design`. |
+
+## Live-retest follow-ups (2026-12-10)
+
+- **Stated information is placed.** `availableInformation` items a brief states but does not mark required are promoted to optional information (`pipeline/brief.ts`), so the planner has six real things to show instead of a derivation warning and a purpose sentence pasted everywhere (`tests/pipeline-information.test.mjs`).
+- **Empty regions are dropped, not filled with copies.** Navigation, inspector, status-rail, secondary/support and footer regions may only carry brief-derived substantive content (states, unused information, stated values, product identity for nav, actions for footer/header). A restricted region with nothing substantive is dropped from the plan/program instead of repeating the purpose sentence; header/content/action are never dropped this way, so the empty-shell refusal still guards a contentless screen (`pipeline/plan.ts`, `pipeline/program.ts`).
+- **The visual pass checks planned content.** `planned-content-present` compares the plan's content slots against live text: a missing required item fails the check with a critical finding (so `verified` is unreachable), a missing optional/supporting item is review-level (`pipeline/verify.ts`, `pipeline/tools.ts`).
+- **Icons wired through buttons.** The Phosphor regular registry moved to `shared/icons.ts` (102 glyphs, adding chair, sofa, ruler, truck, camera, bag, package and image). Semantic `button`/`iconButton` draw the glyph vector (pre-scaled via `shared/path.ts` `scalePathData`, since the plugin does not resize createVector paths); unknown or missing names record a named `icon` violation and draw no placeholder rectangle — the white "Icon slot" box is gone from the inline path, the library fallback and the masters (button/iconButton `asComponent` now instances a per-icon master). The native builder `button` gained an `icon` option.
+- **Hosted persistence unified.** Decision records now follow `DESIGN_AGENT_JOB_DIR` (the specific `DESIGN_AGENT_DECISION_RECORD_DIR` override still wins), so the job ledger, plan registry and decision records share one durable directory; `render.yaml` mounts a persistent disk at `/var/data` for hosted deploys. External stores (Redis/S3) are not implemented — persistence is that filesystem path only.
+- **Shell reuse skips the pipeline's own outputs.** `plan_screen`'s existing-shell inference excludes frames named after the screen being planned (earlier builds of the same screen) before applying the majority rule, and reports `framesUsed`/`framesSkippedSelfGenerated` (`plan/tools.ts`, `plan/planner.ts`).
+- **`inspect_file` is summary-only by default.** Omitting `depth` returns frame summaries with omitted-child counts; explicit `depth >= 1` behaves as before (shell inference passes it explicitly).
 
 ## Verification
 
 `npm test` passes in full on the combined tree (see the run log), including the
 new `tests/issue-31-defect-fixes.test.mjs` and the existing reliability,
-review, runtime, plan, native, plugin and end-to-end suites.
+review, runtime, plan, native, plugin and end-to-end suites. The suites outside
+the main chain (`test:issue25`, `test:issue26`, `test:issue28`, `test:issue29`,
+`test:issue30`, `issue-27-topology-inspector`, `issue-31-defect-fixes`) also
+pass, and the cross-domain benchmark passes all 11 fixtures.

@@ -1,0 +1,45 @@
+# FigDes server — Render Blueprint (documentation-as-code for a hosted deploy).
+#
+# Why this file exists: on Render's free tier the filesystem is ephemeral, so
+# the server's three durable stores — the job ledger (job-ledger.json), the
+# plan registry (plan-registry.json) and the pipeline's decision records
+# (decision-records/) — were lost on every redeploy/restart. Attaching a
+# persistent disk and pointing DESIGN_AGENT_JOB_DIR at its mount path keeps
+# all three across deploys. Persistent disks require a paid plan, hence
+# `starter` (the smallest paid web-service plan in Render's Blueprint schema);
+# a disk-backed service also cannot be scaled to multiple instances, so this
+# is deliberately a single-instance service.
+#
+# `PLUGIN_SECRET` uses `sync: false` so Render prompts for it in the
+# dashboard at Blueprint creation instead of a secret being committed here.
+# `DESIGN_AGENT_SECRET` is intentionally NOT declared: ChatGPT custom MCP
+# connectors cannot send a bearer token, so setting it would break that
+# client. Add it (also `sync: false`) only for header-capable clients.
+
+services:
+  - type: web
+    runtime: node
+    name: figma-design-agent
+    plan: starter
+    # esbuild (used by build:server) is a devDependency, so install dev deps
+    # explicitly rather than relying on NODE_ENV pruning.
+    buildCommand: npm install --include=dev && npm run build:server
+    # The server entrypoint directly — NOT `npm start`, which is the local
+    # tunnel launcher (scripts/launch.mjs) and must not run on Render.
+    startCommand: node mcp-server/dist/index.js
+    healthCheckPath: /health
+    disk:
+      name: figdes-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      # Render provides PORT; the server defaults HOST to 127.0.0.1, which is
+      # unreachable from outside the instance, so bind all interfaces.
+      - key: HOST
+        value: 0.0.0.0
+      # The persistent-disk mount: job-ledger.json, plan-registry.json and
+      # decision-records/ all persist under this path.
+      - key: DESIGN_AGENT_JOB_DIR
+        value: /var/data
+      - key: PLUGIN_SECRET
+        sync: false

@@ -58,5 +58,5 @@ console.log("applicable:", compiled.applicable, "reflowed:", compiled.reflowed, 
 for (const v of compiled.violations) console.log("V:", v.rule, "|", v.message.slice(0, 160));
 
 console.log("== structure findings (pipeline) ==");
-const checks = r.report?.structurallyVerified?.checks ?? [];
+const checks = r.structure?.checks ?? r.report?.structurallyVerified?.checks ?? [];
 for (const c of checks.filter(c => c.status !== "pass")) console.log(`[${c.status}] ${c.id}: ${c.detail}`);

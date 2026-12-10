@@ -162,7 +162,7 @@
           "x": 0,
           "y": 292,
           "w": 1440,
-          "h": 346
+          "h": 608
         },
         "layoutMode": "free",
         "sizing": {
@@ -214,74 +214,6 @@
         "why": "the relationships the brief names (node topology): a diagram, because a relationship drawn as a row is a list, not a relationship",
         "autoLayout": false,
         "columns": 1
-      },
-      {
-        "id": "support",
-        "role": "secondary",
-        "composition": "table",
-        "parent": null,
-        "order": 2,
-        "bounds": {
-          "x": 0,
-          "y": 670,
-          "w": 1440,
-          "h": 230
-        },
-        "layoutMode": "grid",
-        "sizing": {
-          "width": "fill",
-          "height": "fill"
-        },
-        "grow": 1,
-        "padding": {
-          "top": 24,
-          "right": 24,
-          "bottom": 24,
-          "left": 24
-        },
-        "gap": 16,
-        "align": {
-          "primary": "start",
-          "counter": "start"
-        },
-        "responsive": {
-          "priority": 4,
-          "behavior": "fills the space the diagram leaves; collapses first when the viewport narrows"
-        },
-        "contentHierarchy": [
-          "slot-fill-support-see-the-health-of-th"
-        ],
-        "density": "medium",
-        "relationships": [
-          {
-            "id": "rel-support-primary-visual",
-            "to": "primary-visual",
-            "meaning": "primary surface: the primary signal (cluster health, GPU memory, model throughput), given the most space",
-            "importance": "primary"
-          },
-          {
-            "id": "rel-support-detail",
-            "to": "detail",
-            "meaning": "supporting surface: the underlying data behind the signal (recent deploys, audit log)",
-            "importance": "primary"
-          },
-          {
-            "id": "rel-support-rail",
-            "to": "rail",
-            "meaning": "chrome: state at a glance (cluster health, GPU memory, model throughput), read without focusing",
-            "importance": "secondary"
-          }
-        ],
-        "primitives": [
-          "text"
-        ],
-        "constraints": {
-          "overflow": "forbid"
-        },
-        "priority": 4,
-        "interaction": "read the readouts that support the diagram",
-        "why": "the readouts, summaries and activity that support the diagram without competing with it",
-        "autoLayout": false
       }
     ],
     "content": [
@@ -372,17 +304,6 @@
         "order": 7,
         "because": "Required for the decision: 'recent deploys'.",
         "illustrative": true
-      },
-      {
-        "id": "slot-fill-support-see-the-health-of-th",
-        "kind": "detail",
-        "label": "See the health of the fleet and decide where to intervene",
-        "primitive": "text",
-        "value": null,
-        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
-        "illustrative": true,
-        "regionId": "support",
-        "order": 10000
       }
     ],
     "focal": {
@@ -399,19 +320,14 @@
         "rank": 3,
         "id": "rail",
         "why": "chrome: state at a glance (cluster health, GPU memory, model throughput), read without focusing"
-      },
-      {
-        "rank": 4,
-        "id": "support",
-        "why": "the readouts that support the diagram: subordinate to it, and never competing with it"
       }
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 1203840,
-      "coverage": 0.9288888888888889,
+      "coveredArea": 1249920,
+      "coverage": 0.9644444444444444,
       "largestEmptyBand": 0.035555555555555556,
-      "focalShare": 0.3844444444444444,
+      "focalShare": 0.6755555555555556,
       "notes": []
     }
   },
@@ -441,17 +357,7 @@
       "x": 0,
       "y": 292,
       "width": 1440,
-      "height": 346
-    },
-    {
-      "type": "createFrame",
-      "id": "support",
-      "parent": "root",
-      "name": "Support",
-      "x": 0,
-      "y": 670,
-      "width": 1440,
-      "height": 230
+      "height": 608
     },
     {
       "type": "createText",
@@ -537,15 +443,6 @@
       "name": "node topology",
       "x": 24,
       "y": 24
-    },
-    {
-      "type": "createText",
-      "id": "slot-fill-support-see-the-health-of-th",
-      "parent": "support",
-      "name": "See the health of the fleet and decide w",
-      "x": 24,
-      "y": 24,
-      "width": 1392
     }
   ],
   "structuralChecks": [
@@ -553,14 +450,14 @@
       "id": "regions-built",
       "question": "Was every planned region built?",
       "status": "pass",
-      "detail": "3 region(s) built: rail, primary-visual, support.",
+      "detail": "2 region(s) built: rail, primary-visual.",
       "nodeIds": []
     },
     {
       "id": "regions-on-canvas",
       "question": "Is every region inside the canvas?",
       "status": "pass",
-      "detail": "All 3 region(s) are within the 1440x900 canvas.",
+      "detail": "All 2 region(s) are within the 1440x900 canvas.",
       "nodeIds": []
     },
     {
@@ -575,6 +472,13 @@
       "question": "Is every piece of required information on the screen?",
       "status": "pass",
       "detail": "All 5 required item(s) are present.",
+      "nodeIds": []
+    },
+    {
+      "id": "planned-content-present",
+      "question": "Is the planned primary content on the screen?",
+      "status": "pass",
+      "detail": "All 8 planned content item(s) are present.",
       "nodeIds": []
     },
     {
@@ -597,7 +501,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 93%, largest empty band 4%, focal share 38%.",
+      "detail": "coverage 96%, largest empty band 4%, focal share 68%.",
       "nodeIds": []
     },
     {
@@ -639,7 +543,7 @@
       "id": "regions-nonempty",
       "question": "Does every built region carry real content?",
       "status": "pass",
-      "detail": "Every one of the 3 planned region(s) carries content.",
+      "detail": "Every one of the 2 planned region(s) carries content.",
       "nodeIds": []
     },
     {

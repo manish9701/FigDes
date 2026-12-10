@@ -178,7 +178,13 @@ const InspectArgs = z
 const FileArgs = z
   .object({
     sessionId: SessionArg,
-    depth: z.number().int().min(0).max(6).optional().describe("Depth used for top-level frames. Default 1."),
+    depth: z
+      .number()
+      .int()
+      .min(0)
+      .max(6)
+      .optional()
+      .describe("Depth used for top-level frames. Omit for summary-only frames (depth 0: childCount/omittedChildren, no child expansion); pass 1+ explicitly to expand children."),
     includeText: z.boolean().optional(),
     budget: z.number().int().min(1).max(2000).optional().describe("Max nodes to serialize. Default 250."),
     maxChars: z.number().int().min(1000).max(1000000).optional().describe("Character ceiling, split between the two walks. Default 120000."),
@@ -331,6 +337,80 @@ const UpdateComponentArgs = z
 
 /** Registration mirror of UpdateComponentArgs (see CompactCreateArgs). */
 const CompactUpdateComponentArgs = z.object({ ...UpdateComponentArgs.shape, operations: CompactOperationsArg }).strict();
+
+/**
+ * Registration mirrors for the fattest remaining listing schemas (see
+ * CompactCreateArgs): identical top-level fields, with the large nested
+ * objects replaced by record/array-of-record mirrors. The handlers keep
+ * parsing with the strict schemas (PlanScreenArgs, DesignPipelineArgs,
+ * CritiqueArgs, UseFigmaArgs, ProjectMemoryArgs), so validation is
+ * unchanged — only the tools/list payload shrinks. `figdes_use_figma`'s
+ * mirror additionally drops the per-field .describe() prose (the tool
+ * description and the server instructions carry that guidance); its field
+ * types, limits and defaults are copied exactly from UseFigmaArgs.
+ */
+const CompactPlanScreenArgs = z
+  .object({
+    ...PlanScreenArgs.shape,
+    components: z
+      .array(z.record(z.unknown()))
+      .max(40)
+      .optional()
+      .describe("Known components from find_component ({id,name,...}). Validated strictly by the handler."),
+    artDirection: z
+      .record(z.unknown())
+      .optional()
+      .describe("Art-direction object (visualCharacter, density, strategies). Validated strictly by the handler."),
+    detail: z.enum(["compact", "full"]).optional().default("compact"),
+  })
+  .strict();
+
+const CompactDesignPipelineArgs = z
+  .object({
+    ...DesignPipelineArgs.shape,
+    brief: z
+      .record(z.unknown())
+      .describe("Brief object (screen, purpose, primaryDecision, primaryAction, requiredInformation, visualDirection, ...). Validated strictly by the handler."),
+  })
+  .strict();
+
+const CompactCritiqueArgs = z
+  .object({
+    ...CritiqueArgs.shape,
+    visionCriticObservations: z.record(z.unknown()).optional().describe("Visual observations object. Validated strictly by the handler."),
+    rubric: z.record(z.unknown()).optional().describe("Fixed rubric object. Validated strictly by the handler."),
+    visualFindings: z.array(z.record(z.unknown())).max(20).optional().describe("Defects seen in the render. Validated strictly by the handler."),
+    priorFindings: z.array(z.record(z.unknown())).max(30).optional().describe("Findings from the previous render. Validated strictly by the handler."),
+  })
+  .strict();
+
+const CompactUseFigmaArgs = z
+  .object({
+    sessionId: z.string().max(200).optional(),
+    script: z.string().max(160000).describe("JavaScript for the Figma Plugin API (figma + figdes builder). Validated strictly by the handler."),
+    readonly: z.boolean().optional(),
+    timeoutMs: z.number().int().min(5000).max(300000).optional(),
+    renderAfter: z.enum(["none", "first-created", "explicit", "auto"]).optional().default("none"),
+    renderNodeId: z.string().max(200).optional(),
+    renderMaxWidth: z.number().int().min(256).max(2048).optional().default(1024),
+    renderDetail: z.enum(["low", "high"]).optional().default("low"),
+    partialCommit: z.boolean().optional(),
+    transactionId: z.string().max(200).optional(),
+    dryRun: z.boolean().optional(),
+    approved: z.boolean().optional(),
+    reason: z.string().max(400).optional(),
+    plan: z.unknown().optional(),
+    planId: z.string().max(200).optional(),
+    planRef: z.string().max(200).optional(),
+  })
+  .strict();
+
+const CompactProjectMemoryArgs = z
+  .object({
+    ...ProjectMemoryArgs.shape,
+    note: z.record(z.unknown()).optional().describe("Note object for action 'record' ({id,note,...}). Validated strictly by the handler."),
+  })
+  .strict();
 
 const CreateComponentSetArgs = z
   .object({
@@ -1263,9 +1343,20 @@ export const TOOLS: ToolDefinition[] = [  {
     inputSchema: FileArgs,
     handler: async (args, registry) => {
       const parsed = FileArgs.parse(args ?? {});
-      const { sessionId, ...rest } = parsed;
+      const { sessionId } = parsed;
       const session = registry.resolve(sessionId);
-      return viaPlugin(session, "inspect_file", rest);
+      // Pass depth (and every other optional) through only when the caller
+      // actually supplied it: an omitted depth must reach the plugin as
+      // absent so inspect_file applies its summary-only default (depth 0
+      // for top-level frames) instead of an injected default.
+      return viaPlugin(session, "inspect_file", {
+        ...(parsed.depth !== undefined ? { depth: parsed.depth } : {}),
+        ...(parsed.includeText !== undefined ? { includeText: parsed.includeText } : {}),
+        ...(parsed.budget !== undefined ? { budget: parsed.budget } : {}),
+        ...(parsed.maxChars !== undefined ? { maxChars: parsed.maxChars } : {}),
+        ...(parsed.includeVectorData !== undefined ? { includeVectorData: parsed.includeVectorData } : {}),
+        ...(parsed.cursor !== undefined ? { cursor: parsed.cursor } : {}),
+      });
     },
   },
 
@@ -1604,7 +1695,7 @@ export const TOOLS: ToolDefinition[] = [  {
     title: "Judge whether a design is good, not just correct",
     description:
       "The aesthetic critic: evaluate a program (or a live Figma node via nodeId plus visionCriticObservations from the render) on focal clarity, hierarchy, composition, whitespace, density, repetition, card-wall tendency, visual balance, data-visualization quality, surface hierarchy, depth, and template feel. Returns verdict PASS / WATCH / FAIL plus the authoritative qualityGate (PASS / REVIEW / FAIL with blockingIssues, repairPlan and renderRequired). FAIL means repair before done; REVIEW means render and judge before done. Structural issues (overflow, contrast, naming) belong to review_design and are NOT mixed in here. Deterministic and free: run it alongside score_design before presenting anything. For the image-grounded loop: report what you see as visualFindings (area + defect + severity); each is localized to measured node ids with a repair that cites it. After fixing, re-run with priorFindings plus fresh visualFindings — the resolution (resolved / persisting / introduced) is the verification that the loop improved something.",
-    inputSchema: CritiqueArgs,
+    inputSchema: CompactCritiqueArgs,
     handler: async (args, registry) => critiqueVisualTool(args, registry),
   },
 
@@ -1911,7 +2002,7 @@ inputSchema: CompactCompileArgs,
     title: "Read and record durable project design memory",
     description:
       "Durable, structured notes about how this project should look — separate from conversation memory, stored as JSON next to the project so it can be read, diffed and corrected. Read it before designing anything non-trivial: it is where decisions like 'topology screens work better as large spatial diagrams' live. Record an observation only when the user states a preference or confirms a direction, never on your own initiative — a memory full of your own guesses stops being trusted. Recording the same id twice updates the note instead of adding a contradictory one.",
-    inputSchema: ProjectMemoryArgs,
+    inputSchema: CompactProjectMemoryArgs,
     handler: async (args, registry) => {
       const parsed = ProjectMemoryArgs.parse(args);
       return projectMemoryTool(registry.resolve(parsed.sessionId), parsed);
@@ -1935,7 +2026,7 @@ inputSchema: CompactCompileArgs,
     title: "Plan a screen before drawing it",
     description:
       "Start here for any new screen (recommended before design_runtime, compile_ir, create_design or figdes_use_figma). States the primary decision the user makes, infers the composition that follows from it, and returns a 2D composition model with real geometry, an ordered region list where each region says why it exists, the art director's decisions (focal, hierarchy, strategies, states, risks), a five-pass build plan, full structural variants to compare, and a preview of which product rules the plan will trip. Accepts an archetype ('model-fit', 'topology'...) that presets objective, decision and anti-patterns. Creates nothing, so a wrong composition costs one message instead of an undo. The result carries a planId this server issued — build from its program (it carries the planId) or pass the planId to your build tool, because build tools refuse unprovenanced screens. The result also carries intelligence provenance (applied:true, decisionKind, compositionHintApplied) proving classification ran. A page type is not a decision: 'dashboard' or 'overview' will be pushed back on, because page types are what produce generic layouts. Returns a compact plan by default (program, planId, decision, template, execution, three-line rationale); pass detail:'full' for the 2D composition model, every region's reason, the five-pass plan and structural variants.",
-    inputSchema: PlanScreenArgs,
+    inputSchema: CompactPlanScreenArgs,
     handler: async (args, registry) => {
       const parsed = PlanScreenArgs.parse(args);
       return planScreenTool(registry.resolve(parsed.sessionId), parsed);
@@ -1959,7 +2050,7 @@ inputSchema: CompactCompileArgs,
     title: "Turn a brief into a composed, verified Figma screen",
     description:
       "The enforced-intelligence loop in one call: normalize the brief, plan the composition, build it from semantic primitives, verify the resolved geometry, apply it as one tracked transaction, read the built screen back, run the review rules, render it, repair what can be repaired safely, and report what was generated, what was verified, what was repaired and what is still unverified. Skills, composition alternatives, the build-time product guard and the final guard always run — the report carries intelligence-applied:true. A brief that contradicts itself is refused before anything is created; a check that could not run is reported as unverified rather than as a pass. Pass mode:'plan' to get the plan, the program and the structural verification without touching Figma.",
-    inputSchema: DesignPipelineArgs,
+    inputSchema: CompactDesignPipelineArgs,
     handler: async (args, registry) => {
       const parsed = DesignPipelineArgs.parse(args);
       // Issue #25 RC2: plan mode and dryRun now resolve the session when it is
@@ -1980,8 +2071,8 @@ inputSchema: CompactCompileArgs,
     name: "figdes_use_figma",
     title: "Native Composition Execution",
     description:
-      "Execute JavaScript directly in the Figma Plugin API context. This is the primary builder for composition-led screens, and it bypasses design intelligence entirely (no decision classification, no composition hints, no build-time product guard) — for new screens, plan first with plan_screen or design_pipeline and run design_guard(inspect:true) on the built frame afterwards. The script receives the real figma API plus a high-level figdes builder: construction helpers stack/frame/text/rect/ellipse/line/vector/component/instance/connect already answer Figma's pushing-order footguns; the composition helpers label/button/titledFrame/icon/dotGrid give the same treatment to common parts (figdes.icon name is a built-in Phosphor regular icon library (90+ glyphs: check, close, plus, minus, arrows, carets, warning, search, home, user, settings, trash, pencil, download, upload, copy, link, lock, shield, bell, mail, calendar, clock, folder, file, star, heart, sun, moon, eye, info, menu, chartBar, phone, chat, globe, rocket, database, cloud, cpu, wallet, creditCard, compass, filter, play, pause, video, mic, bookmark, tag, flag, trophy, target, robot, sparkles, zap, wifi, dot). figdes.issues() reports every repair the builder made (sizing fallbacks, unusable vector data) instead of swallowing them, layout sizing (widthSizing/heightSizing FILL/HUG) is context-checked, and vector paths are normalised (relative commands, shorthands, arcs) before Figma sees them. Prefer figdes for construction and raw figma for advanced API work. Return rootId/createdNodeIds/mutatedNodeIds. Mutating scripts default to renderAfter='auto' — the built node is rendered and returned with the result; pass 'none' to defer, or 'explicit' with renderNodeId. Failing scripts roll back unless partialCommit:true keeps the completed prefix as transaction-partial work with exact created ids. Native writes are transactional and serialized per session; timeout is an execution watchdog that waits for an in-flight script to settle before rollback, preventing late mutations.",
-    inputSchema: UseFigmaArgs,
+      "Execute JavaScript directly in the Figma Plugin API context. This is the primary builder for composition-led screens, and it bypasses design intelligence entirely (no decision classification, no composition hints, no build-time product guard) — for new screens, plan first with plan_screen or design_pipeline and run design_guard(inspect:true) on the built frame afterwards. The script receives the real figma API plus a high-level figdes builder: construction helpers stack/frame/text/rect/ellipse/line/vector/component/instance/connect already answer Figma's pushing-order footguns; the composition helpers label/button/titledFrame/icon/dotGrid give the same treatment to common parts (figdes.icon name is a built-in Phosphor regular icon library (90+ glyphs: check, close, plus, minus, arrows, carets, warning, search, home, user, settings, trash, pencil, download, upload, copy, link, lock, shield, bell, mail, calendar, clock, folder, file, star, heart, sun, moon, eye, info, menu, chartBar, phone, chat, globe, rocket, database, cloud, cpu, wallet, creditCard, compass, filter, play, pause, video, mic, bookmark, tag, flag, trophy, target, robot, sparkles, zap, wifi, chair, sofa, ruler, truck, camera, bag, package, image, dot). figdes.issues() reports every repair the builder made (sizing fallbacks, unusable vector data) instead of swallowing them, layout sizing (widthSizing/heightSizing FILL/HUG) is context-checked, and vector paths are normalised (relative commands, shorthands, arcs) before Figma sees them. Prefer figdes for construction and raw figma for advanced API work. Return rootId/createdNodeIds/mutatedNodeIds. Mutating scripts default to renderAfter='auto' — the built node is rendered and returned with the result; pass 'none' to defer, or 'explicit' with renderNodeId. Failing scripts roll back unless partialCommit:true keeps the completed prefix as transaction-partial work with exact created ids. Native writes are transactional and serialized per session; timeout is an execution watchdog that waits for an in-flight script to settle before rollback, preventing late mutations.",
+    inputSchema: CompactUseFigmaArgs,
     handler: async (args, registry) => {
       // Issue #26: the provenance markers (and the explicit approved+reason
       // justification) are declared on UseFigmaArgs so strict clients stop

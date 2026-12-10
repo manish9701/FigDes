@@ -161,7 +161,34 @@ export function buildReport(input: ReportInput): PipelineReport {
   const repairSummary =
     input.repairTraces !== undefined && input.repairTraces.length > 0 ? summarizeRepairs(input.repairTraces) : null;
 
-  return {
+  /**
+   * Response dedup: the checks appear once canonically on the wire payload —
+   * offline checks at top-level `structure.checks`, live checks at
+   * `trace.checks` — so `structurallyVerified` carries only a reference
+   * (`checksRef` + `checkCount`) in its enumerable shape. The combined
+   * `checks` array and the full `trace` remain readable as legacy
+   * in-process accessors (defined non-enumerable below): existing callers
+   * that read `report.structurallyVerified.checks` / `report.trace` in JS
+   * keep working, while JSON serialization of the pipeline response no
+   * longer repeats the check set (or the whole trace) a second time.
+   */
+  const combinedChecks = [...input.structure.checks, ...(input.live?.checks ?? [])];
+  const structurallyVerified: PipelineReport["structurallyVerified"] = {
+    status: structureStatus,
+    checks: combinedChecks,
+    checkCount: combinedChecks.length,
+    checksRef:
+      "Canonical checks: offline at structure.checks, live at trace.checks (this report's top-level siblings on the pipeline response).",
+    detail: input.live?.detail ?? input.structure.detail,
+  };
+  Object.defineProperty(structurallyVerified, "checks", {
+    value: combinedChecks,
+    enumerable: false,
+    writable: true,
+    configurable: true,
+  });
+
+  const report: PipelineReport = {
     status,
     summary,
     generated: {
@@ -172,11 +199,7 @@ export function buildReport(input: ReportInput): PipelineReport {
       nodeIds: input.nodeIds,
       transactionId: input.transactionId,
     },
-    structurallyVerified: {
-      status: structureStatus,
-      checks: [...input.structure.checks, ...(input.live?.checks ?? [])],
-      detail: input.live?.detail ?? input.structure.detail,
-    },
+    structurallyVerified,
     visuallyReviewed: {
       status: visualStatus,
       detail: input.visual.detail,
@@ -213,6 +236,16 @@ export function buildReport(input: ReportInput): PipelineReport {
     // report that never measured a live file carries no builds block.
     ...(input.builds ? { builds: input.builds } : {}),
   };
+  // The trace travels once, at the pipeline response's top level. This
+  // legacy in-process accessor keeps `report.trace` readable for existing
+  // JS callers without serializing the whole trace a second time.
+  Object.defineProperty(report, "trace", {
+    value: input.trace,
+    enumerable: false,
+    writable: true,
+    configurable: true,
+  });
+  return report;
 }
 
 function summarize(

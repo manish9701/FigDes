@@ -74,6 +74,77 @@ function findingId(rule: string, index: number): string {
   return `${rule}-${String(index + 1).padStart(2, "0")}`;
 }
 
+/* -------------------------------------------------------------------------- */
+/* Planned-content presence — the plan's own labels are the checklist          */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One item the plan promised to put on the screen.
+ *
+ * The checklist is built from `plan.content` slot labels — not only from the
+ * brief's information lists — so purpose-derived slots (the headline, the
+ * primary action, structural fills) are covered too. An item is `required`
+ * (missing = critical + check fail) when the brief lists it as required
+ * information, or when the slot itself carries the screen's primary content
+ * (its reason says so, or it is a heading/action slot). Everything else the
+ * plan placed (supporting/optional information, the product eyebrow,
+ * secondary actions, the states strip) is warning-level when missing.
+ */
+interface PlannedContentItem {
+  label: string;
+  required: boolean;
+  slotId: string;
+  regionId: string;
+}
+
+function plannedContentChecklist(
+  plan: Pick<CompositionPlan, "content">,
+  brief?: Pick<NormalizedBrief, "requiredInformation" | "optionalInformation">,
+): PlannedContentItem[] {
+  const slots = plan.content ?? [];
+  const requiredKeys = new Set((brief?.requiredInformation ?? []).map((s) => normalizeCopyText(s)));
+  const optionalKeys = new Set((brief?.optionalInformation ?? []).map((s) => normalizeCopyText(s)));
+  const byLabel = new Map<string, PlannedContentItem>();
+  for (const slot of slots) {
+    const label = slot.label?.trim() ?? "";
+    if (label.length === 0) continue;
+    const key = normalizeCopyText(label);
+    const isEyebrow = (slot.id ?? "").endsWith("eyebrow");
+    const isSecondaryAction = (slot.id ?? "").includes("secondary");
+    let required: boolean;
+    if (requiredKeys.has(key)) {
+      required = true;
+    } else if (optionalKeys.has(key)) {
+      required = false;
+    } else if (isEyebrow || isSecondaryAction) {
+      required = false;
+    } else if ((slot.because ?? "").startsWith("Required for the decision")) {
+      required = true;
+    } else if (slot.kind === "heading" || slot.kind === "action") {
+      // Purpose-derived headline/primary-action slots: primary content by
+      // construction, even though no information list names them.
+      required = true;
+    } else {
+      required = false;
+    }
+    const existing = byLabel.get(key);
+    if (existing !== undefined) {
+      // The same copy planned twice is checked once, at the stronger level.
+      existing.required = existing.required || required;
+      continue;
+    }
+    byLabel.set(key, { label, required, slotId: slot.id, regionId: slot.regionId });
+  }
+  return [...byLabel.values()];
+}
+
+/** Normalized substring presence: a live text carries the planned label. */
+function plannedItemPresent(label: string, normalizedTexts: string[]): boolean {
+  const needle = normalizeCopyText(label);
+  if (needle.length === 0) return true;
+  return normalizedTexts.some((t) => t.length > 0 && (t === needle || t.includes(needle)));
+}
+
 /**
  * Verifies the plan against the compiled program.
  *
@@ -195,6 +266,64 @@ export function verifyPlan(
       why: "The brief says the screen cannot work without it. A screen that works without it is a different screen.",
       evidence: { kind: "brief", detail: `required: ${item}` },
       fix: `Add '${item}' to the plan's content, in the region that serves it.`,
+      automatable: true,
+    });
+  }
+
+  /* --- 4b. the planned primary content is on the screen ------------------- */
+
+  /**
+   * The plan's own slot labels are the checklist (see plannedContentChecklist):
+   * required information the brief named, plus the purpose-derived headline
+   * and action slots the plan placed. A missing required/headline item fails
+   * this check (critical), so `statusOf` fails and buildReport can never
+   * reach "verified" — the same propagation as regions-nonempty. Missing
+   * supporting/optional items are warning-level (review), not a fail.
+   */
+  const plannedItems = plannedContentChecklist(plan, brief);
+  const plannedTexts = labels.filter((l) => l.trim().length > 0);
+  const missingPlannedRequired = plannedItems.filter((p) => p.required && !plannedItemPresent(p.label, plannedTexts));
+  const missingPlannedOptional = plannedItems.filter((p) => !p.required && !plannedItemPresent(p.label, plannedTexts));
+  checks.push({
+    id: "planned-content-present",
+    question: "Is the planned primary content on the screen?",
+    status: missingPlannedRequired.length > 0 ? "fail" : missingPlannedOptional.length > 0 ? "review" : "pass",
+    detail:
+      missingPlannedRequired.length === 0 && missingPlannedOptional.length === 0
+        ? `All ${plannedItems.length} planned content item(s) are present.`
+        : [
+            missingPlannedRequired.length > 0 ? `Missing planned primary content: ${missingPlannedRequired.map((p) => p.label).join(", ")}.` : "",
+            missingPlannedOptional.length > 0 ? `Missing supporting content: ${missingPlannedOptional.map((p) => p.label).join(", ")}.` : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+    nodeIds: [...missingPlannedRequired, ...missingPlannedOptional].map((p) => p.slotId),
+  });
+  for (const [i, item] of missingPlannedRequired.entries()) {
+    findings.push({
+      id: findingId("planned-content-missing", i),
+      stage: "structure",
+      severity: "critical",
+      confidence: 0.9,
+      nodeIds: [item.slotId],
+      summary: `Planned primary content '${item.label}' is not on the screen.`,
+      why: "The plan promised this content — required information, the headline or the primary action — and a verified screen must contain what it planned. Structure can be perfect around an absent primary element and the screen still fails its task.",
+      evidence: { kind: "plan", detail: `slot ${item.slotId} in region ${item.regionId}: ${item.label}` },
+      fix: `Put '${item.label}' on the screen (slot '${item.slotId}' in region '${item.regionId}'), or remove it from the plan's content.`,
+      automatable: true,
+    });
+  }
+  for (const [i, item] of missingPlannedOptional.entries()) {
+    findings.push({
+      id: findingId("planned-content-missing-optional", i),
+      stage: "structure",
+      severity: "medium",
+      confidence: 0.7,
+      nodeIds: [item.slotId],
+      summary: `Planned supporting content '${item.label}' is not on the screen.`,
+      why: "Supporting information the plan placed but the build did not emit lowers the screen's completeness without removing its primary content. It is recorded as a warning, not dressed up as a failure of the primary task.",
+      evidence: { kind: "plan", detail: `slot ${item.slotId} in region ${item.regionId}: ${item.label}` },
+      fix: `Emit '${item.label}' (slot '${item.slotId}'), supply its value so its instrument is not omitted, or remove it from the plan's content.`,
       automatable: true,
     });
   }
@@ -843,6 +972,76 @@ export function verifyLive(
         why: "Template filler reached the canvas, so part of the screen carries no information from the brief. A screen with placeholder copy cannot be reported verified.",
         evidence: { kind: "rule", detail: `text node ${n.id}: ${n.text?.content}` },
         fix: "Replace the placeholder text with copy derived from the brief (purpose/primary decision, primary action, stated values or states).",
+        automatable: false,
+      });
+    }
+
+    /**
+     * The planned primary content must be present in the file, not only in
+     * the plan: every slot label in `plan.content` is checked against the
+     * live TEXT nodes' content (normalized substring match, the same shape
+     * as the offline required-information check). This is the check that
+     * catches a built screen with no products, no comparison and no photos
+     * passing while its regions, geometry and render all looked fine.
+     *
+     * Required/headline/action items missing in the file fail the check
+     * (critical) — propagated exactly like live-regions-nonempty, so
+     * buildReport cannot reach "verified". Supporting/optional items are
+     * warning-level (medium + review). The root frame is exempt from the
+     * text pool for the same reason live-regions-nonempty exempts it: the
+     * root is the whole screen (its name is the canvas name, not content),
+     * and unit-shaped evidence conflates it with a planned region.
+     */
+    const plannedItems = plannedContentChecklist(plan);
+    const liveTexts = metrics.nodes
+      .filter((n) => n.id !== rootNodeId && n.type === "TEXT")
+      .map((n) => n.text?.content ?? n.name ?? "")
+      .filter((t) => t.trim().length > 0)
+      .map((t) => normalizeCopyText(t));
+    const missingLiveRequired = plannedItems.filter((p) => p.required && !plannedItemPresent(p.label, liveTexts));
+    const missingLiveOptional = plannedItems.filter((p) => !p.required && !plannedItemPresent(p.label, liveTexts));
+    checks.push({
+      id: "planned-content-present",
+      question: "Is the planned primary content present in the built screen?",
+      status: missingLiveRequired.length > 0 ? "fail" : missingLiveOptional.length > 0 ? "review" : "pass",
+      detail:
+        missingLiveRequired.length === 0 && missingLiveOptional.length === 0
+          ? plannedItems.length === 0
+            ? "The plan carries no content slots to check."
+            : `All ${plannedItems.length} planned content item(s) are present in the built screen's text.`
+          : [
+              missingLiveRequired.length > 0 ? `Missing planned primary content in the file: ${missingLiveRequired.map((p) => p.label).join(", ")}.` : "",
+              missingLiveOptional.length > 0 ? `Missing supporting content in the file: ${missingLiveOptional.map((p) => p.label).join(", ")}.` : "",
+            ]
+              .filter(Boolean)
+              .join(" "),
+      nodeIds: [...missingLiveRequired, ...missingLiveOptional].map((p) => p.slotId),
+    });
+    for (const [i, item] of missingLiveRequired.entries()) {
+      findings.push({
+        id: findingId("planned-content-missing", i),
+        stage: "live",
+        severity: "critical",
+        confidence: 0.95,
+        nodeIds: [item.slotId],
+        summary: `Planned primary content '${item.label}' is missing from the built screen.`,
+        why: "The plan promised this content and the file does not contain it: the screen was built without its primary material, however clean its geometry is. A screen missing its planned primary content cannot be reported verified.",
+        evidence: { kind: "plan", detail: `slot ${item.slotId} in region ${item.regionId}: ${item.label}` },
+        fix: `Build '${item.label}' into region '${item.regionId}' (slot '${item.slotId}'), or remove it from the plan's content and rebuild.`,
+        automatable: false,
+      });
+    }
+    for (const [i, item] of missingLiveOptional.entries()) {
+      findings.push({
+        id: findingId("planned-content-missing-optional", i),
+        stage: "live",
+        severity: "medium",
+        confidence: 0.8,
+        nodeIds: [item.slotId],
+        summary: `Planned supporting content '${item.label}' is missing from the built screen.`,
+        why: "Supporting content the plan placed is absent from the file, so the screen is less complete than planned without losing its primary task. Warning-level: recorded, not a failure of the primary content.",
+        evidence: { kind: "plan", detail: `slot ${item.slotId} in region ${item.regionId}: ${item.label}` },
+        fix: `Build '${item.label}' into region '${item.regionId}' (slot '${item.slotId}'), or remove it from the plan's content.`,
         automatable: false,
       });
     }

@@ -305,6 +305,14 @@ export function parseDecisionRecord(json: string): ParsedDecisionRecord {
  * - the directory is overridable the way DESIGN_AGENT_MEMORY_DIR and
  *   DESIGN_AGENT_SNAPSHOT_DIR are, so tests stay hermetic and the store can
  *   be repointed per run;
+ * - when no specific directory is set, records fall back to
+ *   `DESIGN_AGENT_JOB_DIR/decision-records/` — the same durable directory
+ *   the job ledger (`job-ledger.json`, sessions.ts) and the plan registry
+ *   (`plan-registry.json`, plan/registry.ts) persist under, so one
+ *   persistent-disk mount keeps all three stores across redeploys (on a
+ *   hosted deploy, point `DESIGN_AGENT_JOB_DIR` at the mount; see
+ *   `render.yaml`). The specific override
+ *   (`DESIGN_AGENT_DECISION_RECORD_DIR`) still wins over the shared one;
  * - writes are temp-then-rename: a rename is atomic on NTFS and POSIX, so a
  *   crash mid-write leaves the previous record intact rather than a
  *   truncated file that fails to parse on the next load;
@@ -319,16 +327,34 @@ export const DECISION_RECORD_DIR_ENV = "DESIGN_AGENT_DECISION_RECORD_DIR";
  * time) so an orchestrator or a test can repoint the store for its own run —
  * the same override contract DESIGN_AGENT_MEMORY_DIR gives project memory.
  *
- * The default is `<cwd>/artifacts/decision-records/`: under the artifacts
- * path the benchmark's records already live in, but NOT inside the
- * benchmark's committed `artifacts/benchmark/decision-records/` directory —
- * those `<caseId>.json` files are a committed fixture the issue-22 runner
- * and gate own, and runtime records overwriting them would rewrite history
- * nobody re-froze.
+ * Resolution order (read at call time, so a change of env repoints the
+ * store for the next call, matching the plan registry's lazy read):
+ *
+ * 1. `DESIGN_AGENT_DECISION_RECORD_DIR` — the store's own override;
+ * 2. `DESIGN_AGENT_JOB_DIR/decision-records/` — the shared durable
+ *    directory of the job ledger and the plan registry, so a hosted
+ *    deploy needs exactly one persistent-disk mount (see `render.yaml`);
+ * 3. `<cwd>/artifacts/decision-records/` — unchanged when neither
+ *    variable is set, which is the path test/library bundles (which never
+ *    run the production entrypoint's default) keep.
+ *
+ * Note the production entrypoint (`index.ts`) defaults
+ * `DESIGN_AGENT_JOB_DIR` to `<cwd>/.figdes/` when unset, so through the
+ * real server the records land in `<cwd>/.figdes/decision-records/` next
+ * to `job-ledger.json` and `plan-registry.json` — the same reach-the-
+ * default behaviour the plan registry already documents.
+ *
+ * The fallback default is under the artifacts path the benchmark's
+ * records already live in, but NOT inside the benchmark's committed
+ * `artifacts/benchmark/decision-records/` directory — those `<caseId>.json`
+ * files are a committed fixture the issue-22 runner and gate own, and
+ * runtime records overwriting them would rewrite history nobody re-froze.
  */
 export function decisionRecordStoreDir(): string {
   const override = process.env[DECISION_RECORD_DIR_ENV];
   if (typeof override === "string" && override.trim().length > 0) return resolve(override.trim());
+  const jobDir = process.env.DESIGN_AGENT_JOB_DIR;
+  if (typeof jobDir === "string" && jobDir.trim().length > 0) return resolve(jobDir.trim(), "decision-records");
   return resolve(process.cwd(), "artifacts", "decision-records");
 }
 

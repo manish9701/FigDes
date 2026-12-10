@@ -17,7 +17,8 @@
       "model throughput",
       "GPU memory",
       "shard count",
-      "latency"
+      "latency",
+      "placement threshold"
     ],
     "optionalInformation": [],
     "values": {},
@@ -41,7 +42,10 @@
     },
     "visualDirection": "technical-instrument",
     "antiGoals": [],
-    "states": [],
+    "states": [
+      "fits",
+      "insufficient memory"
+    ],
     "scope": {
       "create": [],
       "edit": [],
@@ -251,7 +255,8 @@
           "behavior": "fills the space the other regions leave; collapses last"
         },
         "contentHierarchy": [
-          "slot-3-latency"
+          "slot-3-latency",
+          "slot-states"
         ],
         "density": "medium",
         "relationships": [
@@ -275,7 +280,8 @@
           }
         ],
         "primitives": [
-          "sectionHeader"
+          "sectionHeader",
+          "statusPill"
         ],
         "constraints": {
           "overflow": "allow"
@@ -320,7 +326,7 @@
           "behavior": "keeps its declared size; collapses first when the viewport narrows"
         },
         "contentHierarchy": [
-          "slot-fill-inspector-compare-a-model-agai"
+          "slot-4-placement-threshold"
         ],
         "density": "medium",
         "relationships": [
@@ -344,7 +350,7 @@
           }
         ],
         "primitives": [
-          "text"
+          "panel"
         ],
         "constraints": {
           "overflow": "forbid"
@@ -352,7 +358,8 @@
         "priority": 2,
         "interaction": "read the detail of the current selection, and change it",
         "why": "detail for the currently focused option (the stated decision)",
-        "autoLayout": false
+        "autoLayout": true,
+        "columns": 1
       },
       {
         "id": "support",
@@ -388,9 +395,9 @@
           "behavior": "fills the space the diagram leaves; collapses first when the viewport narrows"
         },
         "contentHierarchy": [
-          "slot-4-model-throughput",
-          "slot-5-gpu-memory",
-          "slot-6-shard-count"
+          "slot-5-model-throughput",
+          "slot-6-gpu-memory",
+          "slot-7-shard-count"
         ],
         "density": "medium",
         "relationships": [
@@ -468,35 +475,46 @@
         "illustrative": true
       },
       {
-        "id": "slot-4-model-throughput",
+        "id": "slot-4-placement-threshold",
+        "regionId": "inspector",
+        "kind": "setting",
+        "label": "placement threshold",
+        "primitive": "panel",
+        "value": null,
+        "order": 3,
+        "because": "Required for the decision: 'placement threshold'.",
+        "illustrative": true
+      },
+      {
+        "id": "slot-5-model-throughput",
         "regionId": "support",
         "kind": "signal",
         "label": "model throughput",
         "primitive": "metric",
         "value": null,
-        "order": 3,
+        "order": 4,
         "because": "Required for the decision: 'model throughput'.",
         "illustrative": true
       },
       {
-        "id": "slot-5-gpu-memory",
+        "id": "slot-6-gpu-memory",
         "regionId": "support",
         "kind": "signal",
         "label": "GPU memory",
         "primitive": "metric",
         "value": null,
-        "order": 4,
+        "order": 5,
         "because": "Required for the decision: 'GPU memory'.",
         "illustrative": true
       },
       {
-        "id": "slot-6-shard-count",
+        "id": "slot-7-shard-count",
         "regionId": "support",
         "kind": "unknown",
         "label": "shard count",
         "primitive": "panel",
         "value": null,
-        "order": 5,
+        "order": 6,
         "because": "Required for the decision: 'shard count'.",
         "illustrative": true
       },
@@ -512,15 +530,19 @@
         "illustrative": false
       },
       {
-        "id": "slot-fill-inspector-compare-a-model-agai",
+        "id": "slot-states",
+        "regionId": "content",
         "kind": "detail",
-        "label": "Compare a model against the cluster it has to fit",
-        "primitive": "text",
+        "label": "fits",
+        "primitive": "statusPill",
         "value": null,
-        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
-        "illustrative": true,
-        "regionId": "inspector",
-        "order": 10000
+        "order": 900,
+        "because": "The states this region has to express: fits, insufficient memory. A screen that only ever shows the happy path is a screen that has not been designed.",
+        "illustrative": false,
+        "states": [
+          "fits",
+          "insufficient memory"
+        ]
       }
     ],
     "focal": {
@@ -609,7 +631,8 @@
       "x": 1080,
       "y": 174,
       "width": 360,
-      "height": 416
+      "height": 416,
+      "layoutMode": "VERTICAL"
     },
     {
       "type": "createFrame",
@@ -664,17 +687,24 @@
       "y": 24
     },
     {
-      "type": "createText",
-      "id": "slot-fill-inspector-compare-a-model-agai",
+      "type": "createFrame",
+      "id": "slot-4-placement-threshold",
       "parent": "inspector",
-      "name": "Compare a model against the cluster it h",
+      "name": "placement threshold",
       "x": 0,
       "y": 0,
-      "width": 360
+      "width": 360,
+      "height": 90,
+      "layoutMode": "VERTICAL"
     },
     {
       "type": "createText",
-      "id": "slot-4-model-throughput",
+      "parent": "slot-4-placement-threshold",
+      "name": "Title"
+    },
+    {
+      "type": "createText",
+      "id": "slot-5-model-throughput",
       "parent": "support",
       "name": "model throughput",
       "x": 24,
@@ -683,7 +713,7 @@
     },
     {
       "type": "createText",
-      "id": "slot-5-gpu-memory",
+      "id": "slot-6-gpu-memory",
       "parent": "support",
       "name": "GPU memory",
       "x": 592,
@@ -692,7 +722,7 @@
     },
     {
       "type": "createFrame",
-      "id": "slot-6-shard-count",
+      "id": "slot-7-shard-count",
       "parent": "support",
       "name": "shard count",
       "x": 24,
@@ -703,7 +733,7 @@
     },
     {
       "type": "createText",
-      "parent": "slot-6-shard-count",
+      "parent": "slot-7-shard-count",
       "name": "Title"
     }
   ],
@@ -733,7 +763,14 @@
       "id": "required-information-present",
       "question": "Is every piece of required information on the screen?",
       "status": "pass",
-      "detail": "All 4 required item(s) are present.",
+      "detail": "All 5 required item(s) are present.",
+      "nodeIds": []
+    },
+    {
+      "id": "planned-content-present",
+      "question": "Is the planned primary content on the screen?",
+      "status": "pass",
+      "detail": "All 9 planned content item(s) are present.",
       "nodeIds": []
     },
     {
@@ -770,7 +807,7 @@
       "id": "auto-layout-applied",
       "question": "Were the auto-layout containers actually created as auto-layout frames?",
       "status": "pass",
-      "detail": "This screen has no region whose content could be handed to Figma's own layout.",
+      "detail": "1 region(s) built as native auto-layout containers.",
       "nodeIds": []
     },
     {

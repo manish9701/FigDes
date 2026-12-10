@@ -385,7 +385,8 @@ create designs in your file. Mitigations:
 | `PLUGIN_SECRET` | _(unset)_ | Guards `/ws`, the Figma write channel. Set this |
 | `DESIGN_AGENT_SECRET` | _(unset)_ | Guards `/mcp`. Leave unset for ChatGPT — it cannot send bearer tokens |
 | `DESIGN_AGENT_PUBLIC_URL` | _(unset)_ | Fixed public endpoint. Baked into the plugin at build time |
-| `DESIGN_AGENT_JOB_DIR` | `./.figdes` | Durable state (job ledger + plan registry). Point it at a persistent disk on hosted deploys; an ephemeral disk loses retry-safety on restart |
+| `DESIGN_AGENT_JOB_DIR` | `./.figdes` | Durable state directory: job ledger (`job-ledger.json`), plan registry (`plan-registry.json`) and decision records (`decision-records/`). Point it at a persistent disk on hosted deploys; an ephemeral disk loses all three on redeploy |
+| `DESIGN_AGENT_DECISION_RECORD_DIR` | _(unset)_ | Decision-records store only. When set it wins over `DESIGN_AGENT_JOB_DIR`; unset, records go to `<DESIGN_AGENT_JOB_DIR>/decision-records/` (or `./artifacts/decision-records/` when that is also unset outside the server entrypoint) |
 | `FIGDES_TOOLSET` | _(all tools)_ | `lite` registers only the loop tools (status, inspect, design system, plan, build, render, review, edit, guard) |
 | `FIGDES_STRUCTURED_ONLY` | _(off)_ | `1` sends results only in `structuredContent` (text becomes a one-line summary). Per-request override: `x-figdes-structured-only: true/false` header. Default off sends the same compact JSON in both channels, per the MCP recommendation |
 | `NODE_ENV` | — | `production` warns loudly about an open `/mcp` |
@@ -408,6 +409,32 @@ Add the host to `manifest.json` `allowedDomains` (or `devAllowedDomains`) first.
 
 Alternatively deploy the server (Render, Railway, Fly — all have free tiers)
 for an always-on instance.
+
+### Hosted deploys / persistence
+
+On a free-tier hosted deploy the filesystem is ephemeral: every redeploy or
+restart wipes it, and with it the job ledger (retry-safety for committed
+builds), the plan registry (plan provenance) and the pipeline's decision
+records. Point `DESIGN_AGENT_JOB_DIR` at a durable mounted path so all three
+survive — `job-ledger.json`, `plan-registry.json` and `decision-records/` sit
+side by side under it. Decision records honour
+`DESIGN_AGENT_DECISION_RECORD_DIR` first when that is set; otherwise they
+follow `DESIGN_AGENT_JOB_DIR`, defaulting to `./artifacts/decision-records/`
+when neither is set (through the server entrypoint,
+`DESIGN_AGENT_JOB_DIR` defaults to `./.figdes`, so records land in
+`./.figdes/decision-records/`).
+
+For Render, `render.yaml` at the repo root is the deployable definition: a
+`starter` web service (persistent disks need a paid plan; free services have
+an ephemeral disk only) with a 1 GB persistent disk mounted at `/var/data`,
+`DESIGN_AGENT_JOB_DIR=/var/data`, `HOST=0.0.0.0`, a `/health` health check,
+and `PLUGIN_SECRET` prompted for in the dashboard (`sync: false`) rather than
+committed. A service with a disk attached cannot be scaled to multiple
+instances, so run exactly one. On other hosts, attach an equivalent
+persistent volume and set `DESIGN_AGENT_JOB_DIR` to its mount path.
+
+External stores (Redis, S3, a database) are NOT implemented — persistence is
+this filesystem path only, so the host must provide a durable mount.
 
 ## Tools
 

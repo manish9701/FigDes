@@ -222,7 +222,7 @@
         "bounds": {
           "x": 240,
           "y": 218,
-          "w": 808,
+          "w": 1200,
           "h": 390
         },
         "layoutMode": "free",
@@ -275,68 +275,6 @@
         "why": "the relationships the brief names (node topology): a diagram, because a relationship drawn as a row is a list, not a relationship",
         "autoLayout": false,
         "columns": 1
-      },
-      {
-        "id": "context",
-        "role": "inspector",
-        "composition": "split-view",
-        "parent": null,
-        "order": 2,
-        "bounds": {
-          "x": 1080,
-          "y": 218,
-          "w": 360,
-          "h": 390
-        },
-        "layoutMode": "flow-vertical",
-        "sizing": {
-          "width": 360,
-          "height": "fill"
-        },
-        "grow": 0,
-        "padding": {
-          "top": 0,
-          "right": 0,
-          "bottom": 0,
-          "left": 0
-        },
-        "gap": 16,
-        "align": {
-          "primary": "start",
-          "counter": "start"
-        },
-        "responsive": {
-          "priority": 2,
-          "behavior": "keeps its declared size; collapses first when the viewport narrows"
-        },
-        "contentHierarchy": [
-          "slot-fill-context-see-the-health-of-th"
-        ],
-        "density": "medium",
-        "relationships": [
-          {
-            "id": "rel-context-subject",
-            "to": "subject",
-            "meaning": "primary surface: the thing being understood (the stated decision), given the most room",
-            "importance": "primary"
-          },
-          {
-            "id": "rel-context-nav",
-            "to": "nav",
-            "meaning": "chrome: orientation",
-            "importance": "secondary"
-          }
-        ],
-        "primitives": [
-          "text"
-        ],
-        "constraints": {
-          "overflow": "forbid"
-        },
-        "priority": 2,
-        "interaction": "read the detail of the current selection, and change it",
-        "why": "surrounding state that gives the subject meaning (cluster health, GPU memory, model throughput (+2 more))",
-        "autoLayout": false
       },
       {
         "id": "support",
@@ -524,17 +462,6 @@
         "order": -20,
         "because": "Names the product at the top of the rail, where the user expects to find it.",
         "illustrative": false
-      },
-      {
-        "id": "slot-fill-context-see-the-health-of-th",
-        "kind": "detail",
-        "label": "See the health of the fleet and decide where to intervene",
-        "primitive": "text",
-        "value": null,
-        "because": "Structural fill: the screen's purpose from the brief, because this region would otherwise be empty.",
-        "illustrative": true,
-        "regionId": "context",
-        "order": 10000
       }
     ],
     "focal": {
@@ -546,11 +473,6 @@
         "rank": 1,
         "id": "subject",
         "why": "primary surface: the thing being understood (the stated decision), given the most room"
-      },
-      {
-        "rank": 2,
-        "id": "context",
-        "why": "chrome: surrounding state that gives the subject meaning (cluster health, GPU memory, model throughput (+2 more))"
       },
       {
         "rank": 3,
@@ -570,10 +492,10 @@
     ],
     "usage": {
       "canvasArea": 1296000,
-      "coveredArea": 1177920,
-      "coverage": 0.9088888888888889,
+      "coveredArea": 1190400,
+      "coverage": 0.9185185185185185,
       "largestEmptyBand": 0,
-      "focalShare": 0.24314814814814814,
+      "focalShare": 0.3611111111111111,
       "notes": []
     }
   },
@@ -612,17 +534,7 @@
       "name": "Subject",
       "x": 240,
       "y": 218,
-      "width": 808,
-      "height": 390
-    },
-    {
-      "type": "createFrame",
-      "id": "context",
-      "parent": "root",
-      "name": "Context",
-      "x": 1080,
-      "y": 218,
-      "width": 360,
+      "width": 1200,
       "height": 390
     },
     {
@@ -688,15 +600,6 @@
     },
     {
       "type": "createText",
-      "id": "slot-fill-context-see-the-health-of-th",
-      "parent": "context",
-      "name": "See the health of the fleet and decide w",
-      "x": 0,
-      "y": 0,
-      "width": 360
-    },
-    {
-      "type": "createText",
       "id": "slot-6-gpu-memory",
       "parent": "support",
       "name": "GPU memory",
@@ -744,14 +647,14 @@
       "id": "regions-built",
       "question": "Was every planned region built?",
       "status": "pass",
-      "detail": "5 region(s) built: header, nav, subject, context, support.",
+      "detail": "4 region(s) built: header, nav, subject, support.",
       "nodeIds": []
     },
     {
       "id": "regions-on-canvas",
       "question": "Is every region inside the canvas?",
       "status": "pass",
-      "detail": "All 5 region(s) are within the 1440x900 canvas.",
+      "detail": "All 4 region(s) are within the 1440x900 canvas.",
       "nodeIds": []
     },
     {
@@ -767,6 +670,15 @@
       "status": "pass",
       "detail": "All 5 required item(s) are present.",
       "nodeIds": []
+    },
+    {
+      "id": "planned-content-present",
+      "question": "Is the planned primary content on the screen?",
+      "status": "review",
+      "detail": "Missing supporting content: audit log.",
+      "nodeIds": [
+        "slot-9-audit-log"
+      ]
     },
     {
       "id": "primary-action-present",
@@ -788,7 +700,7 @@
       "id": "canvas-usage",
       "question": "Does the composition use the canvas it was given?",
       "status": "pass",
-      "detail": "coverage 91%, largest empty band 0%, focal share 24%.",
+      "detail": "coverage 92%, largest empty band 0%, focal share 36%.",
       "nodeIds": []
     },
     {
@@ -823,7 +735,7 @@
       "id": "regions-nonempty",
       "question": "Does every built region carry real content?",
       "status": "pass",
-      "detail": "Every one of the 5 planned region(s) carries content.",
+      "detail": "Every one of the 4 planned region(s) carries content.",
       "nodeIds": []
     },
     {
@@ -841,7 +753,25 @@
       "nodeIds": []
     }
   ],
-  "findings": [],
+  "findings": [
+    {
+      "id": "planned-content-missing-optional-01",
+      "stage": "structure",
+      "severity": "medium",
+      "confidence": 0.7,
+      "nodeIds": [
+        "slot-9-audit-log"
+      ],
+      "summary": "Planned supporting content 'audit log' is not on the screen.",
+      "why": "Supporting information the plan placed but the build did not emit lowers the screen's completeness without removing its primary content. It is recorded as a warning, not dressed up as a failure of the primary task.",
+      "evidence": {
+        "kind": "plan",
+        "detail": "slot slot-9-audit-log in region support: audit log"
+      },
+      "fix": "Emit 'audit log' (slot 'slot-9-audit-log'), supply its value so its instrument is not omitted, or remove it from the plan's content.",
+      "automatable": true
+    }
+  ],
   "violations": [],
   "applicable": true,
   "status": "review"

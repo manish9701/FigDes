@@ -522,6 +522,18 @@ export function buildProgram(
   // supporting regions carry states, values and information the first pass
   // did not place. The verifier's empty-region gate remains the backstop for
   // a program that still reaches it empty.
+  //
+  // **Drop over duplicate (program layer).** The plan already drops a
+  // chrome/supporting region (navigation, inspector, status-rail,
+  // secondary/support, footer) that has no brief-derived substantive content,
+  // rather than repeating the purpose/headline sentence into it. This
+  // backstop obeys the same rule: a synthesized call for one of those roles
+  // may use only states, unused optional/required information, stated
+  // values, product identity (navigation only) or an action (footer/header
+  // only) — never a purpose/headline copy. A restricted region with nothing
+  // substantive synthesizes nothing here and is left for the verifier's
+  // empty-shell gate (and, at plan time, for the drop) instead of shipping
+  // duplicated copy.
   const fillParented = new Map<string, number>();
   for (const call of content) {
     if (call.fn === "connector" || call.parent === undefined) continue;
@@ -591,6 +603,12 @@ export function buildProgram(
   };
 
   const purposeText = brief.purpose?.trim() || brief.primaryDecision?.trim() || "";
+  /**
+   * Roles that may never receive a synthesized purpose/headline copy (the
+   * same restricted set the plan's structural fill uses). Mirrored here so
+   * the backstop cannot reintroduce the duplication the plan removed.
+   */
+  const RESTRICTED_FILL_ROLES = new Set(["navigation", "inspector", "status-rail", "secondary", "footer"]);
   for (const region of plan.regions) {
     if ((fillParented.get(region.id) ?? 0) > 0) continue;
     let filled = false;
@@ -602,36 +620,38 @@ export function buildProgram(
         fillTextCall(region, purposeText, "subtitle", "purpose");
       how = "the purpose/primary-decision headline, or the primary action";
     } else if (region.role === "status-rail") {
-      filled =
-        fillStatesCall(region) ||
-        fillTextCall(region, headline, "subtitle", "headline") ||
-        fillButtonCall(region, brief.primaryAction, "action") ||
-        fillUnusedInfoCall(region);
-      how = "the declared states, or the headline text";
+      filled = fillStatesCall(region) || fillUnusedInfoCall(region) || fillValuesCall(region);
+      how = "the declared states, unused information or a stated value";
     } else if (region.role === "footer") {
       filled =
         fillButtonCall(region, brief.primaryAction ?? brief.secondaryActions[0], "action") ||
-        fillTextCall(region, purposeText, "body", "purpose") ||
-        fillTextCall(region, headline, "body", "headline");
-      how = "the primary action as a button";
+        fillStatesCall(region) ||
+        fillUnusedInfoCall(region) ||
+        fillValuesCall(region);
+      how = "the primary action as a button, or brief-derived supporting content";
     } else if (region.role === "navigation") {
       filled =
         fillTextCall(region, brief.product ?? "", "eyebrow", "product") ||
-        fillTextCall(region, headline, "body", "headline") ||
-        fillUnusedInfoCall(region);
-      how = "the product identity";
+        fillUnusedInfoCall(region) ||
+        fillValuesCall(region) ||
+        fillStatesCall(region);
+      how = "the product identity, or brief-derived supporting content";
+    } else if (region.role === "inspector" || region.role === "secondary") {
+      filled = fillStatesCall(region) || fillUnusedInfoCall(region) || fillValuesCall(region);
+      how = "brief-derived supporting content (states, values and information)";
     } else {
+      // Payload regions (content, primary-visual, hero, custom): the task
+      // sentence is legitimate primary copy here, after every substantive
+      // source. Product identity and actions stay out of this pool.
       filled =
         fillStatesCall(region) ||
         fillUnusedInfoCall(region) ||
         fillValuesCall(region) ||
         fillTextCall(region, purposeText, "body", "purpose") ||
-        fillTextCall(region, headline, "body", "headline") ||
-        fillTextCall(region, brief.product ?? "", "body", "product") ||
-        fillButtonCall(region, brief.primaryAction, "action");
+        fillTextCall(region, headline, "body", "headline");
       how = "brief-derived supporting content (states, values and information)";
     }
-    if (!filled) {
+    if (!filled && !RESTRICTED_FILL_ROLES.has(region.role)) {
       const combined =
         headline.length > 0 && normalizeCopyText(brief.screen) !== normalizeCopyText(headline)
           ? `${brief.screen} — ${headline}`
@@ -642,6 +662,10 @@ export function buildProgram(
     if (filled) {
       fillParented.set(region.id, 1);
       notes.push(`Region '${region.id}' would have been built empty, so it was filled with ${how} derived from the brief — a planned region never ships as an empty frame.`);
+    } else if (RESTRICTED_FILL_ROLES.has(region.role)) {
+      notes.push(
+        `Region '${region.id}' (${region.role}) emitted nothing and has no brief-derived substantive content to synthesize (states, unused information, stated values${region.role === "navigation" ? ", product identity" : ""}${region.role === "footer" ? " or an action" : ""}); no purpose/headline copy was duplicated into it. It is left empty for the empty-shell gate rather than shipped carrying a repeated sentence — at plan time such a region is dropped instead.`,
+      );
     }
   }
 

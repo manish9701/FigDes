@@ -1074,6 +1074,24 @@ test("bindVariable resolves collection/name references", async () => {
   assert.equal(panel.__bound.fills, variableId);
 });
 
+test("a wrapping auto-layout frame builds through create_design ops", async () => {
+  const { figma: f } = loadPlugin();
+  const reply = await ask(f, "create_design", {
+    operations: [
+      { type: "createFrame", id: "wrap", name: "Chip row", width: 320, height: 120 },
+      { type: "setAutoLayout", target: "wrap", mode: "HORIZONTAL", layoutWrap: "WRAP", itemSpacing: 8 },
+      { type: "createRectangle", id: "chip1", parent: "wrap", name: "Chip one", width: 90, height: 32 },
+      { type: "createRectangle", id: "chip2", parent: "wrap", name: "Chiptwo", width: 90, height: 32 },
+    ],
+  });
+  assert.equal(reply.data?.status, "success", `layout build failed: ${JSON.stringify(reply.data?.error ?? reply.error ?? {})}`);
+  const wrapId = reply.data.createdNodes.find((n) => n.temporaryId === "wrap").figmaNodeId;
+  const frame = f.__node(wrapId);
+  assert.equal(frame.layoutMode, "HORIZONTAL");
+  assert.equal(frame.layoutWrap, "WRAP");
+  assert.equal(frame.children.length, 2);
+});
+
 test("bindVariable fails loudly for a variable that does not exist", async () => {
   const { figma: f } = loadPlugin();
   const reply = await ask(f, "create_design", {

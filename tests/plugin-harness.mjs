@@ -219,6 +219,7 @@ function frame(props = {}) {
     cornerRadius: props.cornerRadius ?? 0,
     effects: props.effects ?? [],
     layoutMode: props.layoutMode ?? "NONE",
+    layoutWrap: props.layoutWrap ?? "NO_WRAP",
     itemSpacing: props.itemSpacing ?? 0,
     paddingTop: props.paddingTop ?? 0,
     paddingRight: props.paddingRight ?? 0,

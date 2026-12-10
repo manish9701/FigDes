@@ -1044,7 +1044,7 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     return { frame, title, body };
   };
 
-  /** Built-in registered icon as a filled vector (Phosphor bold set, 16px by
+  /** Built-in registered icon as a filled vector (Phosphor regular set, 16px by
    * default; legacy 16x16 glyphs where Phosphor has no equivalent). Unknown
    * names throw with the full list, because a silently blank icon is worse
    * than a loud one. */

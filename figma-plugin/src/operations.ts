@@ -1391,9 +1391,12 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
       if (op.layoutMode && op.layoutMode !== "NONE") frame.layoutMode = op.layoutMode;
       // layoutWrap is a standard AutoLayoutMixin property but is not part of
       // CreateFrameOp's published shape; read it through a cast so an operation
-      // that carries it (or a future schema that adds it) still lands.
+      // that carries it (or a future schema that adds it) still lands. It is
+      // assigned whenever a non-NONE layoutMode was just set (the mixin
+      // property exists exactly then) - an `"layoutWrap" in frame` guard
+      // silently dropped WRAP on nodes that don't predeclare the property.
       const layoutWrap = (op as { layoutWrap?: "NO_WRAP" | "WRAP" }).layoutWrap;
-      if (layoutWrap !== undefined && "layoutWrap" in frame) frame.layoutWrap = layoutWrap;
+      if (layoutWrap !== undefined && op.layoutMode && op.layoutMode !== "NONE") frame.layoutWrap = layoutWrap;
       if (op.itemSpacing !== undefined) frame.itemSpacing = op.itemSpacing;
       if (op.padding !== undefined) {
         const [t, r, b, l] = four(op.padding);
@@ -2206,7 +2209,7 @@ async function apply(ctx: Ctx, op: Parsed, index: number): Promise<string> {
       if (op.counterAxisAlignItems && "counterAxisAlignItems" in node) {
         node.counterAxisAlignItems = op.counterAxisAlignItems;
       }
-      if (op.layoutWrap !== undefined && "layoutWrap" in node) node.layoutWrap = op.layoutWrap;
+      if (op.layoutWrap !== undefined) node.layoutWrap = op.layoutWrap;
       invalidateCache(ctx, node.id);
       return op.mode;
     }

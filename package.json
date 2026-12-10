@@ -49,7 +49,7 @@
     "test:regressions": "node --test tests/challenge-regressions.test.mjs",
     "test:geometry": "node --test tests/geometry.test.mjs",
     "test:builder": "node --test tests/builder.test.mjs",
-    "test:pipeline": "node --test tests/figdes-pipeline.test.mjs tests/pipeline-information.test.mjs",
+    "test:pipeline": "node --test tests/figdes-pipeline.test.mjs tests/pipeline-information.test.mjs tests/pipeline-panel-values.test.mjs",
     "test:clients": "node --test tests/clients.test.mjs",
     "test:review": "node --test tests/review.test.mjs",
     "test:code": "node --test tests/code.test.mjs",

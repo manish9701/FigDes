@@ -1826,8 +1826,16 @@ function emittedSpecFor(slot: ContentSlot): EmittedSpec | null {
       return { kind: "component", id: slot.id, type: "memoryBudget", props: { title: slot.label } };
     }
     case "panel":
+      // Mirror of slotCall: a valued panel item builds as a metric readout.
+      if (slot.value !== null && String(slot.value).trim() !== "") {
+        return { kind: "component", id: slot.id, type: "metric", props: { label: slot.label, value: String(slot.value) } };
+      }
       return { kind: "component", id: slot.id, type: "panel", props: { title: slot.label } };
     case "sectionHeader":
+      // Mirror of slotCall: a valued section-header item builds as a metric.
+      if (slot.value !== null && String(slot.value).trim() !== "") {
+        return { kind: "component", id: slot.id, type: "metric", props: { label: slot.label, value: String(slot.value) } };
+      }
       return { kind: "component", id: slot.id, type: "sectionHeader", props: { title: slot.label } };
     case "timelineEvent":
       if (slot.value === null && slot.illustrative) return valuelessPolicy(slot);

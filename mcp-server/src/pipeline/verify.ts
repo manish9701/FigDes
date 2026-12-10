@@ -95,6 +95,11 @@ interface PlannedContentItem {
   required: boolean;
   slotId: string;
   regionId: string;
+  /** The brief's stated value for this item, when the slot carries one. */
+  value: string | null;
+  /** The primitive that carries it — decides whether the value must appear
+   *  verbatim (see VALUE_VERBATIM_PRIMITIVES). */
+  primitive: string;
 }
 
 function plannedContentChecklist(
@@ -131,9 +136,22 @@ function plannedContentChecklist(
     if (existing !== undefined) {
       // The same copy planned twice is checked once, at the stronger level.
       existing.required = existing.required || required;
+      // A duplicate slot may be the one carrying the stated value; adopt it
+      // (and its primitive) so the value check judges the item that has one.
+      if ((existing.value === null || existing.value.trim() === "") && typeof slot.value === "string" && slot.value.trim() !== "") {
+        existing.value = slot.value;
+        existing.primitive = slot.primitive ?? "";
+      }
       continue;
     }
-    byLabel.set(key, { label, required, slotId: slot.id, regionId: slot.regionId });
+    byLabel.set(key, {
+      label,
+      required,
+      slotId: slot.id,
+      regionId: slot.regionId,
+      value: typeof slot.value === "string" && slot.value.trim() !== "" ? slot.value : null,
+      primitive: slot.primitive ?? "",
+    });
   }
   return [...byLabel.values()];
 }
@@ -143,6 +161,38 @@ function plannedItemPresent(label: string, normalizedTexts: string[]): boolean {
   const needle = normalizeCopyText(label);
   if (needle.length === 0) return true;
   return normalizedTexts.some((t) => t.length > 0 && (t === needle || t.includes(needle)));
+}
+
+/**
+ * Primitives whose build renders the slot's stated value verbatim (its own
+ * text node, or embedded in the label text): metric (incl. valued panel /
+ * sectionHeader slots, which build as metrics), text (`label — value`),
+ * statusPill (`label — value`), modelRow (value caption) and timelineEvent
+ * (date). The transformed primitives are excluded — fitGauge splits the
+ * value into verdict + detail and memoryBudget re-expresses it as figures,
+ * so the stated string legitimately never appears whole; deviceNode has no
+ * generic value arg and button labels are actions, not readouts.
+ */
+const VALUE_VERBATIM_PRIMITIVES = new Set(["text", "metric", "statusPill", "modelRow", "timelineEvent", "panel", "sectionHeader"]);
+
+/**
+ * What is missing for one planned item: its label, its stated value, or
+ * nothing. A valued readout whose label shipped without its reading was the
+ * panel defect (the screen showed "price" with no price while this check
+ * passed on label text alone) — so for verbatim primitives the value is
+ * part of the item's presence.
+ */
+function plannedItemMissingKind(item: PlannedContentItem, normalizedTexts: string[]): "label" | "value" | null {
+  if (!plannedItemPresent(item.label, normalizedTexts)) return "label";
+  if (item.value !== null && VALUE_VERBATIM_PRIMITIVES.has(item.primitive) && !plannedItemPresent(item.value, normalizedTexts)) {
+    return "value";
+  }
+  return null;
+}
+
+/** How a missing planned item reads in a check detail or finding. */
+function describePlannedMissing(item: PlannedContentItem, kind: "label" | "value"): string {
+  return kind === "value" ? `${item.label} (stated value '${item.value}')` : item.label;
 }
 
 /**
@@ -275,15 +325,21 @@ export function verifyPlan(
   /**
    * The plan's own slot labels are the checklist (see plannedContentChecklist):
    * required information the brief named, plus the purpose-derived headline
-   * and action slots the plan placed. A missing required/headline item fails
-   * this check (critical), so `statusOf` fails and buildReport can never
-   * reach "verified" — the same propagation as regions-nonempty. Missing
-   * supporting/optional items are warning-level (review), not a fail.
+   * and action slots the plan placed. For primitives that render a slot's
+   * stated value verbatim, the value is part of the item (a "price" label
+   * with no price is missing content, not present content). A missing
+   * required/headline item fails this check (critical), so `statusOf` fails
+   * and buildReport can never reach "verified" — the same propagation as
+   * regions-nonempty. Missing supporting/optional items are warning-level
+   * (review), not a fail.
    */
   const plannedItems = plannedContentChecklist(plan, brief);
   const plannedTexts = labels.filter((l) => l.trim().length > 0);
-  const missingPlannedRequired = plannedItems.filter((p) => p.required && !plannedItemPresent(p.label, plannedTexts));
-  const missingPlannedOptional = plannedItems.filter((p) => !p.required && !plannedItemPresent(p.label, plannedTexts));
+  const missingPlanned = plannedItems
+    .map((item) => ({ item, kind: plannedItemMissingKind(item, plannedTexts) }))
+    .filter((m): m is { item: PlannedContentItem; kind: "label" | "value" } => m.kind !== null);
+  const missingPlannedRequired = missingPlanned.filter((m) => m.item.required);
+  const missingPlannedOptional = missingPlanned.filter((m) => !m.item.required);
   checks.push({
     id: "planned-content-present",
     question: "Is the planned primary content on the screen?",
@@ -292,38 +348,50 @@ export function verifyPlan(
       missingPlannedRequired.length === 0 && missingPlannedOptional.length === 0
         ? `All ${plannedItems.length} planned content item(s) are present.`
         : [
-            missingPlannedRequired.length > 0 ? `Missing planned primary content: ${missingPlannedRequired.map((p) => p.label).join(", ")}.` : "",
-            missingPlannedOptional.length > 0 ? `Missing supporting content: ${missingPlannedOptional.map((p) => p.label).join(", ")}.` : "",
+            missingPlannedRequired.length > 0 ? `Missing planned primary content: ${missingPlannedRequired.map((m) => describePlannedMissing(m.item, m.kind)).join(", ")}.` : "",
+            missingPlannedOptional.length > 0 ? `Missing supporting content: ${missingPlannedOptional.map((m) => describePlannedMissing(m.item, m.kind)).join(", ")}.` : "",
           ]
             .filter(Boolean)
             .join(" "),
-    nodeIds: [...missingPlannedRequired, ...missingPlannedOptional].map((p) => p.slotId),
+    nodeIds: missingPlanned.map((m) => m.item.slotId),
   });
-  for (const [i, item] of missingPlannedRequired.entries()) {
+  for (const [i, { item, kind }] of missingPlannedRequired.entries()) {
     findings.push({
       id: findingId("planned-content-missing", i),
       stage: "structure",
       severity: "critical",
       confidence: 0.9,
       nodeIds: [item.slotId],
-      summary: `Planned primary content '${item.label}' is not on the screen.`,
+      summary:
+        kind === "value"
+          ? `Planned primary content '${item.label}' is on the screen without its stated value '${item.value}'.`
+          : `Planned primary content '${item.label}' is not on the screen.`,
       why: "The plan promised this content — required information, the headline or the primary action — and a verified screen must contain what it planned. Structure can be perfect around an absent primary element and the screen still fails its task.",
       evidence: { kind: "plan", detail: `slot ${item.slotId} in region ${item.regionId}: ${item.label}` },
-      fix: `Put '${item.label}' on the screen (slot '${item.slotId}' in region '${item.regionId}'), or remove it from the plan's content.`,
+      fix:
+        kind === "value"
+          ? `Emit the stated value '${item.value}' with '${item.label}' (slot '${item.slotId}' in region '${item.regionId}'), or remove the value from the brief.`
+          : `Put '${item.label}' on the screen (slot '${item.slotId}' in region '${item.regionId}'), or remove it from the plan's content.`,
       automatable: true,
     });
   }
-  for (const [i, item] of missingPlannedOptional.entries()) {
+  for (const [i, { item, kind }] of missingPlannedOptional.entries()) {
     findings.push({
       id: findingId("planned-content-missing-optional", i),
       stage: "structure",
       severity: "medium",
       confidence: 0.7,
       nodeIds: [item.slotId],
-      summary: `Planned supporting content '${item.label}' is not on the screen.`,
+      summary:
+        kind === "value"
+          ? `Planned supporting content '${item.label}' is on the screen without its stated value '${item.value}'.`
+          : `Planned supporting content '${item.label}' is not on the screen.`,
       why: "Supporting information the plan placed but the build did not emit lowers the screen's completeness without removing its primary content. It is recorded as a warning, not dressed up as a failure of the primary task.",
       evidence: { kind: "plan", detail: `slot ${item.slotId} in region ${item.regionId}: ${item.label}` },
-      fix: `Emit '${item.label}' (slot '${item.slotId}'), supply its value so its instrument is not omitted, or remove it from the plan's content.`,
+      fix:
+        kind === "value"
+          ? `Emit the stated value '${item.value}' with '${item.label}' (slot '${item.slotId}'), or remove the value from the brief.`
+          : `Emit '${item.label}' (slot '${item.slotId}'), supply its value so its instrument is not omitted, or remove it from the plan's content.`,
       automatable: true,
     });
   }
@@ -980,7 +1048,9 @@ export function verifyLive(
      * The planned primary content must be present in the file, not only in
      * the plan: every slot label in `plan.content` is checked against the
      * live TEXT nodes' content (normalized substring match, the same shape
-     * as the offline required-information check). This is the check that
+     * as the offline required-information check), and for primitives that
+     * render a stated value verbatim the value itself must appear too — a
+     * "price" label with no price is missing content. This is the check that
      * catches a built screen with no products, no comparison and no photos
      * passing while its regions, geometry and render all looked fine.
      *
@@ -998,8 +1068,11 @@ export function verifyLive(
       .map((n) => n.text?.content ?? n.name ?? "")
       .filter((t) => t.trim().length > 0)
       .map((t) => normalizeCopyText(t));
-    const missingLiveRequired = plannedItems.filter((p) => p.required && !plannedItemPresent(p.label, liveTexts));
-    const missingLiveOptional = plannedItems.filter((p) => !p.required && !plannedItemPresent(p.label, liveTexts));
+    const missingLive = plannedItems
+      .map((item) => ({ item, kind: plannedItemMissingKind(item, liveTexts) }))
+      .filter((m): m is { item: PlannedContentItem; kind: "label" | "value" } => m.kind !== null);
+    const missingLiveRequired = missingLive.filter((m) => m.item.required);
+    const missingLiveOptional = missingLive.filter((m) => !m.item.required);
     checks.push({
       id: "planned-content-present",
       question: "Is the planned primary content present in the built screen?",
@@ -1010,38 +1083,50 @@ export function verifyLive(
             ? "The plan carries no content slots to check."
             : `All ${plannedItems.length} planned content item(s) are present in the built screen's text.`
           : [
-              missingLiveRequired.length > 0 ? `Missing planned primary content in the file: ${missingLiveRequired.map((p) => p.label).join(", ")}.` : "",
-              missingLiveOptional.length > 0 ? `Missing supporting content in the file: ${missingLiveOptional.map((p) => p.label).join(", ")}.` : "",
+              missingLiveRequired.length > 0 ? `Missing planned primary content in the file: ${missingLiveRequired.map((m) => describePlannedMissing(m.item, m.kind)).join(", ")}.` : "",
+              missingLiveOptional.length > 0 ? `Missing supporting content in the file: ${missingLiveOptional.map((m) => describePlannedMissing(m.item, m.kind)).join(", ")}.` : "",
             ]
               .filter(Boolean)
               .join(" "),
-      nodeIds: [...missingLiveRequired, ...missingLiveOptional].map((p) => p.slotId),
+      nodeIds: missingLive.map((m) => m.item.slotId),
     });
-    for (const [i, item] of missingLiveRequired.entries()) {
+    for (const [i, { item, kind }] of missingLiveRequired.entries()) {
       findings.push({
         id: findingId("planned-content-missing", i),
         stage: "live",
         severity: "critical",
         confidence: 0.95,
         nodeIds: [item.slotId],
-        summary: `Planned primary content '${item.label}' is missing from the built screen.`,
+        summary:
+          kind === "value"
+            ? `Planned primary content '${item.label}' is in the file without its stated value '${item.value}'.`
+            : `Planned primary content '${item.label}' is missing from the built screen.`,
         why: "The plan promised this content and the file does not contain it: the screen was built without its primary material, however clean its geometry is. A screen missing its planned primary content cannot be reported verified.",
         evidence: { kind: "plan", detail: `slot ${item.slotId} in region ${item.regionId}: ${item.label}` },
-        fix: `Build '${item.label}' into region '${item.regionId}' (slot '${item.slotId}'), or remove it from the plan's content and rebuild.`,
+        fix:
+          kind === "value"
+            ? `Build '${item.label}' with its stated value '${item.value}' into region '${item.regionId}' (slot '${item.slotId}'), or remove it from the plan's content and rebuild.`
+            : `Build '${item.label}' into region '${item.regionId}' (slot '${item.slotId}'), or remove it from the plan's content and rebuild.`,
         automatable: false,
       });
     }
-    for (const [i, item] of missingLiveOptional.entries()) {
+    for (const [i, { item, kind }] of missingLiveOptional.entries()) {
       findings.push({
         id: findingId("planned-content-missing-optional", i),
         stage: "live",
         severity: "medium",
         confidence: 0.8,
         nodeIds: [item.slotId],
-        summary: `Planned supporting content '${item.label}' is missing from the built screen.`,
+        summary:
+          kind === "value"
+            ? `Planned supporting content '${item.label}' is in the file without its stated value '${item.value}'.`
+            : `Planned supporting content '${item.label}' is missing from the built screen.`,
         why: "Supporting content the plan placed is absent from the file, so the screen is less complete than planned without losing its primary task. Warning-level: recorded, not a failure of the primary content.",
         evidence: { kind: "plan", detail: `slot ${item.slotId} in region ${item.regionId}: ${item.label}` },
-        fix: `Build '${item.label}' into region '${item.regionId}' (slot '${item.slotId}'), or remove it from the plan's content.`,
+        fix:
+          kind === "value"
+            ? `Build '${item.label}' with its stated value '${item.value}' (slot '${item.slotId}'), or remove it from the plan's content.`
+            : `Build '${item.label}' into region '${item.regionId}' (slot '${item.slotId}'), or remove it from the plan's content.`,
         automatable: false,
       });
     }

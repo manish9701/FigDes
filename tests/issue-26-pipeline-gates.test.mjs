@@ -51,7 +51,12 @@ function runOffline(briefInput) {
   const refined = applyMeasuredWidths(built.program, first.boxes);
   const compiled = executeRuntime(refined.program);
   const program = refined.measured > 0 ? refined.program : built.program;
-  const labels = program.content.map((c) => String(c.args.text ?? c.args.label ?? c.args.title ?? c.args.value ?? ""));
+  // Mirror of tools.ts programLabels: every string arg that can carry copy.
+  const labels = program.content.flatMap((c) =>
+    ["text", "label", "title", "value", "date", "detail"]
+      .map((k) => c.args[k])
+      .filter((v) => typeof v === "string" && v.length > 0),
+  );
   return { brief, plan, built, program, compiled, labels };
 }
 

@@ -904,8 +904,22 @@ function slotCall(
       };
     }
     case "panel":
+      // The panel primitive takes only a title, so a stated value used to be
+      // dropped here: the screen showed "price" with no price while the
+      // verifier (which checks label text) passed it. A valued item is a
+      // readout, so it becomes a metric (label + value); a value-less one
+      // stays a titled panel.
+      if (slot.value !== null && String(slot.value).trim() !== "") {
+        return { fn: "metric", id, parent, args: { label: slot.label, value: String(slot.value) } };
+      }
       return { fn: "panel", id, parent, args: { title: slot.label } };
     case "sectionHeader":
+      // Same rule as panel: a section header carries a title only, so a
+      // valued relationship item would lose its reading. A valued item is a
+      // readout (metric); a value-less one stays the field's header.
+      if (slot.value !== null && String(slot.value).trim() !== "") {
+        return { fn: "metric", id, parent, args: { label: slot.label, value: String(slot.value) } };
+      }
       return { fn: "sectionHeader", id, parent, args: { title: slot.label } };
     case "timelineEvent":
       // A value-less event is instrumentation with no reading, same as a

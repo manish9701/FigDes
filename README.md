@@ -602,6 +602,14 @@ sequence checks all requested tracks before writing any keyframes and keeps
 unrelated tracks. Use `reducedMotion: true` on a separate variant to create
 a short, simultaneous fade. Review the result in Figma's Motion timeline.
 
+For demos with several beats, use `figdes.animateTimeline` to set an overall
+duration and schedule several layer tracks on one clock. Use it for reveals,
+focus shifts, holds, and exits. It supports custom Bézier easing and preserves
+existing tracks unless you ask to replace them. The result reports the
+verified timeline duration, keyframe count, and named times to review.
+See the [FigDes Motion skill](.agents/skills/figdes-motion/SKILL.md) for
+storyboarding and GIF or MP4 export through Figma's native Motion API.
+
 `figdes_read_context` is the read half: file metadata, a bounded design-context
 summary, library collections, local components, or one node's full state — so
 the agent can reuse what already exists before building.

@@ -62,7 +62,7 @@ test("animate rejects unsupported hosts, invalid values and read-only writes", (
   assert.throws(() => createFigdesBuilder(figma, { readonlyMode: true }).animate(layer, opts), /readonly/);
 });
 
-test("motion sequences preflight the whole batch and write staggered native tracks", () => {
+function motionFixture() {
   const figma = fakeFigma();
   const root = node({ parent: figma.currentPage });
   let timeline = { id: "motion", duration: 0.05 };
@@ -79,7 +79,11 @@ test("motion sequences preflight the whole batch and write staggered native trac
     Object.defineProperty(layer, "timelines", { get: () => [timeline] });
     return layer;
   };
-  const builder = createFigdesBuilder(figma);
+  return { root, builder: createFigdesBuilder(figma), trackLayer };
+}
+
+test("motion sequences preflight the whole batch and write staggered native tracks", () => {
+  const { builder, trackLayer } = motionFixture();
   const a = trackLayer();
   const b = trackLayer();
   const options = { preset: "rise-in", durationMs: 200, staggerMs: 60 };
@@ -99,6 +103,45 @@ test("motion sequences preflight the whole batch and write staggered native trac
   builder.animateSequence([reduced], { ...options, reducedMotion: true });
   assert.deepEqual(Object.keys(reduced.manualKeyframeTracks), ["OPACITY"]);
   assert.equal(reduced.manualKeyframeTracks.OPACITY.keyframes[1].timelinePosition, 0.12);
+});
+
+test("a demo timeline verifies multi-beat tracks, easing and the final hold", () => {
+  const { builder, root, trackLayer } = motionFixture();
+  const scene = trackLayer();
+  const label = trackLayer();
+  const curve = { type: "CUSTOM_CUBIC_BEZIER", easingFunctionCubicBezier: { x1: 0.25, y1: 0.8, x2: 0.5, y2: 1 } };
+  const timeline = {
+    durationMs: 3500,
+    beats: [{ timeMs: 0, label: "Establish" }, { timeMs: 1200, label: "Move to detail" }, { timeMs: 2700, label: "Hold on result" }],
+    tracks: [
+      { node: scene, property: "SCALE_X", keyframes: [{ timeMs: 0, value: 1 }, { timeMs: 1600, value: 1.15, easing: curve }, { timeMs: 2700, value: 1.15, easing: "HOLD" }] },
+      { node: label, property: "OPACITY", keyframes: [{ timeMs: 0, value: 0 }, { timeMs: 1600, value: 0 }, { timeMs: 2000, value: 1, easing: "QUICK" }] },
+    ],
+  };
+  assert.throws(() => builder.animateTimeline({ ...timeline, tracks: [...timeline.tracks, timeline.tracks[0]] }), /Duplicate SCALE_X/);
+  assert.throws(() => builder.animateTimeline({ ...timeline, durationMs: 1000 }), /inside the requested timeline duration/);
+  assert.deepEqual(scene.manualKeyframeTracks, {});
+  assert.equal(scene.timelines[0].duration, 0.05);
+
+  const result = builder.animateTimeline(timeline);
+  assert.equal(result.timelineDurationMs, 3500);
+  assert.equal(result.trackCount, 2);
+  assert.equal(result.keyframeCount, 6);
+  assert.deepEqual(result.beats, timeline.beats);
+  assert.deepEqual(new Set(result.mutatedNodeIds), new Set([root.id, scene.id, label.id]));
+  assert.deepEqual(scene.manualKeyframeTracks.SCALE_X.keyframes[1].easing, curve);
+  assert.deepEqual(builder.animateTimeline(timeline).mutatedNodeIds, []);
+  root.parent = node({ type: "SECTION", parent: root.parent });
+  assert.equal(builder.animateTimeline(timeline).frameId, root.id);
+
+  const changedCurve = { ...curve, easingFunctionCubicBezier: { ...curve.easingFunctionCubicBezier, y1: 0.6 } };
+  const editedTrack = {
+    ...timeline.tracks[0],
+    keyframes: timeline.tracks[0].keyframes.map((frame) => frame.timeMs === 1600 ? { ...frame, easing: changedCurve } : frame),
+  };
+  assert.throws(() => builder.animateTimeline({ ...timeline, tracks: [editedTrack] }), /already has a SCALE_X track/);
+  builder.animateTimeline({ ...timeline, tracks: [{ ...editedTrack, replaceExisting: true }] });
+  assert.deepEqual(scene.manualKeyframeTracks.SCALE_X.keyframes[1].easing, changedCurve);
 });
 
 let seq = 0;

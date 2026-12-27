@@ -1,8 +1,9 @@
 const PROPERTIES = ["OPACITY", "TRANSLATION_X", "TRANSLATION_Y", "ROTATION", "SCALE_X", "SCALE_Y"] as const;
-const EASINGS = ["LINEAR", "EASE_IN", "EASE_OUT", "EASE_IN_AND_OUT", "HOLD"] as const;
+const EASINGS = ["LINEAR", "EASE_IN", "EASE_OUT", "EASE_IN_AND_OUT", "HOLD", "GENTLE", "QUICK", "BOUNCY", "SLOW"] as const;
 
 type MotionProperty = (typeof PROPERTIES)[number];
-type KeyframeEasing = (typeof EASINGS)[number];
+type BezierMotionEasing = { type: "CUSTOM_CUBIC_BEZIER"; easingFunctionCubicBezier: EasingFunctionBezier };
+type KeyframeEasing = (typeof EASINGS)[number] | BezierMotionEasing;
 
 interface MotionTrackOptions {
   property: MotionProperty;
@@ -20,8 +21,42 @@ interface MotionSequenceOptions {
   replaceExisting?: boolean;
 }
 
+interface MotionTimelineOptions {
+  durationMs: number;
+  tracks: readonly (MotionTrackOptions & { node: SceneNode })[];
+  beats?: readonly { timeMs: number; label: string }[];
+}
+
 function near(a: number, b: number): boolean {
   return Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+function motionEasing(easing: KeyframeEasing): MotionEasing {
+  if (typeof easing === "string" && EASINGS.includes(easing)) return { type: easing };
+  if (typeof easing === "object" && easing?.type === "CUSTOM_CUBIC_BEZIER" && easing.easingFunctionCubicBezier) {
+    const { x1, y1, x2, y2 } = easing.easingFunctionCubicBezier;
+    if ([x1, y1, x2, y2].every(Number.isFinite) && x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1) {
+      return { type: easing.type, easingFunctionCubicBezier: { x1, y1, x2, y2 } };
+    }
+  }
+  throw new Error("Use a supported easing or a cubic Bézier with finite controls and x values between 0 and 1.");
+}
+
+function matchesEasing(actual: ManualKeyframe["easing"], expected: ManualKeyframeInput["easing"]): boolean {
+  if (!expected || actual.type !== expected.type) return false;
+  if (actual.type !== "CUSTOM_CUBIC_BEZIER" || expected.type !== "CUSTOM_CUBIC_BEZIER") return true;
+  const got = actual.easingFunctionCubicBezier;
+  const want = expected.easingFunctionCubicBezier;
+  return !!got && !!want && near(got.x1, want.x1) && near(got.y1, want.y1) &&
+    near(got.x2, want.x2) && near(got.y2, want.y2);
+}
+
+function extendTimeline(node: SceneNode, duration: number, noteMutation: () => void): boolean {
+  const timeline = node.timelines[0];
+  if (!timeline || timeline.duration >= duration || near(timeline.duration, duration)) return false;
+  node.setTimelineDuration(timeline.id, duration);
+  noteMutation();
+  return true;
 }
 
 function prepareTrack(node: SceneNode, options: MotionTrackOptions) {
@@ -34,15 +69,15 @@ function prepareTrack(node: SceneNode, options: MotionTrackOptions) {
   }
   let previousTime = -1;
   const frames: ManualKeyframeInput[] = keyframes.map(({ timeMs, value, easing = "LINEAR" }) => {
-    if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs <= previousTime || !Number.isFinite(value) || !EASINGS.includes(easing)) {
-      throw new Error("Use increasing, nonnegative times in milliseconds, finite values and a supported easing.");
+    if (!Number.isFinite(timeMs) || timeMs < 0 || timeMs <= previousTime || !Number.isFinite(value)) {
+      throw new Error("Use increasing, nonnegative times in milliseconds and finite values.");
     }
     if ((property === "OPACITY" && (value < 0 || value > 1)) ||
         ((property === "SCALE_X" || property === "SCALE_Y") && value <= 0)) {
       throw new Error("Opacity must be between 0 and 1. Scale must be positive.");
     }
     previousTime = timeMs;
-    return { timelinePosition: timeMs / 1000, value: { type: "FLOAT", value }, easing: { type: easing } };
+    return { timelinePosition: timeMs / 1000, value: { type: "FLOAT", value }, easing: motionEasing(easing) };
   });
 
   if (typeof node.applyManualKeyframeTrack !== "function" || !node.manualKeyframeTracks) {
@@ -54,7 +89,7 @@ function prepareTrack(node: SceneNode, options: MotionTrackOptions) {
       const expected = frames[index];
       return expected !== undefined && near(keyframe.timelinePosition, expected.timelinePosition) &&
         keyframe.value.type === "FLOAT" && expected.value.type === "FLOAT" &&
-        near(keyframe.value.value, expected.value.value) && keyframe.easing.type === expected.easing?.type;
+        near(keyframe.value.value, expected.value.value) && matchesEasing(keyframe.easing, expected.easing);
     });
 
   const duration = previousTime / 1000;
@@ -65,14 +100,7 @@ function prepareTrack(node: SceneNode, options: MotionTrackOptions) {
     throw new Error(`Layer '${node.name}' already has a ${property} track. Pass replaceExisting: true to edit it.`);
   }
   return (noteMutation: () => void) => {
-    const extendTimeline = (): boolean => {
-      const timeline = node.timelines[0];
-      if (!timeline || timeline.duration >= duration || near(timeline.duration, duration)) return false;
-      node.setTimelineDuration(timeline.id, duration);
-      noteMutation();
-      return true;
-    };
-    const extendedBeforeWrite = extendTimeline();
+    const extendedBeforeWrite = extendTimeline(node, duration, noteMutation);
     if (needsTrack) {
       const editedFrames = frames.map((frame) => {
         const prior = existing?.keyframes.find((key) => near(key.timelinePosition, frame.timelinePosition));
@@ -85,7 +113,7 @@ function prepareTrack(node: SceneNode, options: MotionTrackOptions) {
       noteMutation();
     }
     // A first track can create the timeline, which can only be extended after writing.
-    const timelineExtended = extendedBeforeWrite || extendTimeline();
+    const timelineExtended = extendedBeforeWrite || extendTimeline(node, duration, noteMutation);
     const track = node.manualKeyframeTracks[property];
     const timelineDuration = node.timelines[0]?.duration;
     if (!matches(track) || timelineDuration === undefined ||
@@ -120,10 +148,59 @@ export function animateNode(node: SceneNode, options: MotionTrackOptions, noteMu
 function containingFrame(node: SceneNode): SceneNode | null {
   let ancestor = node?.parent;
   while (ancestor && ancestor.type !== "DOCUMENT" && ancestor.type !== "PAGE") {
-    if (ancestor.type === "FRAME" && ancestor.parent?.type === "PAGE") return ancestor;
+    if (ancestor.type === "FRAME" && (ancestor.parent?.type === "PAGE" || ancestor.parent?.type === "SECTION")) return ancestor;
     ancestor = ancestor.parent;
   }
   return null;
+}
+
+export function animateTimeline(options: MotionTimelineOptions, noteMutation: () => void) {
+  const { durationMs, tracks, beats = [] } = options;
+  if (!Number.isFinite(durationMs) || durationMs <= 0 || !Array.isArray(tracks) || tracks.length === 0 || tracks.length > 200) {
+    throw new Error("Set a positive timeline duration in milliseconds and supply 1 to 200 tracks.");
+  }
+  const first = tracks[0]!.node;
+  const root = containingFrame(first);
+  const seen = new Set<string>();
+  if (!root) throw new Error("Timeline layers must be inside the same top-level frame.");
+  for (const track of tracks) {
+    if (containingFrame(track.node)?.id !== root.id) throw new Error("Timeline layers must be inside the same top-level frame.");
+    const key = `${track.node.id}/${track.property}`;
+    if (seen.has(key)) throw new Error(`Duplicate ${track.property} track on '${track.node.name}'. Combine its keyframes into one track.`);
+    seen.add(key);
+    if (!Array.isArray(track.keyframes) ||
+        track.keyframes.some(({ timeMs }: MotionTrackOptions["keyframes"][number]) => timeMs > durationMs)) {
+      throw new Error("Every keyframe must be inside the requested timeline duration.");
+    }
+  }
+  for (const [index, beat] of beats.entries()) {
+    if (!beat.label?.trim() || !Number.isFinite(beat.timeMs) || beat.timeMs < 0 || beat.timeMs > durationMs ||
+        (index > 0 && beat.timeMs <= beats[index - 1]!.timeMs)) {
+      throw new Error("Review beats need a label and increasing times inside the timeline duration.");
+    }
+  }
+
+  return withMotionAccess(() => {
+    const plans = tracks.map((track) => prepareTrack(track.node, track));
+    const duration = durationMs / 1000;
+    const extendedBeforeWrite = extendTimeline(first, duration, noteMutation);
+    const applied = plans.map((apply) => apply(noteMutation));
+    const extended = extendedBeforeWrite || extendTimeline(first, duration, noteMutation);
+    const timeline = first.timelines[0];
+    if (!timeline || (timeline.duration < duration && !near(timeline.duration, duration))) {
+      throw new Error("Figma did not confirm the requested timeline duration.");
+    }
+    const changed = applied.flatMap((track) => track.mutatedNodeIds);
+    if (extended) changed.push(root.id);
+    return {
+      frameId: root.id,
+      timelineDurationMs: Math.round(timeline.duration * 1000),
+      trackCount: applied.length,
+      keyframeCount: applied.reduce((total, track) => total + track.keyframeCount, 0),
+      mutatedNodeIds: [...new Set(changed)],
+      beats: beats.map(({ timeMs, label }) => ({ timeMs, label: label.trim() })),
+    };
+  });
 }
 
 export function animateSequence(nodes: readonly SceneNode[], options: MotionSequenceOptions, noteMutation: () => void) {

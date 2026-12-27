@@ -11,7 +11,7 @@
  */
 import { toFigmaPathData } from "../../../shared/path";
 import { PHOSPHOR_ICONS } from "./icons";
-import { animateNode, animateSequence } from "./motion";
+import { animateNode, animateSequence, animateTimeline } from "./motion";
 import { readableTextOnSolid } from "../../../shared/contrast";
 
 type AnyNode = any;
@@ -1185,6 +1185,10 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     animateSequence(nodes: readonly SceneNode[], options: Parameters<typeof animateSequence>[1]) {
       if (hooks?.readonlyMode) throw new Error("Set readonly to false to write Figma Motion keyframes.");
       return animateSequence(nodes, options, note);
+    },
+    animateTimeline(options: Parameters<typeof animateTimeline>[0]) {
+      if (hooks?.readonlyMode) throw new Error("Set readonly to false to write Figma Motion keyframes.");
+      return animateTimeline(options, note);
     },
     append,
     place,

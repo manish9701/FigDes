@@ -391,6 +391,7 @@ const CompactUseFigmaArgs = z
       "JavaScript for the Figma Plugin API (figma + figdes builder). " +
       "Build structural containers with figdes.frame or figdes.stack for native Auto Layout. Use layout: 'free' for intentional free positioning. " +
       "Use figdes.animateSequence(layers, {preset, durationMs, staggerMs, reducedMotion}) to choreograph a fade-in, rise-in or scale-in across layers in one top-level frame. " +
+      "For product demos and multi-beat motion, use figdes.animateTimeline({durationMs, beats: [{timeMs, label}], tracks: [{node, property, keyframes, replaceExisting?}]}). Plan reveal, hold, and transition beats on one clock. " +
       "For editable Figma Motion use figdes.animate(node, {property, keyframes: [{timeMs, value, easing}], replaceExisting?: boolean}). " +
       "Properties: OPACITY, TRANSLATION_X, TRANSLATION_Y, ROTATION, SCALE_X, SCALE_Y. " +
       "Easing: LINEAR, EASE_IN, EASE_OUT, EASE_IN_AND_OUT, HOLD. Return the result to verify the track.",

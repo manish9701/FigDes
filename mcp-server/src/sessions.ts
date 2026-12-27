@@ -1208,7 +1208,6 @@ export class SessionRegistry {
 
   shutdown(): void {
     for (const s of this.sessions.values()) {
-      s.send({ type: "disconnect", reason: "The Design Agent server is shutting down." });
       s.dispose("The Design Agent server shut down.");
       s.socket.close(1001, "server shutdown");
     }

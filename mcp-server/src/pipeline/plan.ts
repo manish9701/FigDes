@@ -1194,16 +1194,20 @@ function planContent(brief: NormalizedBrief, regions: RegionSpec[], composition:
     return longest * 18 <= slotWidth;
   };
   const headlineText =
-    [brief.purpose, brief.primaryDecision, brief.screen]
+    brief.headline ?? [brief.purpose, brief.primaryDecision, brief.screen]
       .map((c) => (typeof c === "string" ? c.trim() : ""))
       .find((c) => c.length > 0 && fitsHeadline(c)) ??
     brief.screen;
-  const sublineText =
+  const inferredSubline =
     brief.primaryDecision?.trim() && normalizeCopyText(brief.primaryDecision) !== normalizeCopyText(headlineText)
       ? brief.primaryDecision
       : brief.purpose?.trim() && normalizeCopyText(brief.purpose) !== normalizeCopyText(headlineText)
         ? brief.purpose
         : null;
+  const candidateSubline = brief.supportingText ?? (brief.headline === undefined ? inferredSubline : null);
+  const sublineText = candidateSubline !== null && normalizeCopyText(candidateSubline) !== normalizeCopyText(headlineText)
+    ? candidateSubline
+    : null;
   if (headerRegion !== undefined) {
     if (headlineText.trim().length > 0) {
       add(headerRegion.id, { text: headlineText, kind: "heading", primitive: "text", required: true, weight: 0 });

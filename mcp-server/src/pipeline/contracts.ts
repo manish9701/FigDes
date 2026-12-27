@@ -53,6 +53,8 @@ export const BriefInputSchema = z
     profile: z.string().max(80).optional().describe("Registered product profile id for this project. The display `product` name is not."),
     /** The screen's own name, in the file's language. */
     screen: z.string().max(120).optional().describe("Screen name, in the product's own language."),
+    headline: z.string().max(160).optional().describe("Exact user-facing heading. Use concise screen copy and put the design objective in purpose."),
+    supportingText: z.string().max(240).optional().describe("Exact supporting copy below the heading, when the screen needs it."),
     /** The user's primary task on this screen, in their words. */
     purpose: z.string().max(400).optional().describe("What the user is trying to accomplish here."),
     /** The decision the user makes on this screen. */
@@ -244,6 +246,8 @@ export interface NormalizedBrief {
    */
   profile: string | null;
   screen: string;
+  headline?: string;
+  supportingText?: string;
   purpose: string;
   primaryDecision: string;
   primaryAction: string | null;
@@ -362,13 +366,12 @@ export function isPlaceholderCopy(text: unknown): boolean {
 /**
  * True when copy is the screen name standing alone. A screen's name as the
  * headline is placeholder behaviour — the headline slot must carry the purpose
- * or the primary decision. The exception is a brief whose purpose/decision IS
- * the screen name (the normalization fallbacks make them coincide): then the
- * text carries the task itself and is not placeholder.
+ * or the primary decision by default. Copy explicitly supplied for the
+ * header is also valid when it matches the screen name.
  */
 export function isScreenNameAlone(
   text: unknown,
-  brief: { screen: string; purpose?: string | null; primaryDecision?: string | null },
+  brief: Pick<NormalizedBrief, "screen" | "headline" | "supportingText"> & { purpose?: string | null; primaryDecision?: string | null },
 ): boolean {
   if (typeof text !== "string") return false;
   const n = normalizeCopyText(text);
@@ -376,6 +379,8 @@ export function isScreenNameAlone(
   if (screen.length === 0 || n !== screen) return false;
   if (n === normalizeCopyText(brief.purpose ?? "")) return false;
   if (n === normalizeCopyText(brief.primaryDecision ?? "")) return false;
+  if (n === normalizeCopyText(brief.headline ?? "")) return false;
+  if (n === normalizeCopyText(brief.supportingText ?? "")) return false;
   return true;
 }
 

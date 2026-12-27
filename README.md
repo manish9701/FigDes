@@ -189,41 +189,68 @@ Tip: if 33 tools feel like a lot of context, Antigravity supports
 
 ### Hosting the server on Render (no local terminal)
 
-Run the server on Render and drive it from anywhere. The tradeoff is auth:
-on a public host `/mcp` must have a secret, so only clients that can send a
-Bearer header work (Antigravity, Claude Code, Cursor — not the ChatGPT
-connector, which cannot).
+For an existing deployment, check the web service's instance type in the Render
+Dashboard. **Starter** is the paid instance used by this repo's Blueprint.
+It stays running during inactivity. Free instances sleep after 15 minutes and
+wake on the next request, which can take about a minute. If a paid service
+stops responding, check its **Events** and **Logs** around that time.
+[Render's idle behavior](https://render.com/docs/free#spinning-down-on-idle)
 
-1. On Render, set two env vars (strong random strings, may be the same value)
-   and redeploy:
-   - `DESIGN_AGENT_SECRET` — guards `/mcp`
-   - `PLUGIN_SECRET` — guards `/ws` (falls back to the MCP secret if unset)
-2. Allow the Render host in `figma-plugin/manifest.json`, keeping localhost:
+1. For a new service, create a Render Blueprint from this repository. For an
+   existing service, keep its public URL and compare its settings with
+   [render.yaml](render.yaml). Use the build and start commands in that file
+   and set the health check path to `/health`.
+2. Set `PLUGIN_SECRET` in Render. For MCP clients that accept an Authorization
+   header, set a separate `DESIGN_AGENT_SECRET` to protect `/mcp`. A public
+   ChatGPT connector requires an OAuth-capable gateway to protect `/mcp`.
+   The local tunnel setup is also available. `PLUGIN_SECRET` authenticates
+   the plugin's `/ws` connection only.
+3. Run `npm ci` and `npm run build:plugin`. Import [the manifest](figma-plugin/manifest.json)
+   as a development plugin in Figma Desktop. The manifest already allows
+   `figdes.onrender.com`. For a different host, add its HTTPS and WSS URLs
+   to `networkAccess.allowedDomains` and re-import the manifest.
+4. Open FigDes. Under **Server connection**, enter the base URL
+   (`https://figdes.onrender.com` for the existing host), paste `PLUGIN_SECRET`
+   in its field, and click **Apply**. FigDes saves both values and reconnects
+   when you reopen the panel or the server restarts.
+5. Point the MCP client to the same URL plus `/mcp`. With Claude Code, run
+   `claude mcp add --transport http --header "Authorization: Bearer YOUR-DESIGN-AGENT-SECRET" figma-design-agent https://figdes.onrender.com/mcp`.
+   For Antigravity, use this entry in `mcp_config.json`.
+
    ```json
-   "networkAccess": {
-     "allowedDomains": ["https://YOUR-APP.onrender.com", "wss://YOUR-APP.onrender.com"],
-     "devAllowedDomains": ["http://localhost:8787", "ws://localhost:8787"],
-   }
+   { "mcpServers": { "figma-design-agent": {
+     "serverUrl": "https://figdes.onrender.com/mcp",
+     "headers": { "Authorization": "Bearer YOUR-DESIGN-AGENT-SECRET" }
+   } } }
    ```
-3. In Figma, remove and re-add the dev plugin (the manifest is read at import),
-   open it, and under **Server connection** paste the public URL plus the
-   secret, then Apply. The socket line should turn green.
-4. Point agents at it:
-   - Antigravity `mcp_config.json`:
-     ```json
-     { "mcpServers": { "figma-design-agent": {
-       "serverUrl": "https://YOUR-APP.onrender.com/mcp",
-       "headers": { "Authorization": "Bearer YOUR-DESIGN-AGENT-SECRET" }
-     } } }
-     ```
-   - Claude Code: `claude mcp add --transport http --header "Authorization: Bearer ..." figma-design-agent https://YOUR-APP.onrender.com/mcp`
 
-   No tunnel, no terminal. Figma Desktop with the plugin open is still required —
-   there is no other path into the document.
+Figma Desktop and the FigDes panel need to be open for the server to reach
+your document. To check both ends, open `https://figdes.onrender.com/health`
+and look for your plugin session, then run `figma_status` from the MCP client.
+After updating the plugin bundle, close and reopen the panel to load it.
 
-The tunnel URL is read out of the tunnel's own output rather than scraped from
-the terminal, because cloudflared prints it to stderr inside a box that scrolls
-past before you can read it.
+### Running FigDes without a hosting bill
+
+If your MCP client can connect to localhost, run `npm run start:local` and
+point it to `http://localhost:8787/mcp`. Set the FigDes panel's server URL to
+`http://localhost:8787`. This uses the same computer you already need for
+Figma Desktop.
+
+For remote access from a client that supports bearer authentication, you can
+run FigDes on an existing Windows PC or home server with Tailscale Funnel.
+Configure `DESIGN_AGENT_SECRET` and `PLUGIN_SECRET` before exposing the port.
+Once Tailscale is installed and signed in, run
+`npm start -- --provider=tailscale`. The launcher prints a stable HTTPS
+address. Use the base address in the plugin and the address plus `/mcp` in
+the MCP client. For a machine that should serve after reboot, run the Node
+server under the OS service manager and configure Funnel with
+`tailscale funnel --bg 8787`. The computer must stay powered on and online.
+[Tailscale Funnel command](https://tailscale.com/docs/reference/tailscale-cli/funnel)
+
+Oracle Always Free compute can run the Node server independently of your PC,
+but Oracle can reclaim idle compute. Figma Desktop still needs to run wherever
+the plugin is editing a document.
+[Oracle Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
 
 ### Setting the ChatGPT endpoint up once
 
@@ -407,7 +434,7 @@ npm run build:plugin           # bakes that address into the plugin
 
 Add the host to `manifest.json` `allowedDomains` (or `devAllowedDomains`) first.
 
-Alternatively deploy the server (Render, Railway, Fly — all have free tiers)
+Alternatively deploy the server to a hosting provider
 for an always-on instance.
 
 ### Hosted deploys / persistence
@@ -428,8 +455,11 @@ For Render, `render.yaml` at the repo root is the deployable definition: a
 `starter` web service (persistent disks need a paid plan; free services have
 an ephemeral disk only) with a 1 GB persistent disk mounted at `/var/data`,
 `DESIGN_AGENT_JOB_DIR=/var/data`, `HOST=0.0.0.0`, a `/health` health check,
-and `PLUGIN_SECRET` prompted for in the dashboard (`sync: false`) rather than
-committed. A service with a disk attached cannot be scaled to multiple
+and `PLUGIN_SECRET` prompted for in the dashboard. The Blueprint also sets
+`DESIGN_AGENT_MEMORY_DIR` and `DESIGN_AGENT_SNAPSHOT_DIR` to subdirectories of
+`/var/data` so project memory and snapshots survive redeploys. Copy any
+existing files to those directories before changing the paths on an existing
+service. A service with a disk attached cannot be scaled to multiple
 instances, so run exactly one. On other hosts, attach an equivalent
 persistent volume and set `DESIGN_AGENT_JOB_DIR` to its mount path.
 
@@ -484,6 +514,15 @@ this filesystem path only, so the host must provide a durable mount.
 Every tool takes an optional `sessionId`. If more than one Figma file has the
 plugin open, tools **fail** and list the candidates rather than guessing.
 
+### Writing a brief for a new screen
+
+Give `design_pipeline` the task in `brief.purpose` and the actual screen
+heading in `brief.headline`. Add `brief.supportingText` when the heading needs
+context. For example, the purpose might be to help a shopper compare chairs
+against room dimensions, while the heading is **Find the right fit**.
+FigDes uses the purpose to plan the layout and the finished copy in the header.
+Use `mode: "plan"` to inspect the proposed composition and copy before building.
+
 ### Native mode
 
 `figdes_use_figma` runs a script on the Figma main thread against the real
@@ -511,6 +550,57 @@ Every mutation returns a rich node summary (geometry, layout, paints, styles,
 text, component state), so the next call can operate from evidence instead of
 guessing. Failures come back classified (`FIGMA_SCRIPT_SYNTAX`, `FIGMA_SCRIPT_TIMEOUT`,
 `FIGMA_API_ERROR`) with a recovery step.
+
+#### Automatic layout
+
+The native builder creates frames and components with vertical Auto Layout
+by default. Use `direction: "HORIZONTAL"` for a row, and use `gap`,
+`padding`, and `widthSizing: "FILL"` to describe spacing and resizing.
+Use `layout: "free"` for intentional diagrams or artwork. Children with
+explicit `x` or `y` coordinates and connectors keep their positions inside
+an Auto Layout frame. The semantic compiler also promotes eligible
+single-column flows to native Auto Layout after measuring their text.
+
+#### Editable Figma Motion
+
+Use `figdes.animate` inside a mutating `figdes_use_figma` call with the
+project's `planId` and `renderAfter: "none"`. In Figma Design, select a
+layer inside a top-level frame and run this script in a file with Motion access.
+
+```js
+const [layer] = figma.currentPage.selection;
+if (figma.currentPage.selection.length !== 1) throw new Error("Select one layer.");
+return figdes.animate(layer, {
+  property: "OPACITY",
+  keyframes: [
+    { timeMs: 0, value: 0 },
+    { timeMs: 240, value: 1, easing: "EASE_OUT" },
+  ],
+});
+```
+
+The builder supports opacity, X and Y translation, rotation, and X and Y scale.
+Translation and rotation are offsets from the layer's resting design, and scale
+is a multiplier. The builder extends the timeline as needed and returns the
+affected layer ID, verified keyframe count, and timeline duration. Identical
+retries skip the write. Pass `replaceExisting: true` when you mean to edit an
+existing track. Open the Motion timeline to check playback.
+[Figma Motion Plugin API](https://developers.figma.com/docs/plugins/api/Motion/)
+
+For a coordinated entrance, pass the layers in the order they should animate.
+
+```js
+return figdes.animateSequence(figma.currentPage.selection, {
+  preset: "rise-in",
+  durationMs: 240,
+  staggerMs: 60,
+});
+```
+
+The available presets are `fade-in`, `rise-in`, and `scale-in`. The
+sequence checks all requested tracks before writing any keyframes and keeps
+unrelated tracks. Use `reducedMotion: true` on a separate variant to create
+a short, simultaneous fade. Review the result in Figma's Motion timeline.
 
 `figdes_read_context` is the read half: file metadata, a bounded design-context
 summary, library collections, local components, or one node's full state — so

@@ -400,14 +400,20 @@ server.listen(PORT, HOST, () => {
   console.log("");
 });
 
+let shuttingDown = false;
 function shutdown(signal: string): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
   console.log(`\n[server] ${signal} — shutting down`);
+  // Stop accepting work while existing transports are closing.
+  server.close();
+  clearInterval(keepalive);
+  // Bound the whole shutdown, including cleanup of MCP streams.
+  const deadline = setTimeout(() => process.exit(0), 2000) as unknown as NodeJS.Timeout;
+  deadline.unref();
   registry.shutdown();
-  void mcp.close().finally(() => {
-    wss.close();
-    server.close(() => process.exit(0));
-    (setTimeout(() => process.exit(0), 2000) as unknown as NodeJS.Timeout).unref();
-  });
+  wss.close();
+  void mcp.close();
 }
 
 process.on("SIGINT", () => shutdown("SIGINT"));

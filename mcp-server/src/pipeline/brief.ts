@@ -422,6 +422,8 @@ export function normalizeBrief(input: BriefInput, id = "brief"): {
     product: input.product?.trim() || null,
     profile: input.profile?.trim() || null,
     screen: screen || decision || "Untitled screen",
+    ...(input.headline?.trim() ? { headline: input.headline.trim() } : {}),
+    ...(input.supportingText?.trim() ? { supportingText: input.supportingText.trim() } : {}),
     purpose: purpose || decision,
     primaryDecision: decision || purpose,
     primaryAction,

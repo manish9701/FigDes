@@ -370,7 +370,7 @@ const CompactDesignPipelineArgs = z
     ...DesignPipelineArgs.shape,
     brief: z
       .record(z.unknown())
-      .describe("Brief object (screen, purpose, primaryDecision, primaryAction, requiredInformation, visualDirection, ...). Validated strictly by the handler."),
+      .describe("Brief object with screen, purpose, primaryDecision, primaryAction, requiredInformation and visualDirection. For finished on-screen copy, also supply headline and optional supportingText."),
   })
   .strict();
 
@@ -387,7 +387,14 @@ const CompactCritiqueArgs = z
 const CompactUseFigmaArgs = z
   .object({
     sessionId: z.string().max(200).optional(),
-    script: z.string().max(160000).describe("JavaScript for the Figma Plugin API (figma + figdes builder). Validated strictly by the handler."),
+    script: z.string().max(160000).describe(
+      "JavaScript for the Figma Plugin API (figma + figdes builder). " +
+      "Build structural containers with figdes.frame or figdes.stack for native Auto Layout. Use layout: 'free' for intentional free positioning. " +
+      "Use figdes.animateSequence(layers, {preset, durationMs, staggerMs, reducedMotion}) to choreograph a fade-in, rise-in or scale-in across layers in one top-level frame. " +
+      "For editable Figma Motion use figdes.animate(node, {property, keyframes: [{timeMs, value, easing}], replaceExisting?: boolean}). " +
+      "Properties: OPACITY, TRANSLATION_X, TRANSLATION_Y, ROTATION, SCALE_X, SCALE_Y. " +
+      "Easing: LINEAR, EASE_IN, EASE_OUT, EASE_IN_AND_OUT, HOLD. Return the result to verify the track.",
+    ),
     readonly: z.boolean().optional(),
     timeoutMs: z.number().int().min(5000).max(300000).optional(),
     renderAfter: z.enum(["none", "first-created", "explicit", "auto"]).optional().default("none"),

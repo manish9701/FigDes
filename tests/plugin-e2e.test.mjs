@@ -59,10 +59,7 @@ async function connectRealPlugin(wsUrl) {
   // The real iframe announces itself with `ready` before it knows the server
   // address; the main thread answers with `server-config`. Reproduced here because
   // it is part of the startup sequence, not part of the transport.
-  await new Promise((resolve) => {
-    figma.ui.onmessage({ kind: "ready" });
-    resolve();
-  });
+  await figma.ui.onmessage({ kind: "ready" });
 
   const config = figma.__posted.find((m) => m.kind === "server-config");
   if (!config) throw new Error("the main thread never sent server-config after ready");

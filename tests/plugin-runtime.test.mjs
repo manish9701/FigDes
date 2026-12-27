@@ -24,11 +24,14 @@ test("the bundle boots and wires up the UI bridge", () => {
 });
 
 test("responds to the ready handshake with server config", async () => {
-  figma.__posted.length = 0;
+  assert.equal(figma.__posted.some((m) => m.kind === "server-config"), false);
+  await figma.clientStorage.setAsync("designAgentUrl", "https://figdes.onrender.com");
+  await figma.clientStorage.setAsync("designAgentSecret", "saved-plugin-secret");
   await figma.ui.onmessage({ kind: "ready" });
   const config = figma.__posted.find((m) => m.kind === "server-config");
   assert.ok(config, "server-config posted after ready");
-  assert.match(config.url, /^https?:\/\//);
+  assert.equal(config.url, "https://figdes.onrender.com");
+  assert.equal(config.secret, "saved-plugin-secret");
   assert.equal(config.pluginVersion, "0.3.5");
 });
 

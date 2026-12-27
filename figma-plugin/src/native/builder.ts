@@ -11,6 +11,8 @@
  */
 import { toFigmaPathData } from "../../../shared/path";
 import { PHOSPHOR_ICONS } from "./icons";
+import { animateNode, animateSequence } from "./motion";
+import { readableTextOnSolid } from "../../../shared/contrast";
 
 type AnyNode = any;
 type AnyFigma = any;
@@ -34,6 +36,7 @@ export interface FigdesIssue {
  * runs while the ledger is open.
  */
 export interface BuilderHooks {
+  readonlyMode?: boolean;
   /** Called for every node the builder creates, with the node's id when it is
    * already known. The runner records created ids as partial-progress
    * evidence; the transaction ledger counts only while it is open. */
@@ -83,6 +86,11 @@ export interface StackOptions extends BuilderOptions {
   crossAlign?: "MIN" | "CENTER" | "MAX" | "BASELINE";
 }
 
+export interface FrameOptions extends StackOptions {
+  /** Use free positioning for an intentional diagram, overlay, or artwork canvas. */
+  layout?: "auto" | "free";
+}
+
 export interface TextOptions extends BuilderOptions {
   text: string;
   family?: string;
@@ -111,6 +119,14 @@ function paint(input: string | null | undefined): any[] {
   return c ? [{ type: "SOLID", color: c }] : [];
 }
 
+function placeAt(node: AnyNode, x?: number, y?: number): void {
+  if (x === undefined && y === undefined) return;
+  const parentMode = node.parent?.layoutMode;
+  if (parentMode === "HORIZONTAL" || parentMode === "VERTICAL") node.layoutPositioning = "ABSOLUTE";
+  if (x !== undefined) node.x = x;
+  if (y !== undefined) node.y = y;
+}
+
 function setCommon(node: AnyNode, opts: BuilderOptions, figmaApi?: AnyFigma): AnyNode {
   if (opts.name !== undefined) node.name = opts.name;
   else if (opts.role !== undefined) node.name = opts.role;
@@ -119,8 +135,6 @@ function setCommon(node: AnyNode, opts: BuilderOptions, figmaApi?: AnyFigma): An
   // canvas space BELOW, after its final size is known: the old maxX+120
   // heuristic ignored the vertical axis, so a tall existing frame and a new
   // one could overlap while both looked "placed" (issue 9).
-  if (opts.x !== undefined) node.x = opts.x;
-  if (opts.y !== undefined) node.y = opts.y;
   if (opts.width !== undefined || opts.height !== undefined) {
     const w = opts.width ?? node.width ?? 1;
     const h = opts.height ?? node.height ?? 1;
@@ -134,12 +148,13 @@ function setCommon(node: AnyNode, opts: BuilderOptions, figmaApi?: AnyFigma): An
   if (opts.visible !== undefined) node.visible = opts.visible;
   if (opts.rotation !== undefined) node.rotation = opts.rotation;
   if (opts.clipsContent !== undefined && "clipsContent" in node) node.clipsContent = opts.clipsContent;
+  if (opts.parent) opts.parent.appendChild(node);
+  placeAt(node, opts.x, opts.y);
   if (figmaApi && !opts.parent && opts.x === undefined && opts.y === undefined) {
     const spot = findFreeSpot(figmaApi.currentPage, node);
     node.x = spot.x;
     node.y = spot.y;
   }
-  if (opts.parent) opts.parent.appendChild(node);
   return node;
 }
 
@@ -291,6 +306,13 @@ function applySizing(
 function setAutoLayout(node: AnyNode, opts: StackOptions): void {
   const direction = opts.direction ?? "VERTICAL";
   node.layoutMode = direction;
+
+  // Switching a frame into Auto Layout can change its bounds. Restore the
+  // caller's fixed dimensions before marking the remaining axes as hug.
+  if ((opts.width !== undefined && node.width !== opts.width) ||
+      (opts.height !== undefined && node.height !== opts.height)) {
+    node.resize(Math.max(1, opts.width ?? node.width), Math.max(1, opts.height ?? node.height));
+  }
 
   // createAutoLayout starts in AUTO/HUG mode. Preserve that behavior when the
   // caller has not fixed an axis; forcing FIXED on an empty stack collapses it
@@ -532,12 +554,12 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     return setCommon(node, opts, figmaApi);
   };
 
-  const frame = (opts: StackOptions = {}): AnyNode => {
+  const frame = (opts: FrameOptions = {}): AnyNode => {
     const node = create("frame", opts);
-    if (opts.direction) setAutoLayout(node, opts);
-    // Only an unnamed auto-layout frame gets a role name; a plain frame keeps
-    // Figma's default so existing callers that expect "Frame" are unaffected.
-    if (opts.name === undefined && opts.role === undefined) {
+    if (opts.layout !== "free") {
+      setAutoLayout(node, { ...opts, gap: opts.gap ?? 8 });
+    }
+    if (opts.layout !== "free" && opts.name === undefined && opts.role === undefined) {
       const derived = defaultContainerName(opts.direction);
       if (derived) node.name = derived;
     }
@@ -826,7 +848,6 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     }
     const node = figmaApi.createText();
     note(node.id);
-    if (opts.parent) opts.parent.appendChild(node);
     node.fontName = { family, style };
     node.fontSize = opts.size ?? 16;
     if (opts.lineHeight !== undefined) node.lineHeight = safeLineHeight(opts.lineHeight);
@@ -847,7 +868,7 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
         /* keep the raw font settings */
       }
     }
-    setCommon(node, { ...opts, width: undefined, height: undefined, parent: undefined }, figmaApi);
+    setCommon(node, { ...opts, width: undefined, height: undefined }, figmaApi);
     applyOptsSizing(node, opts);
     return node;
   };
@@ -900,11 +921,16 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     return child;
   };
 
-  const place = (node: AnyNode, x: number, y: number) => { node.x = x; node.y = y; return node; };
+  const place = (node: AnyNode, x: number, y: number) => { placeAt(node, x, y); return node; };
   const fill = (node: AnyNode, value: string | null) => { node.fills = paint(value); return node; };
   const stroke = (node: AnyNode, value: string | null, weight = 1) => { node.strokes = paint(value); node.strokeWeight = weight; return node; };
   const radius = (node: AnyNode, value: number) => { if ("cornerRadius" in node) node.cornerRadius = value; return node; };
-  const component = (opts: BuilderOptions = {}) => { const node = create("component", opts); applyOptsSizing(node, opts); return node; };
+  const component = (opts: FrameOptions = {}) => {
+    const node = create("component", opts);
+    if (opts.layout !== "free") setAutoLayout(node, { ...opts, gap: opts.gap ?? 8 });
+    applyOptsSizing(node, opts);
+    return node;
+  };
 
   const instance = async (componentId: string, opts: BuilderOptions = {}) => {
     const componentNode = await figmaApi.getNodeByIdAsync(componentId);
@@ -937,8 +963,7 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     // invisible edges + false overflow findings on a correct-looking screen).
     parent.appendChild(lineNode);
     const origin = parent.absoluteBoundingBox ?? { x: 0, y: 0 };
-    lineNode.x = x1 - (origin.x ?? 0);
-    lineNode.y = y1 - (origin.y ?? 0);
+    placeAt(lineNode, x1 - (origin.x ?? 0), y1 - (origin.y ?? 0));
     lineNode.resize(Math.max(1, Math.hypot(x2 - x1, y2 - y1)), 0);
     lineNode.rotation = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
     lineNode.strokes = paint(opts.stroke ?? "#9B9B95");
@@ -977,13 +1002,14 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
    * white label by default, matching the repo's primary component language.
    * The surface is the file's dominant dark top-level frame fill when
    * discovery found one clearly dominant (`fileDefaults()`), else #242521;
-   * the label stays white because the adopted fill is gated dark. Returns
-   * the button frame; the text is its child. */
+   * the label and icon use a readable foreground on a solid fill. */
   const button = async (opts: ButtonOptions) => {
     // Discover before creating the stack so the scan never samples this
     // button itself. Only fetched when a default actually needs it (fill or
     // the label's family); explicit opts still win at both sites below.
     const defaults = opts.fill === undefined || opts.family === undefined ? await fileDefaults() : null;
+    const fill = opts.fill ?? defaults?.darkFill ?? "#242521";
+    const labelColor = opts.textColor ?? (typeof fill === "string" ? readableTextOnSolid(fill, "#FFFFFF") : "#FFFFFF");
     const node = stack({
       ...opts,
       name: opts.name ?? "Button",
@@ -993,14 +1019,14 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
       align: opts.align ?? "CENTER",
       crossAlign: opts.crossAlign ?? "CENTER",
       radius: opts.radius ?? 8,
-      fill: opts.fill ?? defaults?.darkFill ?? "#242521",
+      fill,
     });
     // Leading icon, appended BEFORE the label so the stack's flow reads
     // icon-then-label. 18px sits between the registry's native 16 and a
     // 20px button slot; the fill is the label colour so the pair reads as
     // one piece of ink. Unknown names keep `icon()`'s loud throw.
     if (opts.icon !== undefined) {
-      icon(opts.icon, { parent: node, size: 18, fill: opts.textColor ?? "#FFFFFF" });
+      icon(opts.icon, { parent: node, size: 18, fill: labelColor });
     }
     const textNode = await text({
       text: opts.text,
@@ -1011,7 +1037,7 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
       style: opts.style,
       lineHeight: opts.lineHeight,
       letterSpacing: opts.letterSpacing,
-      fill: opts.textColor ?? "#FFFFFF",
+      fill: labelColor,
     });
     textNode.name = "Label";
     return node;
@@ -1152,6 +1178,14 @@ export function createFigdesBuilder(figmaApi: AnyFigma, hooks?: BuilderHooks) {
     titledFrame,
     icon,
     dotGrid,
+    animate(node: SceneNode, options: Parameters<typeof animateNode>[1]) {
+      if (hooks?.readonlyMode) throw new Error("Set readonly to false to write Figma Motion keyframes.");
+      return animateNode(node, options, note);
+    },
+    animateSequence(nodes: readonly SceneNode[], options: Parameters<typeof animateSequence>[1]) {
+      if (hooks?.readonlyMode) throw new Error("Set readonly to false to write Figma Motion keyframes.");
+      return animateSequence(nodes, options, note);
+    },
     append,
     place,
     fill,

@@ -23,7 +23,7 @@ services:
     plan: starter
     # esbuild (used by build:server) is a devDependency, so install dev deps
     # explicitly rather than relying on NODE_ENV pruning.
-    buildCommand: npm install --include=dev && npm run build:server
+    buildCommand: npm ci --include=dev && npm run build:server
     # The server entrypoint directly — NOT `npm start`, which is the local
     # tunnel launcher (scripts/launch.mjs) and must not run on Render.
     startCommand: node mcp-server/dist/index.js
@@ -33,6 +33,9 @@ services:
       mountPath: /var/data
       sizeGB: 1
     envVars:
+      # Keep Render on the same major version as GitHub Actions.
+      - key: NODE_VERSION
+        value: ">=22.0.0 <23.0.0"
       # Render provides PORT; the server defaults HOST to 127.0.0.1, which is
       # unreachable from outside the instance, so bind all interfaces.
       - key: HOST
@@ -41,5 +44,9 @@ services:
       # decision-records/ all persist under this path.
       - key: DESIGN_AGENT_JOB_DIR
         value: /var/data
+      - key: DESIGN_AGENT_MEMORY_DIR
+        value: /var/data/memory
+      - key: DESIGN_AGENT_SNAPSHOT_DIR
+        value: /var/data/snapshots
       - key: PLUGIN_SECRET
         sync: false

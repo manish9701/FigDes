@@ -307,6 +307,7 @@ function overlapReport(
   figmaApi: { currentPage: { children?: readonly unknown[] } },
   createdIds: readonly string[],
 ): Array<{ id: string; name: string; overlaps: Array<{ id: string; name: string; width: number; height: number }> }> {
+  if (createdIds.length === 0) return [];
   const kids = (figmaApi.currentPage.children ?? []) as Array<Record<string, unknown>>;
   const created = new Set(createdIds);
   const rectOf = (n: Record<string, unknown>) => ({
@@ -399,6 +400,7 @@ export async function executeFigmaScript(payload: unknown): Promise<Record<strin
   const createdIds: string[] = [];
   let createdCount = 0;
   const builderHooks: BuilderHooks = {
+    readonlyMode,
     noteMutation(nodeId?: string) {
       noteMutation();
       if (typeof nodeId === "string") {
@@ -432,7 +434,7 @@ export async function executeFigmaScript(payload: unknown): Promise<Record<strin
     // Warm the common text styles while the script runs: its first text call
     // then shares this load instead of paying it synchronously. Fire-and-forget
     // — the warmup must never delay or fail the script itself.
-    void builder.preloadFonts();
+    if (!readonlyMode) void builder.preloadFonts();
 
     const timeout = new Promise<never>((_, reject) => {
       timeoutHandle = setTimeout(() => {

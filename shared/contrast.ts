@@ -47,6 +47,17 @@ export function contrastRatio(fgHex: string, bgHex: string): number | null {
   return (light + 0.05) / (dark + 0.05);
 }
 
+/** Pick readable small text for a known solid fill. Keep the preferred ink when it passes. */
+export function readableTextOnSolid(fill: string, preferred: string): string {
+  // Translucent colors and tokens need the actual background before a choice can be made.
+  if (!/^#(?:[\da-f]{3}|[\da-f]{6}(?:ff)?)$/i.test(fill)) return preferred;
+  const minimum = 4.5;
+  const current = contrastRatio(preferred, fill);
+  if (current === null || current >= minimum) return preferred;
+  if ((contrastRatio("#242521", fill) ?? 0) >= minimum) return "#242521";
+  return (contrastRatio("#FFFFFF", fill) ?? 0) >= minimum ? "#FFFFFF" : "#000000";
+}
+
 /**
  * WCAG AA threshold. "Large" is >=18pt, or >=14pt when bold.
  */

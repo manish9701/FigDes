@@ -366,22 +366,25 @@ function connect(): void {
   if (haltReconnect) return;
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
 
-  const { base, secret } = splitSecret(config.url);
-  const wsUrl = secret ? `${httpToWs(base)}/ws?secret=${encodeURIComponent(secret)}` : `${httpToWs(base)}/ws`;
+  const endpoint = `${httpToWs(config.url)}/ws`;
+  const secret = config.secret;
+  const wsUrl = secret ? `${endpoint}?secret=${encodeURIComponent(secret)}` : endpoint;
   setState("connecting");
   appendLog(
     "info",
     attempts === 0
-      ? `Opening socket -> ${httpToWs(base)}/ws`
-      : `Reconnecting (attempt ${attempts}) -> ${httpToWs(base)}/ws`,
+      ? `Opening socket -> ${endpoint}`
+      : `Reconnecting (attempt ${attempts}) -> ${endpoint}`,
   );
 
   let socket: WebSocket;
   try {
     socket = new WebSocket(wsUrl);
-  } catch (err) {
-    appendLog("error", `Could not open ${wsUrl}: ${String(err)}`);
-    scheduleReconnect();
+  } catch {
+    setState("error");
+    appendLog("error", "Could not open the socket. Check the server URL and Figma's allowed domains.");
+    setSaveBusy(false);
+    setSaveStatus("err", "Check the server URL, then Apply.");
     return;
   }
   ws = socket;
@@ -416,9 +419,8 @@ function connect(): void {
       socket.close(1000, "superseded");
       return;
     }
-    attempts = 0;
     appendLog("info", "Socket open, registering…");
-    void bootstrapAndRegister();
+    void bootstrapAndRegister(socket);
   };
 
   socket.onmessage = (ev: MessageEvent<string>) => {
@@ -451,23 +453,23 @@ function connect(): void {
     // 4401/4403 are auth failures from the server. Retrying cannot help, so
     // stop instead of hammering it and leave the reason on screen.
     if (ev.code === 4401 || ev.code === 4403) {
+      haltReconnect = true;
       setState("error");
       appendLog("error", `${ev.reason} Check PLUGIN_SECRET in the field above, then Apply.`);
       setSaveBusy(false);
       setSaveStatus("err", "✗ Wrong secret – check PLUGIN_SECRET, then Apply.");
       return;
     }
-    if (ev.code === 4002) {
-      setState("error");
-      appendLog("error", "Connected but never registered. Close and re-run the plugin in Figma.");
+    if (haltReconnect) {
+      setState("disconnected");
       setSaveBusy(false);
-      setSaveStatus("err", "✗ Server rejected registration – re-open the plugin.");
       return;
     }
 
     setState("connecting");
     appendLog("warn", `Socket closed (code ${ev.code}). Retrying…`);
-    if (saveBtn.disabled) setSaveStatus("info", "Connecting… (retrying)");
+    setSaveBusy(false);
+    setSaveStatus("info", "Retrying automatically. Check the server URL and plugin secret if this persists.");
     scheduleReconnect();
   };
 }
@@ -489,14 +491,17 @@ function send(payload: ClientMessage): boolean {
 /* Handshake + heartbeat                                                       */
 /* -------------------------------------------------------------------------- */
 
-async function bootstrapAndRegister(): Promise<void> {
+async function bootstrapAndRegister(socket: WebSocket): Promise<void> {
   let status: StatusPayload;
   try {
     status = (await request("figma_status")) as StatusPayload;
   } catch (err) {
+    if (ws !== socket) return;
     appendLog("error", `Could not read document state: ${err instanceof Error ? err.message : String(err)}`);
+    socket.close(1000, "document status unavailable");
     return;
   }
+  if (ws !== socket || socket.readyState !== WebSocket.OPEN) return;
   const register: RegisterMessage = {
     type: "register",
     // SPEC §9 / §32: identity only. Never a Figma OAuth or access token.
@@ -517,12 +522,11 @@ async function bootstrapAndRegister(): Promise<void> {
 
   send(register);
 
-  // The server never answers a bad register secret with a frame — it just
-  // closes. Time out locally so the panel says so instead of sitting silent.
+  // A proxy can drop the registration reply without closing the WebSocket.
   window.setTimeout(() => {
-    if (haltReconnect) return;
-    if (ws && ws.readyState === WebSocket.OPEN && !registered) {
-      appendLog("error", "No response to registration. The server may be rejecting the secret — check the field above, or restart the server without one.");
+    if (ws === socket && socket.readyState === WebSocket.OPEN && !registered) {
+      appendLog("warn", "No response to registration. Retrying with a fresh connection.");
+      socket.close(1000, "no registration reply");
     }
   }, 6000);
 }
@@ -594,6 +598,7 @@ function stopHeartbeat(): void {
 function route(msg: ServerMessage): void {
   switch (msg.type) {
     case "welcome": {
+      attempts = 0;
       registered = true;
       setState("connected");
 
@@ -666,9 +671,9 @@ function route(msg: ServerMessage): void {
 
     case "disconnect": {
       appendLog("warn", `Server requested disconnect: ${msg.reason}`);
-      // Terminal: the server is going away, so do not auto-retry.
-      haltReconnect = true;
-      ws?.close(1000, msg.reason);
+      // Older servers sent this frame before closing for a deploy.
+      haltReconnect = msg.reason !== "The Design Agent server is shutting down.";
+      ws?.close(1000, "server requested disconnect");
       setState("disconnected");
       break;
     }
@@ -700,7 +705,7 @@ window.addEventListener("message", (ev: MessageEvent<{ pluginMessage: MainToUi }
       break;
     }
 
-case "panel-summary":
+    case "panel-summary":
       render(msg.summary);
       break;
 
@@ -776,6 +781,7 @@ el<HTMLButtonElement>("save").addEventListener("click", () => {
   const stale = ws;
   ws = null;
   stopHeartbeat();
+  failAllPending("server connection changed");
   stale?.close(1000, "reconfigure");
 
   connect();

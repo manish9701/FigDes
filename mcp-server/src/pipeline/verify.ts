@@ -516,20 +516,19 @@ export function verifyPlan(
 
   const autoRegions = plan.regions.filter((r) => r.autoLayout);
   const ops = compiled.operations as Array<Record<string, unknown>>;
-  const autoApplied = autoRegions.filter((r) =>
-    ops.some((o) => o["type"] === "createFrame" && o["id"] === r.id && o["layoutMode"] === "VERTICAL"),
-  );
-  const autoMissing = autoRegions.filter((r) => !autoApplied.includes(r));
+  const autoApplied = new Set(ops
+    .filter((o) => o["type"] === "createFrame" && o["layoutMode"] === "VERTICAL")
+    .map((o) => o["id"]));
+  const appliedRegions = plan.regions.filter((r) => autoApplied.has(r.id));
+  const autoMissing = autoRegions.filter((r) => !autoApplied.has(r.id));
   checks.push({
     id: "auto-layout-applied",
     question: "Were the auto-layout containers actually created as auto-layout frames?",
     status: autoMissing.length === 0 ? "pass" : "fail",
     detail:
-      autoRegions.length === 0
-        ? "This screen has no region whose content could be handed to Figma's own layout."
-        : autoMissing.length === 0
-          ? `${autoApplied.length} region(s) built as native auto-layout containers.`
-          : `Not applied: ${autoMissing.map((r) => r.id).join(", ")}.`,
+      autoMissing.length > 0
+        ? `Not applied: ${autoMissing.map((r) => r.id).join(", ")}.`
+        : `${appliedRegions.length} region(s) built as native auto-layout containers.`,
     nodeIds: autoMissing.map((r) => r.id),
   });
   for (const [i, r] of autoMissing.entries()) {

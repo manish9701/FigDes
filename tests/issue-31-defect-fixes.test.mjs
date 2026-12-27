@@ -185,7 +185,7 @@ const { createFigdesBuilder } = await import("../mcp-server/dist-test/builder/bu
 test("FILL outside an auto-layout parent is repaired to the parent extent and named in issues", () => {
   const figma = scriptFigma();
   const figdes = createFigdesBuilder(figma);
-  const root = figdes.frame({ name: "Root", width: 400, height: 300 });
+  const root = figdes.frame({ name: "Root", width: 400, height: 300, layout: "free" });
   figma.currentPage.appendChild(root);
   const child = figdes.stack({
     parent: root,

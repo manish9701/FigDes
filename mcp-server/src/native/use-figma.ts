@@ -47,6 +47,9 @@ export const UseFigmaArgs = z
       .string()
       .max(MAX_SCRIPT_SIZE)
       .describe(
+        "Use figdes.frame or figdes.stack for structural containers. The builder uses native Auto Layout by default; use layout: 'free' only for intentionally spatial compositions. " +
+        "Use figdes.animateSequence(layers, {preset, durationMs, staggerMs, reducedMotion}) for native fade-in, rise-in or scale-in sequences on layers inside a single top-level frame. " +
+        "Use figdes.animate(node, {property, keyframes: [{timeMs, value, easing}], replaceExisting?: boolean}) for editable Figma Motion tracks inside a frame. Supported properties are OPACITY, TRANSLATION_X, TRANSLATION_Y, ROTATION, SCALE_X and SCALE_Y. Easing is LINEAR, EASE_IN, EASE_OUT, EASE_IN_AND_OUT or HOLD. For motion-only edits use renderAfter: 'none' and return the track verification result. " +
         "JavaScript executed in the Figma plugin main thread. The real `figma` Plugin API is available, plus the high-level `figdes` native composition builder. Prefer `figdes.stack/frame/text/rect/ellipse/vector/connect/instance` for construction because it handles font loading, auto-layout ordering and native geometry; use raw `figma.*` when the builder is insufficient. Build composition first, then information, refinement and states. Always return created/mutated node IDs (prefer `{rootId, createdNodeIds, mutatedNodeIds}`). Avoid hand-written x/y for relationships that belong in auto-layout. Use renderAfter for composition-led screens.",
       ),
     /**

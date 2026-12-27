@@ -134,9 +134,7 @@ const PANEL_MAX_H = 480;
 
 function showUI(): void {
   figma.showUI(__html__, { width: PANEL_WIDTH, height: 120, themeColors: true });
-  // The full config (including the secret) is re-sent once the iframe reports
-  // "ready" â€” at this point the postMessage channel is guaranteed to exist.
-  post({ kind: "server-config", url: serverUrl(), pluginVersion: PLUGIN_VERSION });
+  // Wait for "ready" so the first connection uses the saved URL and secret.
 }
 
 function emit(msg: MainToUi): void {

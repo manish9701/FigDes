@@ -36,7 +36,7 @@ const toolsDir = resolve(root, ".tools");
 
 const args = process.argv.slice(2);
 const withTunnel = !args.includes("--no-tunnel");
-const provider = (args.find((a) => a.startsWith("--provider="))?.split("=")[1] ?? process.env.TUNNEL_PROVIDER ?? "cloudflared").toLowerCase();
+const requestedProvider = (args.find((a) => a.startsWith("--provider="))?.split("=")[1] ?? process.env.TUNNEL_PROVIDER)?.trim().toLowerCase() || undefined;
 
 const PORT = process.env.PORT ?? "8787";
 const HOST = process.env.HOST ?? "127.0.0.1";
@@ -65,7 +65,7 @@ function readPinnedEndpoint() {
   }
 }
 
-async function pinEndpoint(url) {
+function pinEndpoint(url) {
   // Never store a quick-tunnel address: it changes every launch, so pinning it
   // would just be a stale value that fails on the next run.
   if (/\.trycloudflare\.com$/i.test(url)) return false;
@@ -116,7 +116,7 @@ function findCloudflared() {
   return "cloudflared"; // rely on PATH
 }
 
-function tunnelCommand() {
+function tunnelCommand(provider) {
   if (provider === "ngrok") {
     return {
       bin: "ngrok",
@@ -162,10 +162,12 @@ function tunnelCommand() {
 /* Steps                                                                       */
 /* -------------------------------------------------------------------------- */
 
-async function portInUse() {
+async function isFigdesHealthy(origin) {
   try {
-    const res = await fetch(`${ORIGIN}/health`, { signal: AbortSignal.timeout(1500) });
-    return res.ok;
+    const res = await fetch(`${origin}/health`, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) return false;
+    const status = await res.json();
+    return status?.ok === true && typeof status.build === "string" && Array.isArray(status.sessions);
   } catch {
     return false;
   }
@@ -218,7 +220,7 @@ function startServer({ tee = false } = {}) {
 async function waitForHealth(timeoutMs = 20000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await portInUse()) return true;
+    if (await isFigdesHealthy(ORIGIN)) return true;
     await sleep(250);
   }
   return false;
@@ -320,7 +322,7 @@ async function main() {
   banner("Figma Design Agent");
 
   /* server */
-  if (await portInUse()) {
+  if (await isFigdesHealthy(ORIGIN)) {
     out(`  ${yellow("Server already running")} on ${ORIGIN} - reusing it.`);
   } else {
     if (!existsSync(resolve(root, "mcp-server/dist/index.js"))) {
@@ -359,22 +361,27 @@ out(`  Starting server on ${ORIGIN}...`);
   }
 
 /* tunnel */
-  const tunnel = tunnelCommand();
   out();
 
-  // A pinned stable hostname means we do not need a tunnel at all: the plugin
-  // can dial that address directly. This is what removes "paste a new link
-  // into ChatGPT every time" after the very first run.
+  // Reuse an active endpoint, or restart its provider if its tunnel stopped.
   const pinned = readPinnedEndpoint();
-  if (pinned) {
+  if (!requestedProvider && pinned && await isFigdesHealthy(pinned)) {
     finish(pinned);
     return;
   }
+  const savedProvider = pinned?.endsWith(".ts.net") ? "tailscale"
+    : pinned && /\.ngrok(?:-free\.dev|\.io)$/i.test(pinned) ? "ngrok" : undefined;
+  const provider = requestedProvider ?? savedProvider ?? "cloudflared";
+  const tunnel = tunnelCommand(provider);
 
   out(`  Opening a ${bold(tunnel.label)} tunnel ${dim("(this takes 10-25s)")}`);
 
   const tunnelChild = startTunnel(tunnel);
   children.push(tunnelChild);
+  tunnelChild.on("error", (error) => {
+    out(`  ${red(`Could not start ${tunnel.label}.`)} ${error.message}`);
+    shutdown(1);
+  });
   tunnelChild.on("exit", (code) => {
     if (!shuttingDown) {
       out(`  ${red(`${tunnel.label} exited`)} (code ${code}).`);

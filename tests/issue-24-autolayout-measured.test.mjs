@@ -87,6 +87,15 @@ test("measured text unlocks the native auto-layout container", () => {
   assert.equal(result.applicable, true, `the measured build is not applicable: ${JSON.stringify(result.inapplicableReasons)}`);
 });
 
+test("measured text flows get native layout without an explicit autoLayout flag", () => {
+  const children = [text("t1", SHORT), text("t2", LONG)];
+  const ir = listIR(children, { autoLayout: null });
+  const metrics = new Map([["t1", { width: 336, height: 20 }], ["t2", { width: 336, height: 80 }]]);
+  assert.equal(frameOp(compileIR(ir, metrics), "list").layoutMode, "VERTICAL");
+  assert.equal(frameOp(compileIR(ir), "list").layoutMode, undefined);
+  assert.equal(frameOp(compileIR(listIR(children, { autoLayout: null, layout: "grid" }), metrics), "list").layoutMode, undefined);
+});
+
 test("estimates-only text keeps absolute placement, and says why", () => {
   const ir = listIR([text("t1", SHORT), text("t2", LONG)]);
   const result = compileIR(ir);

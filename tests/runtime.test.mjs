@@ -1380,6 +1380,16 @@ function buildSingle(content, extra = {}) {
   });
 }
 
+test("generated buttons use readable labels without changing the brand fill", () => {
+  for (const [primaryColor, expectedLabel] of [["#FEE88C", "#242521"], ["#242521", "#FFFFFF"], ["#777777", "#000000"]]) {
+    const result = buildSingle({ fn: "button", args: { label: "Choose plan", variant: "primary" } }, {
+      designSystem: { primaryColor },
+    });
+    assert.equal(result.operations.find((op) => op.type === "createFrame" && op.id === "x")?.fill, primaryColor);
+    assert.equal(result.operations.find((op) => op.type === "createText" && op.content === "Choose plan")?.fill, expectedLabel);
+  }
+});
+
 test("navItem state:active is no longer rejected and renders active", () => {
   const result = buildSingle({ fn: "navItem", args: { label: "Home", state: "active" } });
   assert.deepEqual(result.warnings, []);

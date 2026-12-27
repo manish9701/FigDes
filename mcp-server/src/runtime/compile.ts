@@ -12,7 +12,7 @@
 import { OperationSchema, isDefaultLayerName, parseColor, type Operation } from "../../../shared/protocol";
 import type { CompileResult, ContentSpec, ConnectorRoute, DesignIR, ResolvedBox, ResolvedRegion } from "../../../shared/ir";
 import { canvasSize } from "../../../shared/ir";
-import { evaluateTextContrast, parseHex } from "../../../shared/contrast";
+import { evaluateTextContrast, parseHex, readableTextOnSolid } from "../../../shared/contrast";
 import { normalizePath, normalizeVectorPath, scalePathData } from "../../../shared/path";
 import { PHOSPHOR_ICONS } from "../../../shared/icons";
 import { solveConstraints, expectedRelationBox, type PlacedBox } from "./constraints";
@@ -476,14 +476,17 @@ export function compileIR(ir: DesignIR, textMetrics?: Map<string, { width: numbe
        * stack, one column per child for a row), and only fixed-extent children
        * qualify, so Figma's layout moves nothing the server did not predict.
        */
-      const wantsAutoLayout = (region as { autoLayout?: string }).autoLayout;
-      const wantsAnyAutoLayout = wantsAutoLayout === "vertical" || wantsAutoLayout === "horizontal" || wantsAutoLayout === "wrap";
+      const requestedAutoLayout = (region as { autoLayout?: string }).autoLayout;
       const flowRegion = region.layout === "flow";
       const isMeasuredText = (c: ContentSpec): boolean =>
         c.kind === "text" && (textMetrics?.get(c.id)?.height ?? 0) > 0;
       const fixedExtentChildren =
         children.length > 0 &&
         children.every((c) => c.kind === "component" || c.kind === "instance" || isMeasuredText(c));
+      const measuredStack = flowRegion && fixedExtentChildren && children.some(isMeasuredText) &&
+        (region.columns === 1 || (region.columns === undefined && children.every((c) => c.kind === "text")));
+      const wantsAutoLayout = requestedAutoLayout ?? (measuredStack ? "vertical" : undefined);
+      const wantsAnyAutoLayout = wantsAutoLayout === "vertical" || wantsAutoLayout === "horizontal" || wantsAutoLayout === "wrap";
       const autoLayout = wantsAnyAutoLayout && flowRegion && fixedExtentChildren;
       if (wantsAnyAutoLayout && !autoLayout) {
         // Declined, not silently passed: the violation below stays, and the
@@ -3321,14 +3324,14 @@ function emitComponent(
       // user discovers by clicking.
       const variant = typeof p.variant === "string" ? p.variant.toLowerCase() : "primary";
       // The primary/action surface is the design system's primary colour
-      // when stated (dsPrimaryColor falls back to "#242521"); secondary and
-      // quiet labels take the design system's text colour the same way.
+      // when stated. Solid buttons choose readable ink on that fill.
+      const actionInk = readableTextOnSolid(dsPrimaryColor, "#FFFFFF");
       const looks: Record<string, { surface: string; color: string; stroke?: string; opacity?: number; suffix?: string }> = {
-        primary: { surface: dsPrimaryColor, color: "#FFFFFF" },
-        secondary: { surface: "#FFFFFF", color: dsTextColor, stroke: dsPrimaryColor },
+        primary: { surface: dsPrimaryColor, color: actionInk },
+        secondary: { surface: "#FFFFFF", color: readableTextOnSolid("#FFFFFF", dsTextColor), stroke: dsPrimaryColor },
         destructive: { surface: "#D13415", color: "#FFFFFF" },
         quiet: { surface: "transparent", color: dsTextColor },
-        loading: { surface: dsPrimaryColor, color: "#FFFFFF", opacity: 0.6, suffix: "…" },
+        loading: { surface: dsPrimaryColor, color: actionInk, opacity: 0.6, suffix: "…" },
         // Disabled is a real state, not a restyle: muted fill at reduced
         // opacity, so it reads as unavailable rather than as a quiet button.
         disabled: { surface: "#E5E3DC", color: "#8A8C84", opacity: 0.4 },

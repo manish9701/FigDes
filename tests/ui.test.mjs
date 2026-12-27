@@ -12,6 +12,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
+import { transformSync } from "esbuild";
 
 const uiTs = readFileSync(new URL("../figma-plugin/ui/ui.ts", import.meta.url), "utf8");
 const html = readFileSync(new URL("../figma-plugin/ui/index.html", import.meta.url), "utf8");
@@ -101,4 +103,101 @@ test("the build stamp travels in the panel's handshake frames", () => {
     true,
     "the fresh state frame must carry the stamp",
   );
+});
+
+test("the iframe uses the saved secret and reconnects after deploys", async () => {
+  const sockets = [];
+  const timers = new Map();
+  const listeners = new Map();
+  const posted = [];
+  const elements = new Map();
+  const makeElement = () => ({ addEventListener() {}, prepend() {}, childElementCount: 0 });
+  let nextTimer = 0;
+
+  class Socket {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSED = 3;
+    readyState = Socket.CONNECTING;
+    sent = [];
+
+    constructor(url) {
+      this.url = new URL(url);
+      sockets.push(this);
+    }
+
+    send(message) {
+      this.sent.push(JSON.parse(message));
+    }
+
+    close(code, reason) {
+      this.readyState = Socket.CLOSED;
+      this.onclose({ code, reason });
+    }
+  }
+
+  runInNewContext(transformSync(uiTs, { loader: "ts", format: "iife" }).code, {
+    WebSocket: Socket,
+    URLSearchParams,
+    parent: { postMessage: ({ pluginMessage }) => posted.push(pluginMessage) },
+    document: {
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, makeElement());
+        return elements.get(id);
+      },
+      createElement: makeElement,
+      addEventListener() {},
+    },
+    window: {
+      addEventListener: (type, callback) => listeners.set(type, callback),
+      requestAnimationFrame() {},
+      setTimeout(callback, delay) {
+        timers.set(++nextTimer, { callback, delay });
+        return nextTimer;
+      },
+      clearTimeout: (id) => timers.delete(id),
+      setInterval() {},
+    },
+  });
+
+  const fromMain = (pluginMessage) => listeners.get("message")({ data: { pluginMessage } });
+  const secret = "saved & encoded+secret";
+  fromMain({ kind: "server-config", url: "https://figdes.onrender.com", secret, pluginVersion: "test" });
+
+  async function register(socket) {
+    assert.equal(socket.url.protocol, "wss:");
+    assert.equal(socket.url.pathname, "/ws");
+    assert.equal(socket.url.searchParams.get("secret"), secret);
+    socket.readyState = Socket.OPEN;
+    socket.onopen();
+    const request = posted.at(-1);
+    assert.equal(request.tool, "figma_status");
+    fromMain({ kind: "response", requestId: request.requestId, ok: true, data: { fileName: "Test file" } });
+    await Promise.resolve();
+    assert.equal(socket.sent[0].type, "register");
+    assert.equal(socket.sent[0].secret, secret);
+    socket.onmessage({ data: JSON.stringify({ type: "welcome", sessionId: "test-session" }) });
+    assert.equal(elements.get("conn-text").textContent, "Connected");
+  }
+
+  function retry() {
+    const timer = [...timers].find(([, entry]) => entry.delay === 1000);
+    assert.ok(timer, "a registered connection should retry after one second");
+    timers.delete(timer[0]);
+    timer[1].callback();
+    return sockets.at(-1);
+  }
+
+  const first = sockets[0];
+  await register(first);
+  first.close(1001, "server shutdown");
+  const second = retry();
+  assert.notEqual(second, first);
+  await register(second);
+
+  // A panel can be rebuilt before the server receives the fix.
+  second.onmessage({ data: JSON.stringify({ type: "disconnect", reason: "The Design Agent server is shutting down." }) });
+  const third = retry();
+  assert.notEqual(third, second);
+  await register(third);
 });

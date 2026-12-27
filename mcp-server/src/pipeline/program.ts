@@ -63,8 +63,9 @@ function familyForRole(role: string, designSystem: DiscoveredDesignSystem | unde
   return designSystem.bodyFamily ?? designSystem.displayFamily;
 }
 
-/** The brief's headline copy: the purpose, falling back to the primary decision. */
+/** The brief's headline copy, with a task-based fallback. */
 function briefHeadline(brief: NormalizedBrief): string {
+  if (brief.headline !== undefined) return brief.headline;
   const purpose = brief.purpose?.trim() ?? "";
   if (purpose.length > 0) return purpose;
   return brief.primaryDecision?.trim() ?? "";
@@ -304,8 +305,8 @@ export function buildProgram(
     const slots = (slotsByRegion.get(region.id) ?? []).sort((a, b) => a.order - b.order);
 
     // A native auto-layout container needs children whose extent is known.
-    // Text height is estimated, so a region holding text keeps absolute
-    // placement — the plan says so rather than pretending.
+    // Component stacks can use it immediately. Single-column text flows can
+    // switch to it after the runtime measures their text.
     const allComponents = slots.length > 0 && slots.every((s) => s.primitive !== "text");
     const autoLayout = region.layoutMode === "flow-vertical" && allComponents;
     region.autoLayout = autoLayout;
@@ -367,7 +368,9 @@ export function buildProgram(
         // The column count was worked out from the region's height and the
         // number of items it holds, so the content fits instead of running
         // past the bottom of the canvas.
-        ...(region.columns !== undefined && region.columns > 1 ? { columns: region.columns } : {}),
+        ...(region.columns !== undefined && (region.columns > 1 || region.layoutMode === "flow-vertical")
+          ? { columns: region.columns }
+          : {}),
         ...(autoLayout ? { autoLayout: "vertical", layout: "flow" } : {}),
       },
     });

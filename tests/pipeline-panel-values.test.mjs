@@ -45,6 +45,25 @@ function programFor(brief) {
   return builtFor(brief).program;
 }
 
+test("finished heading copy reaches the canvas independently of the design objective", () => {
+  const headline = PANEL_BRIEF.screen;
+  const supportingText = "Check dimensions and delivery before choosing a chair.";
+  const { brief, plan, program } = builtFor({ ...PANEL_BRIEF, headline, supportingText });
+  const runtime = executeRuntime(program);
+  const text = runtime.operations.filter((op) => op.type === "createText");
+  assert.ok(text.some((op) => op.id === "slot-heading-title" && op.content === headline));
+  assert.ok(text.some((op) => op.id === "slot-heading-description" && op.content === supportingText));
+  assert.ok(!text.some((op) => op.content === PANEL_BRIEF.primaryDecision));
+  const copyCheck = verifyPlan(plan, brief, runtime, allLabels(program)).checks.find((check) => check.id === "no-placeholder-copy");
+  assert.equal(copyCheck.status, "pass");
+});
+
+test("an explicit headline can stand alone without a synthesized subline", () => {
+  const program = programFor({ ...PANEL_BRIEF, headline: "Pick a chair that fits" });
+  assert.equal(program.content.find((call) => call.id === "slot-heading-title")?.args.text, "Pick a chair that fits");
+  assert.ok(!program.content.some((call) => call.id === "slot-heading-description"));
+});
+
 test("valued panel-type items in a comparison brief build as comparison rows", () => {
   const program = programFor(BRIEF);
   const comparison = program.content.find((c) => c.fn === "comparison");
